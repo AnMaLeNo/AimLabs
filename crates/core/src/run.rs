@@ -1,0 +1,101 @@
+//! Un résultat d'épreuve tel qu'on le garde : ce qui a été mesuré, et dans quelles conditions.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+use crate::bench::{BenchConfig, BenchResult, Headline};
+use crate::params::ParamValue;
+use crate::settings::Rules;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export_to = "types.ts")]
+pub struct Run {
+    pub id: String,
+    /// Secondes depuis 1970.
+    #[ts(type = "number")]
+    pub started_at: u64,
+    pub seconds: f32,
+    pub player: RunPlayer,
+    pub conditions: RunConditions,
+    pub bench: BenchConfig,
+    pub result: BenchResult,
+    pub headline: Headline,
+    /// L'épreuve a été arrêtée avant la fin : le résultat est partiel et n'entre pas au classement.
+    pub interrupted: bool,
+}
+
+/// Qui a passé l'épreuve.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export_to = "types.ts")]
+pub enum RunPlayer {
+    /// Une personne, à la souris.
+    Human,
+    #[serde(rename_all = "camelCase")]
+    Bot { name: String, version: String, params: BTreeMap<String, ParamValue>, remote: bool },
+    /// Le jeu lui-même, qui connaît la vérité : le plafond de l'épreuve.
+    Oracle,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export_to = "types.ts")]
+pub struct RunConditions {
+    pub game_version: String,
+    pub rules: Rules,
+    /// Taille de l'image du joueur, en pixels.
+    pub view: [u32; 2],
+    pub gpu: String,
+    /// Images par seconde du jeu pendant l'épreuve.
+    pub fps: f32,
+    pub latency: Option<Latency>,
+}
+
+/// Le trajet d'une décision, en millisecondes (médianes).
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export_to = "types.ts")]
+pub struct Latency {
+    /// Du début de l'image à ses pixels lisibles par le processeur.
+    pub capture: f32,
+    /// Le programme : de l'image reçue à sa décision.
+    pub think: f32,
+    /// Tout le reste : l'aller des pixels, le retour de la commande.
+    pub transport: f32,
+    /// Du début de l'image à la commande appliquée.
+    pub total: f32,
+    /// Neuvième décile du total.
+    pub total_p90: f32,
+}
+
+/// Une ligne de la liste des résultats.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export_to = "types.ts")]
+pub struct RunSummary {
+    pub id: String,
+    #[ts(type = "number")]
+    pub started_at: u64,
+    pub player: RunPlayer,
+    pub rules: Rules,
+    pub bench: BenchConfig,
+    pub headline: Headline,
+    pub interrupted: bool,
+}
+
+impl From<&Run> for RunSummary {
+    fn from(run: &Run) -> Self {
+        Self {
+            id: run.id.clone(),
+            started_at: run.started_at,
+            player: run.player.clone(),
+            rules: run.conditions.rules,
+            bench: run.bench.clone(),
+            headline: run.headline,
+            interrupted: run.interrupted,
+        }
+    }
+}

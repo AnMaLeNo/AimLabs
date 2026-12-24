@@ -1,0 +1,15 @@
+[package]
+name = "aimlabs-lab"
+description = "Le labo : l'interface web du jeu, les programmes de visée qu'il lance, les résultats qu'il garde."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+aimlabs-core.workspace = true
+serde.workspace = true
+ts-rs.workspace = true
+
+[lints]
+workspace = true

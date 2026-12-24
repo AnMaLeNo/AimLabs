@@ -1,0 +1,45 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.93"
+publish = false
+
+[workspace.dependencies]
+aimlabs-core = { path = "crates/core" }
+aimlabs-bridge = { path = "crates/bridge" }
+aimlabs-lab = { path = "crates/lab" }
+
+glam = { version = "0.33.2", features = ["serde", "bytemuck"] }
+rand = { version = "0.10", default-features = false }
+rand_pcg = "0.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+ts-rs = { version = "12", features = ["no-serde-warnings"] }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+unused_qualifications = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+todo = "warn"
+unwrap_used = "warn"
+
+# Même en développement, le jeu et le réseau de neurones ne servent à rien sans optimisation :
+# nos crates restent rapides à compiler, leurs dépendances sont optimisées.
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+debug = "line-tables-only"
+lto = "thin"

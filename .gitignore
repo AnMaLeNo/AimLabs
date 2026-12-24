@@ -34,3 +34,10 @@ remote/recordings/
 
 # enregistrements de comportement du jeu (BehaviorLog)
 behavior_logs/
+
+# Rust
+/target/
+
+# Front
+node_modules/
+/web/dist/

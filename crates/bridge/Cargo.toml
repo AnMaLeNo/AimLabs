@@ -1,0 +1,17 @@
+[package]
+name = "aimlabs-bridge"
+description = "Le pont entre le jeu et un programme de visée, sur la même machine ou à travers le réseau."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+aimlabs-core.workspace = true
+glam.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true
