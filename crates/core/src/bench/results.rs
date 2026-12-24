@@ -3,8 +3,30 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use super::config::{AimHeight, Case};
+use super::config::{AimHeight, BenchConfig, Case};
 use crate::hit::Zone;
+
+/// Une épreuve terminée. Le jeu y ajoute qui jouait exactement, quand et sur quelle machine, pour en faire un
+/// [`Run`](crate::run::Run).
+#[derive(Debug, Clone, PartialEq)]
+pub struct BenchOutcome {
+    pub bench: BenchConfig,
+    pub player: BenchPlayer,
+    pub seconds: f32,
+    pub result: BenchResult,
+    pub headline: Headline,
+    /// Arrêtée avant la fin : ce qui a été mesuré est partiel.
+    pub interrupted: bool,
+}
+
+/// Qui passe une épreuve.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BenchPlayer {
+    Human,
+    Bot,
+    /// Le jeu lui-même, qui connaît la vérité.
+    Oracle,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]

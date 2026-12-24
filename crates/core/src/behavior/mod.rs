@@ -1,7 +1,9 @@
 //! L'enregistrement d'une partie et ce qu'il dit de la façon de jouer : une personne, ou un programme ?
 
+mod record;
 mod report;
 
+pub use record::*;
 pub use report::*;
 
 /// Aucun humain ne réagit à une apparition en moins de temps, en millisecondes.

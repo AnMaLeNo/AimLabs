@@ -10,5 +10,16 @@ pub mod bot;
 pub mod control;
 pub mod hit;
 pub mod params;
+pub mod roster;
 pub mod run;
 pub mod settings;
+pub mod shape;
+pub mod sim;
+pub mod view;
+
+mod frames;
+mod gun;
+mod motion;
+mod player;
+mod scene;
+mod world;
