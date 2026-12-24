@@ -1,0 +1,323 @@
+import type { AimHeight, BenchConfig, BenchStep, Case, CrossingSuccess, Headline, LabInfo, RunPlayer, RunSummary } from "../api/types";
+import { fixed, list, metres, percent, plain, plural, withUnit } from "./format";
+
+export type BenchKind = BenchConfig["kind"];
+export type Config<K extends BenchKind> = Extract<BenchConfig, { kind: K }>;
+
+// ------------------------------------------------------------------------------------------------ les mots
+
+export const BENCH_KINDS: readonly BenchKind[] = ["crossing", "situations", "aim"];
+
+export const BENCH_TEXTS: Record<BenchKind, { name: string; question: string; how: string; who: string }> = {
+  crossing: {
+    name: "Traversée",
+    question: "Jusqu’à quelle vitesse la cible peut-elle passer sous le réticule sans lui échapper ?",
+    how: "La vue est fixe et la cible traverse l’image, de plus en plus vite ou toujours à la même allure.",
+    who: "Pour un bot qui tire sans viser.",
+  },
+  situations: {
+    name: "Situations de partie",
+    question: "Tire-t-il au bon moment quand c’est une main qui bouge la vue ?",
+    how: "Un joueur simulé vise comme avec une souris et ne tire jamais : chaque balle vient du bot.",
+    who: "Pour un bot qui tire sans viser.",
+  },
+  aim: {
+    name: "Visée",
+    question: "En combien de temps rejoint-il la cible, et reste-t-il dessus ?",
+    how: "La cible apparaît loin du réticule : il faut y amener la vue, puis la suivre pendant qu’elle bouge.",
+    who: "Pour un bot qui vise, ou pour toi à la souris.",
+  },
+};
+
+export const SUCCESS_TEXTS: Record<CrossingSuccess, { name: string; help: string }> = {
+  seen: { name: "Vue", help: "Le bot l’a signalée au moins une fois pendant qu’elle était sous le réticule. Sans arme : c’est sa vue seule qui est jugée." },
+  hit: { name: "Touchée", help: "Au moins une balle l’a touchée, peu importe combien sont parties." },
+  oneBullet: { name: "Une seule balle", help: "Une seule balle est partie, et elle l’a touchée." },
+};
+
+export const HEIGHTS: readonly AimHeight[] = ["head", "chest", "pelvis", "knees", "feet"];
+
+export const HEIGHT_NAMES: Record<AimHeight, string> = {
+  head: "tête",
+  chest: "poitrine",
+  pelvis: "bassin",
+  knees: "genoux",
+  feet: "pieds",
+};
+
+export const CASES: readonly Case[] = [
+  "flickSide",
+  "peekHeld",
+  "crossHeld",
+  "peekOtherFar",
+  "peekOtherNear",
+  "sweep",
+  "sweepRamp",
+  "flickThrough",
+  "peekFar",
+  "flickFar",
+];
+
+/** Les cas où le réticule traverse une cible déjà là : on y juge l'instant de la balle, pas un temps de réaction. */
+export const PASSING_CASES: readonly Case[] = ["sweep", "sweepRamp", "flickThrough"];
+
+export const CASE_TEXTS: Record<Case, { name: string; help: string }> = {
+  flickSide: { name: "Apparition de côté", help: "Une cible apparaît sur le côté ; le joueur réagit et donne un coup de souris dessus." },
+  peekHeld: { name: "Sortie de mur attendue", help: "Le réticule attend au bord d’un mur ; la cible en sort dessous." },
+  crossHeld: { name: "Passage gardé", help: "Le réticule attend entre deux murs ; la cible traverse le passage." },
+  peekOtherFar: { name: "Sortie de mur, quelqu’un au loin", help: "La cible sort du mur pendant qu’une autre personne est visible loin à l’opposé." },
+  peekOtherNear: { name: "Sortie de mur, quelqu’un à côté", help: "La cible sort du mur pendant qu’une autre personne est visible à un mètre." },
+  sweep: { name: "Balayage régulier", help: "La cible est là depuis un moment ; le réticule la balaie à vitesse constante." },
+  sweepRamp: { name: "Balayage qui change d’allure", help: "Le même balayage, mais la main accélère ou freine juste avant la cible." },
+  flickThrough: { name: "Coup de souris qui traverse", help: "Un coup de souris qui passe sur la cible au lieu de s’y arrêter." },
+  peekFar: { name: "Sortie de mur à 30 m", help: "La sortie de mur attendue, avec les murs à 30 m." },
+  flickFar: { name: "Apparition de côté à 30 m", help: "L’apparition de côté, à 30 m." },
+};
+
+export interface Names {
+  agent(slug: string): string;
+  weapon(slug: string): string;
+}
+
+export function namesFrom(lab: Pick<LabInfo, "agents" | "weapons"> | undefined): Names {
+  const find = (items: readonly { slug: string; name: string }[] | undefined, slug: string) =>
+    items?.find((item) => item.slug === slug)?.name ?? slug.charAt(0).toUpperCase() + slug.slice(1);
+  return { agent: (slug) => find(lab?.agents, slug), weapon: (slug) => find(lab?.weapons, slug) };
+}
+
+// ------------------------------------------------------------------------------------------------ comparer des réglages
+
+const ascending = (a: number, b: number) => a - b;
+
+/** Le même réglage écrit toujours pareil : choisir 10 m puis 5 m, ou l'inverse, c'est la même épreuve. */
+export function canonical(bench: BenchConfig): BenchConfig {
+  switch (bench.kind) {
+    case "crossing":
+      return { ...bench, distances: [...bench.distances].sort(ascending), heights: HEIGHTS.filter((height) => bench.heights.includes(height)) };
+    case "situations":
+      return { ...bench, cases: CASES.filter((name) => bench.cases.includes(name)) };
+    case "aim":
+      return { ...bench, distances: [...bench.distances].sort(ascending), trackingSpeeds: [...bench.trackingSpeeds].sort(ascending) };
+  }
+}
+
+/** Deux épreuves ont la même clé quand leurs résultats se comparent. */
+export function benchKey(bench: BenchConfig): string {
+  return JSON.stringify(canonical(bench), (_, value: unknown) =>
+    value !== null && typeof value === "object" && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : value,
+  );
+}
+
+export function sameBench(a: BenchConfig, b: BenchConfig): boolean {
+  return benchKey(a) === benchKey(b);
+}
+
+export interface Field {
+  label: string;
+  value: string;
+}
+
+/** Les réglages d'une épreuve, dans l'ordre où ils se lisent. */
+export function benchFields(bench: BenchConfig, names: Names): Field[] {
+  const target = { label: "Cible", value: names.agent(bench.target) };
+  const weapon = { label: "Arme", value: names.weapon(bench.weapon) };
+  switch (bench.kind) {
+    case "crossing": {
+      const { speeds } = bench;
+      return [
+        { label: "Réussie si", value: SUCCESS_TEXTS[bench.success].name.toLowerCase() },
+        speeds.kind === "limit"
+          ? { label: "Vitesse", value: `cherchée de ${plain(speeds.slowest)} à ${withUnit(plain(speeds.fastest), "m/s")}` }
+          : { label: "Vitesse", value: `fixe, ${withUnit(plain(speeds.speed), "m/s")}` },
+        { label: "Passages par distance", value: plain(speeds.passes) },
+        { label: "Distances", value: distances(bench.distances) },
+        { label: "Réticule sur", value: list(bench.heights.map((height) => HEIGHT_NAMES[height])) },
+        target,
+        ...(bench.success === "seen" ? [] : [weapon]),
+      ];
+    }
+    case "situations":
+      return [
+        { label: "Situations", value: bench.cases.length === CASES.length ? "les dix" : list(bench.cases.map((name) => CASE_TEXTS[name].name.toLowerCase())) },
+        { label: "Essais par situation", value: plain(bench.trials) },
+        target,
+        weapon,
+        { label: "Tirage", value: `n° ${bench.seed}` },
+      ];
+    case "aim":
+      return [
+        { label: "Apparitions", value: plain(bench.acquisitions) },
+        {
+          label: "Suivi",
+          value: bench.trackingSpeeds.length === 0 ? "aucun" : `${withUnit(plain(bench.trackingSeconds), "s")} à ${withUnit(list(bench.trackingSpeeds.map((speed) => plain(speed))), "m/s")}`,
+        },
+        { label: "Distances", value: distances(bench.distances) },
+        target,
+        weapon,
+        { label: "Tirage", value: `n° ${bench.seed}` },
+      ];
+  }
+}
+
+export interface Difference {
+  label: string;
+  /** La valeur de chaque épreuve, dans l'ordre donné. `null` : ce réglage n'y existe pas. */
+  values: (string | null)[];
+}
+
+/** Ce qui distingue ces épreuves. Vide : leurs résultats se comparent. */
+export function benchDifferences(benches: readonly BenchConfig[], names: Names): Difference[] {
+  const all = benches.map((bench) => [{ label: "Épreuve", value: BENCH_TEXTS[bench.kind].name }, ...benchFields(canonical(bench), names)]);
+  const labels = [...new Set(all.flatMap((fields) => fields.map(({ label }) => label)))];
+  return labels
+    .map((label) => ({ label, values: all.map((fields) => fields.find((field) => field.label === label)?.value ?? null) }))
+    .filter(({ values }) => new Set(values).size > 1);
+}
+
+/** Les réglages en une ligne, pour une liste. */
+export function describeBench(bench: BenchConfig, names: Names): string {
+  switch (bench.kind) {
+    case "crossing": {
+      const success = SUCCESS_TEXTS[bench.success].name.toLowerCase();
+      const speed = bench.speeds.kind === "limit" ? "vitesse limite" : `à ${withUnit(plain(bench.speeds.speed), "m/s")}`;
+      return `${success}, ${speed}, ${distances(bench.distances)}, ${list(bench.heights.map((height) => HEIGHT_NAMES[height]))}`;
+    }
+    case "situations": {
+      const cases = bench.cases.length === CASES.length ? "les dix situations" : plural(bench.cases.length, "situation");
+      return `${cases}, ${plural(bench.trials, "essai")} chacune, ${names.weapon(bench.weapon)}`;
+    }
+    case "aim":
+      return `${plural(bench.acquisitions, "apparition")}, suivi à ${withUnit(list(bench.trackingSpeeds.map((speed) => plain(speed))), "m/s")}, ${distances(bench.distances)}`;
+  }
+}
+
+function distances(values: readonly number[]): string {
+  return withUnit(list(values.map((value) => plain(value))), "m");
+}
+
+// ------------------------------------------------------------------------------------------------ des réglages prêts
+
+export type Preset = "quick" | "full";
+
+export const PRESET_NAMES: Record<Preset, string> = { quick: "Rapide", full: "Complète" };
+
+/** Les réglages de départ d'une épreuve : ceux du jeu. */
+export const DEFAULTS: { [K in BenchKind]: Config<K> } = {
+  crossing: {
+    kind: "crossing",
+    success: "oneBullet",
+    speeds: { kind: "limit", passes: 24, slowest: 0.5, fastest: 100 },
+    distances: [5, 10, 20, 30],
+    heights: ["chest"],
+    target: "jett",
+    weapon: "operator",
+  },
+  situations: { kind: "situations", cases: [...CASES], trials: 8, target: "jett", weapon: "vandal", seed: 1 },
+  aim: {
+    kind: "aim",
+    acquisitions: 24,
+    trackingSeconds: 8,
+    trackingSpeeds: [2, 5],
+    distances: [8, 15, 25],
+    target: "jett",
+    weapon: "vandal",
+    seed: 1,
+  },
+};
+
+/** Un réglage prêt dit combien mesurer. Ce qu'on mesure (réussite, hauteur, cible, arme) reste comme choisi. */
+export function withPreset(bench: BenchConfig, preset: Preset): BenchConfig {
+  const quick = preset === "quick";
+  switch (bench.kind) {
+    case "crossing": {
+      const passes = quick ? 10 : 24;
+      return { ...bench, speeds: { ...bench.speeds, passes }, distances: quick ? [5, 15] : [...DEFAULTS.crossing.distances] };
+    }
+    case "situations":
+      return { ...bench, cases: quick ? ["flickSide", "peekHeld", "crossHeld", "sweep"] : [...CASES], trials: quick ? 4 : 8 };
+    case "aim":
+      return { ...bench, ...(quick ? { acquisitions: 10, trackingSeconds: 4, trackingSpeeds: [5], distances: [8, 15] } : amountOfAim()) };
+  }
+}
+
+function amountOfAim() {
+  const { acquisitions, trackingSeconds, trackingSpeeds, distances } = DEFAULTS.aim;
+  return { acquisitions, trackingSeconds, trackingSpeeds: [...trackingSpeeds], distances: [...distances] };
+}
+
+export function presetOf(bench: BenchConfig): Preset | null {
+  return (["quick", "full"] as const).find((preset) => sameBench(bench, withPreset(bench, preset))) ?? null;
+}
+
+/**
+ * Combien de temps prendra l'épreuve, en secondes, à la louche : la vitesse des passages dépend de ce que vaut le bot.
+ * `rate` : coups par seconde de l'arme, que l'épreuve laisse réarmer entre deux passages.
+ */
+export function estimateSeconds(bench: BenchConfig, rate: number): number {
+  const settling = 3;
+  switch (bench.kind) {
+    case "crossing": {
+      const speed = bench.speeds.kind === "fixed" ? Math.max(0.5, bench.speeds.speed) : 8;
+      const pass = 4.8 / speed + Math.max(0.4, bench.success === "seen" ? 0 : 1 / rate);
+      return settling + bench.speeds.passes * bench.distances.length * bench.heights.length * pass;
+    }
+    case "situations":
+      return settling + bench.cases.length * bench.trials * 3.2;
+    case "aim":
+      return settling + bench.acquisitions * 1.8 + bench.trackingSpeeds.length * bench.distances.length * bench.trackingSeconds;
+  }
+}
+
+/** Ce qui manque pour que l'épreuve ait un sens. */
+export function incomplete(bench: BenchConfig): string | null {
+  if (bench.kind === "situations") return bench.cases.length === 0 ? "Choisis au moins une situation." : null;
+  if (bench.distances.length === 0) return "Choisis au moins une distance.";
+  if (bench.kind === "crossing" && bench.heights.length === 0) return "Choisis où passe le réticule sur le corps.";
+  if (bench.kind === "aim" && bench.acquisitions === 0 && bench.trackingSpeeds.length === 0) return "Choisis des apparitions, un suivi, ou les deux.";
+  return null;
+}
+
+// ------------------------------------------------------------------------------------------------ les résultats
+
+export function headlineText({ value, unit }: Headline): string {
+  return unit === "share" ? percent(value) : withUnit(fixed(value, 1), "m/s");
+}
+
+export function headlineName({ unit }: Headline): string {
+  return unit === "share" ? "Réussite" : "Vitesse limite";
+}
+
+export function playerName(player: RunPlayer): string {
+  switch (player.kind) {
+    case "human":
+      return "Toi, à la souris";
+    case "oracle":
+      return "Le jeu (plafond)";
+    case "bot":
+      return player.name;
+  }
+}
+
+/** Entre-t-il au classement ? Un résultat partiel, ou obtenu en sachant où sont les cibles, ne dit pas ce que vaut un bot. */
+export function counts(run: Pick<RunSummary, "interrupted" | "rules" | "player">): boolean {
+  return !run.interrupted && !(run.rules.truth && run.player.kind === "bot");
+}
+
+export function describeStep(step: BenchStep): string {
+  switch (step.kind) {
+    case "waitingForBot":
+      return "En attente du bot";
+    case "settling":
+      return "Mise en place";
+    case "crossing":
+      return `${metres(step.distance)}, réticule sur ${HEIGHT_NAMES[step.height]}, ${withUnit(fixed(step.speed, 1), "m/s")}`;
+    case "situation":
+      return CASE_TEXTS[step.case].name;
+    case "acquisition":
+      return "La cible apparaît, il faut la rejoindre";
+    case "tracking":
+      return `Suivi à ${metres(step.distance)}, ${withUnit(plain(step.speed), "m/s")}`;
+  }
+}

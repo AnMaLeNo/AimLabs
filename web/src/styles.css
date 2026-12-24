@@ -1,0 +1,237 @@
+@import "tailwindcss";
+@import "@fontsource-variable/archivo/wdth.css";
+
+/*
+ * Les couleurs sont celles du jeu. Le ciel (bleu profond en haut, pâle à l'horizon) porte la navigation et ce qui est
+ * choisi ; le sol quadrillé porte le contenu. Trois couleurs ont un sens et ne servent qu'à lui :
+ *   tracer    le jaune des balles : agir, tirer
+ *   reticle   le vert du réticule : sur la cible, et rien d'autre
+ *   kill      le rouge d'un coup qui tue : ce qui a échoué, ce qui efface
+ */
+@theme {
+  --color-*: initial;
+  --color-sky: rgb(26 56 133);
+  --color-sky-lift: rgb(39 74 166);
+  --color-horizon: rgb(128 153 194);
+  --color-focus: rgb(169 196 245);
+  --color-tracer: rgb(255 217 102);
+  --color-tracer-lift: rgb(255 230 153);
+  --color-reticle: rgb(51 255 102);
+  --color-kill: rgb(255 64 51);
+  --color-kill-ink: rgb(255 125 112);
+
+  --color-page: #16181b;
+  --color-panel: #1c1f23;
+  --color-raised: #25292e;
+  --color-press: rgb(51 54 56);
+  --color-line: #343940;
+  --color-line-strong: rgb(107 115 128);
+  --color-ink: #eef1f6;
+  --color-ink-2: #aeb8c8;
+  --color-ink-3: #8a95a6;
+
+  /* Les résultats comparés, dans cet ordre. Validées ensemble (vision normale et daltonismes) sur --color-panel. */
+  --color-run-a: #4a6bd7;
+  --color-run-b: #c4640f;
+  --color-run-c: #039580;
+  --color-run-d: #e16fbf;
+
+  /* Le trajet d'une décision : une seule teinte, de plus en plus claire vers ce que le bot maîtrise. */
+  --color-capture: #3a5fc0;
+  --color-transport: #6f92d8;
+  --color-think: #b9cdf2;
+
+  --font-sans: "Archivo Variable", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+
+  --text-xs: 0.857rem;
+  --text-xs--line-height: 1.35;
+  --text-sm: 0.929rem;
+  --text-sm--line-height: 1.42;
+  --text-base: 1rem;
+  --text-base--line-height: 1.45;
+  --text-lg: 1.143rem;
+  --text-lg--line-height: 1.3;
+  --text-xl: 1.5rem;
+  --text-xl--line-height: 1.2;
+  --text-2xl: 2.15rem;
+  --text-2xl--line-height: 1;
+  --text-3xl: 3.4rem;
+  --text-3xl--line-height: 0.95;
+
+  --radius-*: initial;
+  --radius-sm: 2px;
+
+  --breakpoint-*: initial;
+  --breakpoint-sm: 40rem;
+  --breakpoint-md: 56rem;
+  --breakpoint-lg: 75rem;
+}
+
+@layer base {
+  :root {
+    color-scheme: dark;
+    /* La même page tient dans une fenêtre de 1280×720 et dans un écran de 2560×1440 : tout grandit un peu avec elle. */
+    font-size: clamp(14px, min(0.47vw + 8px, 0.84vh + 8px), 18px);
+  }
+
+  @media (max-width: 639px) {
+    :root {
+      font-size: 16px;
+    }
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    background: var(--color-page);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-stretch: 93%;
+    font-weight: 420;
+    font-synthesis: none;
+    -webkit-font-smoothing: antialiased;
+    overscroll-behavior: none;
+  }
+
+  /* Dans la fenêtre du jeu, la scène se devine derrière l'interface. */
+  :root[data-embedded] {
+    --color-page: rgb(22 24 27 / 0.93);
+    --color-panel: rgb(28 31 35 / 0.95);
+
+    & body {
+      background: transparent;
+    }
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-weight: 620;
+    text-wrap: balance;
+  }
+
+  button,
+  [role="button"],
+  summary {
+    cursor: pointer;
+  }
+
+  :disabled {
+    cursor: default;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line-strong) transparent;
+  }
+
+  ::selection {
+    background: var(--color-sky);
+    color: var(--color-ink);
+  }
+
+  sup {
+    font-size: 0.68em;
+    line-height: 0;
+    vertical-align: 0.42em;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      transition-duration: 0.01ms !important;
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/* Un grand chiffre : étroit, serré, lisible de loin. */
+@utility figure {
+  font-stretch: 68%;
+  font-weight: 540;
+  line-height: 0.95;
+  letter-spacing: 0.002em;
+}
+
+/* Un texte posé dans une colonne ou un dessin : un peu plus étroit, chiffres de même largeur. */
+@utility tabular {
+  font-stretch: 86%;
+  font-variant-numeric: tabular-nums;
+}
+
+@utility narrow {
+  font-stretch: 78%;
+}
+
+@layer components {
+  /* Un curseur de pied à coulisse : un filet, une barre, et l'encoche de la valeur d'origine. */
+  .slider {
+    --fill: 0%;
+    appearance: none;
+    height: 1.5rem;
+    width: 100%;
+    background: transparent;
+    cursor: pointer;
+
+    &::-webkit-slider-runnable-track {
+      height: 4px;
+      background: linear-gradient(to right, var(--color-horizon) var(--fill), var(--color-line-strong) var(--fill)) no-repeat center / 100% 2px;
+    }
+    &::-moz-range-track {
+      height: 2px;
+      background: linear-gradient(to right, var(--color-horizon) var(--fill), var(--color-line-strong) var(--fill));
+    }
+    &::-webkit-slider-thumb {
+      appearance: none;
+      width: 8px;
+      height: 1.15rem;
+      margin-top: calc(2px - 0.575rem);
+      border: 0;
+      border-radius: 1px;
+      background: var(--color-ink);
+    }
+    &::-moz-range-thumb {
+      width: 8px;
+      height: 1.15rem;
+      border: 0;
+      border-radius: 1px;
+      background: var(--color-ink);
+    }
+    &:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+    @media (max-width: 639px) {
+      height: 2.75rem;
+      &::-webkit-slider-thumb {
+        width: 14px;
+        height: 1.6rem;
+        margin-top: calc(2px - 0.8rem);
+      }
+    }
+  }
+
+  /* Une liste ouverte passe au-dessus de tout, même des panneaux qui défilent. */
+  .floating {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    padding: 0;
+    color: inherit;
+    border: 1px solid var(--color-line-strong);
+    background: var(--color-raised);
+  }
+}

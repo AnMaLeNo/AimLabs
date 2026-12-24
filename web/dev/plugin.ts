@@ -1,0 +1,125 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+
+import type { Plugin } from "vite";
+import { WebSocket, WebSocketServer } from "ws";
+
+import type { GameCommand, LiveMessage, ReferenceChoice, TrainingRequest } from "../src/api/types.ts";
+import { FakeLab, Refused, type Scenario, SCENARIOS } from "./lab.ts";
+import { drawVision } from "./vision.ts";
+
+/**
+ * Un faux labo, le temps du développement : la même API que le vrai, des données plausibles et vivantes. Il ne part
+ * jamais dans la version construite.
+ *
+ * `POST /api/faux/<situation>` le met dans un état donné (`SCENARIOS`). `?dans-le-jeu` dans l'adresse de la page la
+ * fait se croire dans la fenêtre du jeu.
+ */
+export function fakeLab(): Plugin {
+  return {
+    name: "aimlabs-faux-labo",
+    apply: "serve",
+    configureServer(server) {
+      if (process.env.VITEST) return;
+      const live = new Set<WebSocket>();
+      const vision = new Set<WebSocket>();
+      const broadcast = (message: LiveMessage) => {
+        for (const socket of live) socket.send(JSON.stringify(message));
+      };
+      const lab = new FakeLab(broadcast);
+
+      const ticking = setInterval(() => lab.scenario !== "coupe" && lab.tick(), 100);
+      const started = Date.now();
+      const looking = setInterval(() => {
+        const seen = lab.vision;
+        if (!seen || vision.size === 0) return;
+        const frame = drawVision(seen.range, (Date.now() - started) / 1000, seen.side, 1080, seen.armed);
+        for (const socket of vision) if (socket.bufferedAmount === 0) socket.send(frame);
+      }, 66);
+
+      const sockets = new WebSocketServer({ noServer: true });
+      server.httpServer?.on("upgrade", (request, socket, head) => {
+        const path = request.url?.split("?")[0];
+        if (path !== "/api/live" && path !== "/api/vision") return;
+        if (lab.scenario === "coupe" || lab.scenario === "code") {
+          socket.destroy();
+          return;
+        }
+        sockets.handleUpgrade(request, socket, head, (opened) => {
+          const group = path === "/api/live" ? live : vision;
+          group.add(opened);
+          opened.on("close", () => group.delete(opened));
+          if (group === live) for (const message of lab.greeting()) opened.send(JSON.stringify(message));
+        });
+      });
+      server.httpServer?.on("close", () => {
+        clearInterval(ticking);
+        clearInterval(looking);
+      });
+
+      server.middlewares.use("/api", (request, response) => {
+        void answer(lab, request, (scenario) => {
+          if (scenario === "coupe") for (const socket of [...live, ...vision]) socket.terminate();
+        })
+          .then((body) => send(response, 200, body))
+          .catch((error: unknown) => send(response, error instanceof Refused ? error.status : 500, { message: error instanceof Error ? error.message : String(error) }));
+      });
+    },
+  };
+}
+
+function send(response: ServerResponse, status: number, body: unknown): void {
+  response.writeHead(status, { "content-type": "application/json" });
+  response.end(body === undefined ? "" : JSON.stringify(body));
+}
+
+async function answer(lab: FakeLab, request: IncomingMessage, changed: (scenario: Scenario) => void): Promise<unknown> {
+  const { method = "GET", url = "/" } = request;
+  const path = decodeURIComponent(url.split("?")[0] ?? "/");
+  const [, first = "", second = "", third = ""] = path.split("/");
+  const body = await read(request);
+
+  if (first === "faux") {
+    const scenario = SCENARIOS.find((name) => name === second);
+    if (!scenario) throw new Refused(`Situations : ${SCENARIOS.join(", ")}`, 404);
+    lab.play(scenario);
+    changed(scenario);
+    return undefined;
+  }
+  if (lab.scenario === "coupe") throw new Refused("Le faux labo fait le mort.", 503);
+  if (lab.scenario === "code") throw new Refused("Il faut le code affiché par le jeu pour ouvrir l’interface depuis cette machine.", 401);
+
+  switch (`${method} /${first}`) {
+    case "GET /lab":
+      return lab.info(request.headers.referer?.includes("dans-le-jeu") ?? false);
+    case "POST /game":
+      return lab.command(body as GameCommand);
+    case "POST /bots":
+      return second === "stop" ? lab.stop() : lab.start(second);
+    case "GET /runs":
+      return second ? lab.run(second) : lab.runs();
+    case "DELETE /runs":
+      return lab.deleteRun(second);
+    case "GET /sessions":
+      return second ? lab.session(second) : lab.sessions();
+    case "DELETE /sessions":
+      return lab.deleteSession(second);
+    case "GET /reference":
+      return lab.reference();
+    case "PUT /reference":
+      return lab.chooseReference((body as ReferenceChoice).sessions);
+    case "GET /detector":
+      return lab.detector();
+    case "POST /detector":
+      return lab.train(body as TrainingRequest);
+    case "DELETE /detector":
+      return second === "training" ? lab.stopTraining() : lab.deleteModel(third);
+    default:
+      throw new Refused(`Adresse inconnue : ${method} /api${path}`, 404);
+  }
+}
+
+async function read(request: IncomingMessage): Promise<unknown> {
+  let text = "";
+  for await (const chunk of request) text += String(chunk);
+  return text === "" ? undefined : JSON.parse(text);
+}
