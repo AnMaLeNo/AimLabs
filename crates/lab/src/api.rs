@@ -18,6 +18,7 @@
 //!
 //! Toute erreur est un [`Refusal`] en JSON, avec un code HTTP qui dit de quelle sorte.
 
+use aimlabs_core::bot::DrawnShape;
 use aimlabs_core::control::GameSnapshot;
 use aimlabs_core::run::RunSummary;
 use serde::{Deserialize, Serialize};
@@ -133,27 +134,7 @@ pub struct VisionMeta {
     pub width: u32,
     pub height: u32,
     pub armed: bool,
-    pub shapes: Vec<VisionShape>,
-}
-
-/// Ce que le programme a dessiné sur son image, en pixels de cette image.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-#[ts(export_to = "types.ts")]
-pub enum VisionShape {
-    Box { x: f32, y: f32, width: f32, height: f32, tone: VisionTone, label: String },
-    Point { x: f32, y: f32, tone: VisionTone },
-    Line { from: [f32; 2], to: [f32; 2], tone: VisionTone },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export_to = "types.ts")]
-pub enum VisionTone {
-    Seen,
-    Chosen,
-    Head,
-    Predicted,
+    pub shapes: Vec<DrawnShape>,
 }
 
 /// Les parties qui font la référence humaine.

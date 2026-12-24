@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
 
+use aimlabs_core::bot::BotCommand;
 use aimlabs_core::params::{ParamSpec, ParamValue};
 use aimlabs_core::settings::Rules;
 use serde::{Deserialize, Serialize};
@@ -29,11 +30,11 @@ pub enum Kind {
     Vision = 2,
     /// Numéro d'image (`u64`) : reçue en entier. Le jeu en garde au plus deux en route.
     Received = 3,
-    /// Une ou plusieurs [`Command`] à la suite.
+    /// Une ou plusieurs commandes à la suite, voir [`command_to_bytes`].
     Commands = 4,
     /// [`Thought`] : le programme en a fini avec une image.
     Thought = 5,
-    /// [`Drawing`], en JSON : ce que le programme a vu, dessiné par-dessus le jeu.
+    /// [`Drawing`](aimlabs_core::bot::Drawing), en JSON : ce que le programme a vu, dessiné par-dessus le jeu.
     Drawing = 6,
     /// Une ligne de texte pour le journal de l'interface.
     Log = 7,
@@ -41,7 +42,8 @@ pub enum Kind {
     // Du jeu au programme.
     /// [`Welcome`], en JSON. La réponse à `Hello`.
     Welcome = 16,
-    /// [`FrameHeader`], la vérité en JSON (`truth_len` octets, règle « entraînement »), puis les pixels.
+    /// [`FrameHeader`], la vérité ([`Truth`](aimlabs_core::bot::Truth) en JSON, à l'entraînement seulement), puis les
+    /// pixels.
     Frame = 17,
     /// Valeurs de paramètres, en JSON : un dictionnaire.
     Params = 18,
@@ -201,63 +203,43 @@ impl FrameHeader {
     }
 }
 
-/// Une décision du programme : 24 octets (genre `u32`, `x` et `y` `f32`, délai `u32`, image `u64`).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Command {
-    /// Tourne la vue de tant de degrés vers la droite et vers le haut.
-    Turn { right: f32, up: f32 },
-    /// Amène le réticule sur ce que l'image `frame` montrait au point (`x`, `y`), en pixels depuis son coin supérieur
-    /// gauche, même si la vue a tourné depuis.
-    AimAt { frame: u64, x: f32, y: f32 },
-    /// Tire tout de suite.
-    Fire,
-    /// Tire `after_us` microsecondes après l'instant que montrait l'image `frame`. Remplace un tir déjà prévu ; un
-    /// instant déjà passé vaut « tout de suite ».
-    FireAt { frame: u64, after_us: u32 },
-    /// Annule le tir prévu.
-    HoldFire,
-    /// « Sur l'image `frame`, la cible est sous le réticule. »
-    Mark { frame: u64 },
+/// Taille d'une commande : genre `u32`, `x` et `y` `f32`, délai `u32`, image `u64`.
+pub const COMMAND_SIZE: usize = 24;
+
+pub fn command_to_bytes(command: BotCommand) -> [u8; COMMAND_SIZE] {
+    let (kind, x, y, delay, frame) = match command {
+        BotCommand::Turn { right, up } => (1u32, right, up, 0u32, 0u64),
+        BotCommand::AimAt { frame, x, y } => (2, x, y, 0, frame),
+        BotCommand::Fire => (3, 0.0, 0.0, 0, 0),
+        BotCommand::FireAt { frame, after_us } => (4, 0.0, 0.0, after_us, frame),
+        BotCommand::HoldFire => (5, 0.0, 0.0, 0, 0),
+        BotCommand::Mark { frame } => (6, 0.0, 0.0, 0, frame),
+    };
+    let mut bytes = [0; COMMAND_SIZE];
+    bytes[0..4].copy_from_slice(&kind.to_le_bytes());
+    bytes[4..8].copy_from_slice(&x.to_le_bytes());
+    bytes[8..12].copy_from_slice(&y.to_le_bytes());
+    bytes[12..16].copy_from_slice(&delay.to_le_bytes());
+    bytes[16..24].copy_from_slice(&frame.to_le_bytes());
+    bytes
 }
 
-impl Command {
-    pub const SIZE: usize = 24;
-
-    pub fn to_bytes(self) -> [u8; Self::SIZE] {
-        let (kind, x, y, delay, frame) = match self {
-            Self::Turn { right, up } => (1u32, right, up, 0u32, 0u64),
-            Self::AimAt { frame, x, y } => (2, x, y, 0, frame),
-            Self::Fire => (3, 0.0, 0.0, 0, 0),
-            Self::FireAt { frame, after_us } => (4, 0.0, 0.0, after_us, frame),
-            Self::HoldFire => (5, 0.0, 0.0, 0, 0),
-            Self::Mark { frame } => (6, 0.0, 0.0, 0, frame),
-        };
-        let mut bytes = [0; Self::SIZE];
-        bytes[0..4].copy_from_slice(&kind.to_le_bytes());
-        bytes[4..8].copy_from_slice(&x.to_le_bytes());
-        bytes[8..12].copy_from_slice(&y.to_le_bytes());
-        bytes[12..16].copy_from_slice(&delay.to_le_bytes());
-        bytes[16..24].copy_from_slice(&frame.to_le_bytes());
-        bytes
+pub fn command_from_bytes(bytes: &[u8; COMMAND_SIZE]) -> io::Result<BotCommand> {
+    let x = f32::from_le_bytes(array(bytes, 4));
+    let y = f32::from_le_bytes(array(bytes, 8));
+    let after_us = u32::from_le_bytes(array(bytes, 12));
+    let frame = u64::from_le_bytes(array(bytes, 16));
+    if !(x.is_finite() && y.is_finite()) {
+        return Err(invalid("une commande porte une valeur qui n'est pas un nombre".into()));
     }
-
-    pub fn from_bytes(bytes: &[u8; Self::SIZE]) -> io::Result<Self> {
-        let x = f32::from_le_bytes(array(bytes, 4));
-        let y = f32::from_le_bytes(array(bytes, 8));
-        let after_us = u32::from_le_bytes(array(bytes, 12));
-        let frame = u64::from_le_bytes(array(bytes, 16));
-        if !(x.is_finite() && y.is_finite()) {
-            return Err(invalid("une commande porte une valeur qui n'est pas un nombre".into()));
-        }
-        match u32::from_le_bytes(array(bytes, 0)) {
-            1 => Ok(Self::Turn { right: x, up: y }),
-            2 => Ok(Self::AimAt { frame, x, y }),
-            3 => Ok(Self::Fire),
-            4 => Ok(Self::FireAt { frame, after_us }),
-            5 => Ok(Self::HoldFire),
-            6 => Ok(Self::Mark { frame }),
-            other => Err(invalid(format!("commande inconnue : {other}"))),
-        }
+    match u32::from_le_bytes(array(bytes, 0)) {
+        1 => Ok(BotCommand::Turn { right: x, up: y }),
+        2 => Ok(BotCommand::AimAt { frame, x, y }),
+        3 => Ok(BotCommand::Fire),
+        4 => Ok(BotCommand::FireAt { frame, after_us }),
+        5 => Ok(BotCommand::HoldFire),
+        6 => Ok(BotCommand::Mark { frame }),
+        other => Err(invalid(format!("commande inconnue : {other}"))),
     }
 }
 
@@ -282,56 +264,6 @@ impl Thought {
     pub fn from_bytes(bytes: &[u8; Self::SIZE]) -> Self {
         Self { frame: u64::from_le_bytes(array(bytes, 0)), think_us: u32::from_le_bytes(array(bytes, 8)) }
     }
-}
-
-/// Ce que le programme a vu sur une image, en pixels de cette image.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Drawing {
-    pub frame: u64,
-    pub shapes: Vec<Shape>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum Shape {
-    Box { x: f32, y: f32, width: f32, height: f32, tone: Tone, label: String },
-    Point { x: f32, y: f32, tone: Tone },
-    Line { from: [f32; 2], to: [f32; 2], tone: Tone },
-}
-
-/// Le sens d'une couleur, pas la couleur : le jeu choisit.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Tone {
-    /// Vu, sans plus.
-    Seen,
-    /// La cible choisie.
-    Chosen,
-    /// La tête.
-    Head,
-    /// Là où le programme prévoit que la cible sera.
-    Predicted,
-}
-
-/// La vérité sur une image, à l'entraînement seulement.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Truth {
-    /// Le réticule est sur une cible.
-    pub on_target: Option<aimlabs_core::hit::Zone>,
-    pub targets: Vec<TruthTarget>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TruthTarget {
-    /// Rectangles (x, y, largeur, hauteur) en pixels de l'image livrée ; ils peuvent en déborder.
-    pub body: [f32; 4],
-    pub head: [f32; 4],
-    pub distance: f32,
-    /// Part du corps que rien ne cache, de 0 à 1.
-    pub visible: f32,
 }
 
 // ---------------------------------------------------------------------------------------------- lecture, écriture
@@ -403,21 +335,21 @@ mod tests {
     #[test]
     fn every_command_survives_the_trip() {
         for sent in [
-            Command::Turn { right: 1.5, up: -0.25 },
-            Command::AimAt { frame: 9, x: 191.5, y: 100.0 },
-            Command::Fire,
-            Command::FireAt { frame: 10, after_us: 12_345 },
-            Command::HoldFire,
-            Command::Mark { frame: 11 },
+            BotCommand::Turn { right: 1.5, up: -0.25 },
+            BotCommand::AimAt { frame: 9, x: 191.5, y: 100.0 },
+            BotCommand::Fire,
+            BotCommand::FireAt { frame: 10, after_us: 12_345 },
+            BotCommand::HoldFire,
+            BotCommand::Mark { frame: 11 },
         ] {
-            assert_eq!(Command::from_bytes(&sent.to_bytes()).unwrap(), sent);
+            assert_eq!(command_from_bytes(&command_to_bytes(sent)).unwrap(), sent);
         }
     }
 
     #[test]
     fn nonsense_is_refused() {
-        assert!(Command::from_bytes(&[255; Command::SIZE]).is_err());
-        assert!(Command::from_bytes(&Command::Turn { right: f32::NAN, up: 0.0 }.to_bytes()).is_err());
+        assert!(command_from_bytes(&[255; COMMAND_SIZE]).is_err());
+        assert!(command_from_bytes(&command_to_bytes(BotCommand::Turn { right: f32::NAN, up: 0.0 })).is_err());
         assert!(read_header(&mut &b"GET / HTTP/1.1\r\n"[..]).is_err());
     }
 }

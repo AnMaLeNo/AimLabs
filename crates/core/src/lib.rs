@@ -6,6 +6,7 @@
 
 pub mod behavior;
 pub mod bench;
+pub mod bot;
 pub mod control;
 pub mod hit;
 pub mod params;
