@@ -1,0 +1,257 @@
+//! « Traversée » : la vue est figée, la cible passe et repasse sous le réticule.
+
+use std::sync::Arc;
+
+use glam::Vec3;
+
+use super::limit::LimitSearch;
+use super::runner::{Program, Tally};
+use super::trial::{Look, Observation, Route, Shown, Struck, Trial};
+use super::{
+    AimHeight, BenchResult, CrossingConfig, CrossingPass, CrossingResult, CrossingSeries, CrossingShot, CrossingSpeeds,
+    CrossingSuccess, Headline, HeadlineUnit, Span,
+};
+use crate::control::BenchStep;
+use crate::motion::Motion;
+use crate::player::EYE_HEIGHT;
+use crate::roster::Weapon;
+use crate::scene::Target;
+use crate::shape::Shape;
+use crate::view::View;
+
+/// Le trajet va de deux largeurs de cible d'un côté du réticule à deux largeurs de l'autre.
+const WIDTHS: f32 = 2.0;
+/// Secondes entre deux passages : les décisions en route comptent encore pour le passage qui vient de finir.
+const PAUSE: f64 = 0.3;
+/// Secondes laissées quand la distance ou la hauteur change.
+const NEW_SERIES: f64 = 1.0;
+
+/// Pas du balayage qui cherche où le réticule touche la cible, en mètres.
+const SCAN: f32 = 0.005;
+
+#[derive(Debug)]
+pub(super) struct Crossing {
+    config: CrossingConfig,
+    shape: Arc<Shape>,
+    /// Temps de réarmement, en secondes.
+    rearming: f64,
+    /// Les séries à jouer après celle en cours.
+    ahead: Vec<(AimHeight, f32)>,
+    series: Vec<CrossingSeries>,
+    search: Option<LimitSearch>,
+    /// Où est la cible quand le réticule est sur elle, de gauche à droite, dans la série en cours.
+    spans: Vec<Span>,
+    rightwards: bool,
+}
+
+impl Crossing {
+    pub fn new(config: CrossingConfig, shape: Arc<Shape>, weapon: Weapon) -> Self {
+        let mut ahead: Vec<(AimHeight, f32)> = config
+            .heights
+            .iter()
+            .flat_map(|height| config.distances.iter().map(|distance| (*height, *distance)))
+            .collect();
+        ahead.reverse();
+        let search = match config.speeds {
+            CrossingSpeeds::Limit { slowest, fastest, .. } => Some(LimitSearch::new(slowest, fastest)),
+            CrossingSpeeds::Fixed { .. } => None,
+        };
+        let rearming =
+            if config.success == CrossingSuccess::Seen { 0.0 } else { 1.0 / f64::from(weapon.shots_per_second) };
+        let mut crossing =
+            Self { config, shape, rearming, ahead, series: Vec::new(), search, spans: Vec::new(), rightwards: true };
+        crossing.open_series();
+        crossing
+    }
+
+    fn passes(&self) -> usize {
+        match self.config.speeds {
+            CrossingSpeeds::Limit { passes, .. } | CrossingSpeeds::Fixed { passes, .. } => passes as usize,
+        }
+    }
+
+    fn speed(&self) -> f32 {
+        match (&self.search, self.config.speeds.clone()) {
+            (Some(search), _) => search.speed(),
+            (None, CrossingSpeeds::Fixed { speed, .. }) => speed,
+            (None, CrossingSpeeds::Limit { slowest, .. }) => slowest,
+        }
+    }
+
+    fn open_series(&mut self) -> bool {
+        let Some((height, distance)) = self.ahead.pop() else { return false };
+        let reach = WIDTHS * 2.0 * self.shape.half_width();
+        let series = CrossingSeries { height, distance, limit: None, reach, passes: Vec::new() };
+        self.spans = spans(&self.shape, pitch(&self.shape, height, distance), distance, reach);
+        self.search = self.search.as_ref().map(LimitSearch::afresh);
+        self.series.push(series);
+        true
+    }
+
+    /// Les mêmes, dans le sens du passage.
+    fn spans_on_the_way(&self) -> Vec<Span> {
+        if self.rightwards {
+            return self.spans.clone();
+        }
+        self.spans.iter().rev().map(|span| Span { from: -span.to, to: -span.from }).collect()
+    }
+}
+
+impl Program for Crossing {
+    fn next(&mut self) -> Option<Trial> {
+        let full = self.series.last().is_none_or(|series| series.passes.len() >= self.passes());
+        if full && !self.open_series() {
+            return None;
+        }
+        let speed = self.speed();
+        let series = self.series.last()?;
+        let (distance, reach) = (series.distance, series.reach);
+        let start = if self.rightwards { -reach } else { reach };
+        let seconds = f64::from(2.0 * reach / speed);
+        let widest = self.spans_on_the_way().into_iter().max_by(|a, b| (a.to - a.from).total_cmp(&(b.to - b.from)));
+        Some(Trial {
+            look: Look::Locked { yaw: 0.0, pitch: f64::from(pitch(&self.shape, series.height, distance)) },
+            before: Some(Vec3::new(start, 0.0, -distance)),
+            wait: if series.passes.is_empty() { NEW_SERIES } else { 0.0 },
+            route: Route::Places(vec![
+                (0.0, Vec3::new(start, 0.0, -distance)),
+                (seconds, Vec3::new(-start, 0.0, -distance)),
+            ]),
+            watch: seconds,
+            rest: PAUSE,
+            perfect_shot: widest.map(|span| f64::from((reach + (span.from + span.to) / 2.0) / speed)),
+            ..Trial::new(BenchStep::Crossing { height: series.height, distance, speed })
+        })
+    }
+
+    fn record(&mut self, trial: &Trial, seen: &Observation) {
+        let BenchStep::Crossing { speed, .. } = trial.step else { return };
+        let on_target = self.spans_on_the_way();
+        let Some(series) = self.series.last_mut() else { return };
+        let reach = series.reach;
+        let at = |instant: f64| (((instant - seen.signal) * f64::from(speed)) as f32 - reach).clamp(-reach, reach);
+        let arrival = on_target.first().map(|span| seen.signal + f64::from((reach + span.from) / speed));
+        let since_arrival = |instant: f64| arrival.map(|arrival| ((instant - arrival) * 1e3) as f32);
+
+        let shots: Vec<CrossingShot> = seen
+            .shots
+            .iter()
+            .map(|shot| CrossingShot {
+                at: at(shot.at),
+                delay_ms: since_arrival(shot.at),
+                hit: if let Struck::Target(zone) = shot.hit { Some(zone) } else { None },
+            })
+            .collect();
+        let marked = seen.images.iter().filter(|image| image.marked_at.is_some());
+        let (right, wrong): (Vec<&Shown>, Vec<&Shown>) = marked.partition(|image| image.on_target);
+        let first_mark = right.iter().filter_map(|image| image.marked_at).reduce(f64::min);
+
+        let hits = shots.iter().filter(|shot| shot.hit.is_some()).count();
+        let success = match self.config.success {
+            CrossingSuccess::Seen => first_mark.is_some(),
+            CrossingSuccess::Hit => hits > 0,
+            CrossingSuccess::OneBullet => hits == 1 && shots.len() == 1,
+        };
+        series.passes.push(CrossingPass {
+            speed,
+            rightwards: self.rightwards,
+            success,
+            on_target,
+            seen: seen_spans(seen, at),
+            false_marks: wrong.iter().map(|image| at(image.at)).collect(),
+            shots,
+            first_mark_ms: first_mark.and_then(since_arrival),
+        });
+        if let Some(search) = &mut self.search {
+            search.learn(success);
+            series.limit = Some(search.estimate());
+        }
+        self.rightwards = !self.rightwards;
+    }
+
+    fn tally(&self) -> Tally {
+        let passes = self.passes();
+        let made = self.series.iter().flat_map(|series| &series.passes);
+        let done = made.clone().count();
+        let current = self.series.last();
+        // On suppose que la suite se jouera à la vitesse limite que l'on croit connaître.
+        let speed = current.and_then(|series| series.limit).map_or(self.speed(), |limit| limit.value);
+        let reach = current.map_or(1.0, |series| series.reach);
+        let pass = (f64::from(2.0 * reach / speed) + PAUSE).max(self.rearming);
+        let total = passes * (self.series.len() + self.ahead.len());
+        Tally {
+            done: done as u32,
+            succeeded: made.filter(|pass| pass.success).count() as u32,
+            total: total as u32,
+            remaining: (total - done) as f64 * pass + self.ahead.len() as f64 * NEW_SERIES,
+        }
+    }
+
+    fn result(&self) -> (BenchResult, Headline) {
+        let series: Vec<CrossingSeries> =
+            self.series.iter().filter(|series| !series.passes.is_empty()).cloned().collect();
+        let limits: Vec<f64> = series.iter().filter_map(|series| Some(f64::from(series.limit?.value).ln())).collect();
+        let headline = if limits.is_empty() {
+            let passes = series.iter().flat_map(|series| &series.passes);
+            let share = passes.clone().filter(|pass| pass.success).count() as f64 / passes.count().max(1) as f64;
+            Headline { value: share, unit: HeadlineUnit::Share }
+        } else {
+            let mean = limits.iter().sum::<f64>() / limits.len() as f64;
+            Headline { value: mean.exp(), unit: HeadlineUnit::MetresPerSecond }
+        };
+        (BenchResult::Crossing(CrossingResult { series }), headline)
+    }
+}
+
+/// Où était la cible sur les images signalées à raison : une image reçue et non signalée coupe la suite.
+fn seen_spans(seen: &Observation, at: impl Fn(f64) -> f32) -> Vec<Span> {
+    let mut spans: Vec<Span> = Vec::new();
+    let mut open = false;
+    for image in &seen.images {
+        let good = image.on_target && image.marked_at.is_some();
+        if good {
+            let place = at(image.at);
+            match spans.last_mut().filter(|_| open) {
+                Some(span) => span.to = place,
+                None => spans.push(Span { from: place, to: place }),
+            }
+        }
+        open = good;
+    }
+    spans
+}
+
+/// Le tangage qui fait passer le réticule à cette hauteur du corps, à cette distance.
+fn pitch(shape: &Shape, height: AimHeight, distance: f32) -> f32 {
+    ((shape.aim_point(height).y - EYE_HEIGHT) / distance).atan()
+}
+
+/// Les positions de la cible, de gauche à droite, où le réticule est sur elle.
+fn spans(shape: &Arc<Shape>, pitch: f32, distance: f32, reach: f32) -> Vec<Span> {
+    let view = View::new(Vec3::Y * EYE_HEIGHT, 0.0, pitch);
+    let mut target = Target::new("", shape.clone(), Motion::Still(Vec3::ZERO));
+    let mut touched = |x: f32| {
+        target.motion = Motion::Still(Vec3::new(x, 0.0, -distance));
+        target.place(0.0);
+        target.ray(view.eye, view.forward()).is_some()
+    };
+    let mut spans: Vec<Span> = Vec::new();
+    let (mut before, mut was_on) = (-reach, false);
+    for step in 0..=(2.0 * reach / SCAN) as usize {
+        let x = step as f32 * SCAN - reach;
+        let on = touched(x);
+        if on != was_on {
+            let (mut off_side, mut on_side) = if on { (before, x) } else { (x, before) };
+            for _ in 0..10 {
+                let middle = (off_side + on_side) / 2.0;
+                if touched(middle) { on_side = middle } else { off_side = middle }
+            }
+            match spans.last_mut().filter(|_| !on) {
+                Some(span) => span.to = on_side,
+                None => spans.push(Span { from: on_side, to: on_side }),
+            }
+        }
+        (before, was_on) = (x, on);
+    }
+    spans
+}

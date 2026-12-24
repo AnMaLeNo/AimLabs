@@ -9,19 +9,20 @@ use std::sync::Arc;
 
 use glam::{Vec2, Vec3};
 
+use crate::arena::Director;
 use crate::behavior::RecordingChunk;
-use crate::bench::BenchOutcome;
+use crate::bench::{BenchConfig, BenchOutcome, BenchPlayer, CrossingSuccess, Running};
 use crate::bot::{BotCommand, ImageGeometry, TimedCommand, Truth};
 use crate::control::{BenchSnapshot, GameCommand, Stats};
 use crate::frames::Frames;
 use crate::hit::Zone;
-use crate::motion::Motion;
 use crate::params::ParamValue;
 use crate::player::{Stance, counts_to_turn};
 use crate::roster::Roster;
-use crate::scene::{Down, Scene};
-use crate::settings::{RangeSettings, Settings, Stage};
+use crate::scene::Down;
+use crate::settings::{Settings, Stage};
 use crate::shape::Shape;
+use crate::stage;
 use crate::view::angles_of;
 use crate::world::World;
 
@@ -29,17 +30,19 @@ pub use crate::frames::Frame;
 pub use crate::scene::{Hit, LastHit, Target, Wall};
 pub use crate::view::View;
 
-/// Secondes avant qu'une cible abattue ne se relève.
+/// Secondes avant qu'une cible abattue ne se relève, et dans l'arène.
 const RESPAWN: f64 = 3.0;
-
-/// La vitrine : à combien de mètres sont alignés les personnages, et l'écart entre deux.
-const LINE_DISTANCE: f32 = 12.0;
-const LINE_SPACING: f32 = 2.0;
+const ARENA_RESPAWN: f64 = 1.2;
 
 pub struct Sim {
     roster: Roster,
     settings: Settings,
+    /// Pendant une épreuve, les réglages de la personne : ils reviennent à la fin.
+    set_aside: Option<Settings>,
     world: World,
+    /// Dans l'arène, ce qui fait jouer la cible.
+    director: Option<Director>,
+    bench: Option<Running>,
     /// Le premier pas a eu lieu : l'horloge du jeu est connue.
     started: bool,
     playing: bool,
@@ -160,7 +163,10 @@ impl Sim {
         let mut sim = Self {
             roster,
             settings,
+            set_aside: None,
             world: World::new(),
+            director: None,
+            bench: None,
             started: false,
             playing: false,
             armed: false,
@@ -179,6 +185,18 @@ impl Sim {
     /// programme) sont acceptées sans effet.
     pub fn apply(&mut self, command: GameCommand) -> Result<(), Refused> {
         match command {
+            GameCommand::SetStage(_)
+            | GameCommand::SetRange(_)
+            | GameCommand::SetArena(_)
+            | GameCommand::SetLoadout(_)
+            | GameCommand::SetRules(_)
+            | GameCommand::Reset
+            | GameCommand::Arm(_)
+            | GameCommand::StartBench { .. }
+                if self.bench.is_some() =>
+            {
+                return Err(Refused::BenchRunning);
+            }
             GameCommand::SetStage(stage) => {
                 if self.settings.stage != stage {
                     self.settings.stage = stage;
@@ -190,7 +208,7 @@ impl Sim {
                 self.settings.range = range;
                 if self.settings.stage == Stage::Range {
                     if same_target {
-                        self.world.scene.targets[0].motion = lap(&self.settings.range, self.world.now);
+                        self.world.scene.targets[0].motion = stage::lap(&self.settings.range, self.world.now);
                         self.world.look();
                     } else {
                         self.set_up_stage();
@@ -210,20 +228,18 @@ impl Sim {
                 self.settings.loadout = loadout;
             }
             GameCommand::SetRules(rules) => self.settings.rules = rules,
-            GameCommand::SetControls(controls) => self.settings.controls = controls,
-            GameCommand::SetDisplay(display) => self.settings.display = display,
-            GameCommand::SetNetwork(network) => self.settings.network = network,
-            GameCommand::SetRecording(recording) => self.settings.recording = recording,
+            GameCommand::SetControls(controls) => self.change(|settings| settings.controls = controls.clone()),
+            GameCommand::SetDisplay(display) => self.change(|settings| settings.display = display.clone()),
+            GameCommand::SetNetwork(network) => self.change(|settings| settings.network = network.clone()),
+            GameCommand::SetRecording(recording) => self.change(|settings| settings.recording = recording),
             GameCommand::Reset => self.reset(),
             GameCommand::Arm(armed) => {
                 self.armed = armed;
                 self.world.gun.planned = None;
             }
-            GameCommand::StartBench { .. } => {
-                return Err(Refused::Invalid("Les épreuves ne sont pas encore là.".into()));
-            }
-            GameCommand::StopBench
-            | GameCommand::Resume
+            GameCommand::StartBench { bench, oracle } => self.start_bench(bench, oracle)?,
+            GameCommand::StopBench => self.end_bench(true),
+            GameCommand::Resume
             | GameCommand::Pause
             | GameCommand::Quit
             | GameCommand::SetBotParam { .. }
@@ -237,40 +253,62 @@ impl Sim {
         self.playing = playing;
         self.world.gun.trigger = false;
         self.world.player.keys = Held::default();
+        self.call_roll();
     }
 
-    /// Un programme de visée vient de se connecter (son nom), ou de partir (rien).
+    /// Un programme de visée vient de se connecter (son nom), ou de partir (rien). Une épreuve qu'il passait s'arrête.
     pub fn bot_connected(&mut self, name: Option<&str>) {
+        let was_there = self.bot.is_some();
         self.bot = name.map(str::to_owned);
         self.commands = CommandCount::default();
         self.world.gun.planned = None;
+        if was_there && self.bench.as_ref().is_some_and(|bench| bench.player() == BenchPlayer::Bot) {
+            self.end_bench(true);
+        }
+        self.call_roll();
     }
 
     pub fn step(&mut self, step: Step<'_>) -> Report {
         if !self.started {
             self.started = true;
             self.world.now = step.now;
-            self.set_up_stage();
+            if self.bench.is_some() { self.call_roll() } else { self.set_up_stage() }
         }
         let end = step.now.max(self.world.now);
-        let turn = counts_to_turn(step.mouse, self.settings.controls.degrees_per_count());
-        if self.playing {
+        let degrees_per_count = self.settings.controls.degrees_per_count();
+        if self.hand_is_free() {
+            let turn = counts_to_turn(step.mouse, degrees_per_count);
             let seconds = end - self.world.now;
             if seconds > 0.0 { self.world.player.turning = turn / seconds } else { self.world.player.turn(turn) }
         }
 
         let mut commands = step.commands.iter().copied().peekable();
         loop {
+            if self.world.take_change()
+                && let Some(bench) = &mut self.bench
+            {
+                bench.sighted(&mut self.world);
+            }
             // Une commande datée d'avant le pas arrive en retard ; datée d'après, elle a doublé l'image.
-            let command = commands.peek().map(|command| command.at.clamp(self.world.now, end));
-            let planned = self.world.gun.planned.map(|at| at.max(self.world.now));
-            let burst = self.world.gun.next_of_burst().map(|at| at.max(self.world.now));
+            let now = self.world.now;
+            let command = commands.peek().map(|command| command.at.clamp(now, end));
+            let planned = self.world.gun.planned.map(|at| at.max(now));
+            let burst = self.world.gun.next_of_burst().map(|at| at.max(now));
             let rise = self.world.scene.targets.iter().filter_map(|target| Some(target.down?.until)).reduce(f64::min);
-            let next = [command, planned, burst, rise].into_iter().flatten().fold(end, f64::min);
-            if !self.world.advance(next) {
+            let cue = self.director.as_ref().and_then(Director::wake);
+            let bench = self.bench.as_ref().map(Running::wake);
+            let next = [command, planned, burst, rise, cue, bench].into_iter().flatten().fold(end, f64::min);
+            self.world.advance(next);
+            if self.world.now < next {
                 continue;
             }
-            if command == Some(next) {
+
+            if bench.is_some_and(|at| at <= next) {
+                let bench = self.bench.as_mut();
+                if bench.is_some_and(|bench| bench.run(&mut self.world, degrees_per_count)) {
+                    self.end_bench(false);
+                }
+            } else if command == Some(next) {
                 if let Some(timed) = commands.next() {
                     self.obey(timed.command);
                 }
@@ -279,19 +317,27 @@ impl Sim {
                 self.shoot(Shooter::Bot);
             } else if burst == Some(next) {
                 self.shoot(Shooter::Player);
-            } else if rise == Some(next) {
+            } else if rise.is_some_and(|at| at <= next) {
                 self.stand_up();
+            } else if cue.is_some_and(|at| at <= next) {
+                if let Some(director) = &mut self.director {
+                    director.run(self.world.now, &mut self.world.scene.targets[0]);
+                    self.world.look();
+                }
             } else {
                 break;
             }
         }
         self.world.player.turning = glam::DVec2::ZERO;
-        if self.playing {
+        if self.hand_is_free() {
             self.take_keys(step.held, step.pressed);
         }
 
         let on_target = self.world.sight.under;
         let frame = self.frames.push(self.world.now, self.world.player.view(), on_target);
+        if let Some(bench) = &mut self.bench {
+            bench.framed(&frame);
+        }
         Report { frame: frame.id, on_target, events: std::mem::take(&mut self.events) }
     }
 
@@ -302,12 +348,14 @@ impl Sim {
 
     /// Les réglages de la personne, ceux que le disque garde : une épreuve en cours n'y change rien.
     pub fn own_settings(&self) -> &Settings {
-        &self.settings
+        self.set_aside.as_ref().unwrap_or(&self.settings)
     }
 
     /// Retient les valeurs choisies pour ce programme : elles font partie des réglages.
     pub fn keep_bot_params(&mut self, bot: &str, values: BTreeMap<String, ParamValue>) {
-        self.settings.bot_params.insert(bot.to_owned(), values);
+        self.change(|settings| {
+            settings.bot_params.insert(bot.to_owned(), values.clone());
+        });
     }
 
     /// Ce que l'enregistreur a écrit depuis le dernier appel, à ajouter au fichier de la partie. À appeler de temps en
@@ -327,7 +375,7 @@ impl Sim {
 
     /// L'épreuve en cours.
     pub fn bench(&self) -> Option<BenchSnapshot> {
-        None
+        self.bench.as_ref().map(Running::snapshot)
     }
 
     pub fn view(&self) -> View {
@@ -350,7 +398,10 @@ impl Sim {
 
     /// Le programme de visée peut agir.
     pub fn armed(&self) -> bool {
-        self.armed || self.world.player.keys.assist
+        match &self.bench {
+            Some(bench) => bench.player() == BenchPlayer::Bot,
+            None => self.armed || self.world.player.keys.assist,
+        }
     }
 
     pub fn commands(&self) -> CommandCount {
@@ -362,10 +413,14 @@ impl Sim {
         self.frames.get(id)
     }
 
-    /// À appeler quand une image part vers le programme : un point qu'il désigne s'y rapporte.
+    /// À appeler quand une image part vers le programme : un point qu'il y désigne et une cible qu'il y signale se jugent
+    /// d'après elle.
     pub fn image_sent(&mut self, frame: u64, image: ImageGeometry) {
         if let Some(frame) = self.frames.get_mut(frame) {
             frame.image = Some(image);
+            if let Some(bench) = &mut self.bench {
+                bench.image_sent(frame);
+            }
         }
     }
 
@@ -383,19 +438,34 @@ impl Sim {
     pub fn set_shape(&mut self, target: usize, shape: Arc<Shape>) {
         if let Some(target) = self.world.scene.targets.get_mut(target) {
             target.shape = shape;
+            self.world.look();
         }
     }
 
     // ------------------------------------------------------------------------------------------ le terrain
 
+    /// Change un réglage qui ne touche pas à la partie : pendant une épreuve aussi, et pour de bon.
+    fn change(&mut self, edit: impl Fn(&mut Settings)) {
+        edit(&mut self.settings);
+        if let Some(settings) = &mut self.set_aside {
+            edit(settings);
+        }
+    }
+
+    /// Refait le terrain et ramène le joueur au départ.
     fn set_up_stage(&mut self) {
         let now = self.world.now;
+        self.director = None;
         let scene = match self.settings.stage {
-            Stage::Showcase => showcase(&self.roster),
-            Stage::Range | Stage::Arena => {
-                let range = &self.settings.range;
-                let target = Target::new(&range.target, self.roster.shape(&range.target), lap(range, now));
-                Scene { walls: Vec::new(), targets: vec![target] }
+            Stage::Showcase => stage::showcase(&self.roster),
+            Stage::Range => stage::range(&self.roster, &self.settings.range, now),
+            Stage::Arena => {
+                let settings = &self.settings.arena;
+                let (scene, arena) = stage::arena(&self.roster, settings);
+                // Sans graine choisie, l'instant en est une : il n'est jamais deux fois le même au milliardième près.
+                let seed = settings.seed.map_or(now.to_bits(), u64::from);
+                self.director = Some(Director::new(arena, &settings.acts, seed, now));
+                scene
             }
         };
         self.world.player.start(Stance::Free, 0.0, 0.0);
@@ -408,6 +478,9 @@ impl Sim {
         for target in &mut self.world.scene.targets {
             target.stand_up();
         }
+        if let Some(director) = &mut self.director {
+            director.target_up(self.world.now);
+        }
         self.world.look();
     }
 
@@ -418,12 +491,83 @@ impl Sim {
             if target.down.is_some_and(|down| down.until <= now) {
                 target.stand_up();
                 self.events.push(Event::Up { at: now, target: index });
+                if let Some(director) = &mut self.director {
+                    director.target_up(now);
+                }
             }
         }
         self.world.look();
     }
 
+    // ------------------------------------------------------------------------------------------ les épreuves
+
+    fn start_bench(&mut self, bench: BenchConfig, oracle: bool) -> Result<(), Refused> {
+        bench.check().map_err(Refused::Invalid)?;
+        // Tirer sans viser est l'affaire d'un programme : on l'attend. Viser, une personne le fait aussi bien.
+        let player = match bench {
+            _ if oracle => BenchPlayer::Oracle,
+            BenchConfig::Aim(_) if self.bot.is_none() => BenchPlayer::Human,
+            _ => BenchPlayer::Bot,
+        };
+        let rules = self.settings.rules;
+        let (aims, fires) = match &bench {
+            BenchConfig::Crossing(config) => (false, config.success != CrossingSuccess::Seen),
+            BenchConfig::Situations(_) => (false, true),
+            BenchConfig::Aim(_) => (true, true),
+        };
+        if player == BenchPlayer::Bot && ((aims && !rules.look) || (fires && !rules.fire)) {
+            let forbidden = if fires && !rules.fire { "tirer" } else { "tourner la vue" };
+            let message = format!("Les règles interdisent au programme de {forbidden} : cette épreuve le lui demande.");
+            return Err(Refused::Invalid(message));
+        }
+
+        self.set_aside = Some(self.settings.clone());
+        self.settings.loadout.weapon = bench.weapon().to_owned();
+        if matches!(bench, BenchConfig::Situations(_)) {
+            self.settings.stage = Stage::Arena;
+            self.settings.arena.target = bench.target().to_owned();
+        } else {
+            self.settings.stage = Stage::Range;
+            self.settings.range.target = bench.target().to_owned();
+        }
+        self.director = None;
+        self.stats = Stats::default();
+        self.world.player.start(Stance::Standing, 0.0, 0.0);
+        self.world.gun.take(self.roster.weapon(bench.weapon()), self.world.now);
+        self.bench = Some(Running::prepare(bench, player, &self.roster, self.world.now));
+        self.call_roll();
+        Ok(())
+    }
+
+    fn end_bench(&mut self, interrupted: bool) {
+        let Some(bench) = self.bench.take() else { return };
+        let outcome = bench.outcome(self.world.now, interrupted);
+        self.events.extend(outcome.map(|outcome| Event::BenchFinished(Box::new(outcome))));
+        if let Some(settings) = self.set_aside.take() {
+            self.settings = settings;
+        }
+        self.world.gun.take(self.roster.weapon(&self.settings.loadout.weapon), self.world.now);
+        self.set_up_stage();
+    }
+
+    /// Dit à l'épreuve si celui qui la passe est là.
+    fn call_roll(&mut self) {
+        if let Some(bench) = &mut self.bench {
+            let present = match bench.player() {
+                BenchPlayer::Human => self.playing,
+                BenchPlayer::Bot => self.bot.is_some(),
+                BenchPlayer::Oracle => true,
+            };
+            bench.attend(self.started && present, &mut self.world);
+        }
+    }
+
     // ------------------------------------------------------------------------------------------ le joueur, le programme
+
+    /// La souris et le clavier agissent : on joue, et aucune épreuve n'est aux mains de quelqu'un d'autre.
+    fn hand_is_free(&self) -> bool {
+        self.playing && self.bench.as_ref().is_none_or(|bench| bench.player() == BenchPlayer::Human)
+    }
 
     /// L'état des touches à la fin du pas. Un bouton de tir déjà enfoncé quand la partie reprend ne tire pas : il faut
     /// un appui.
@@ -450,7 +594,9 @@ impl Sim {
                 BotCommand::Turn { .. } | BotCommand::AimAt { .. } => {
                     rules.look && self.world.player.stance != Stance::Locked
                 }
-                BotCommand::Fire | BotCommand::FireAt { .. } | BotCommand::HoldFire => rules.fire,
+                BotCommand::Fire | BotCommand::FireAt { .. } | BotCommand::HoldFire => {
+                    rules.fire && !self.bench.as_ref().is_some_and(Running::unarmed)
+                }
                 BotCommand::Mark { .. } => true,
             };
         if !allowed || self.carry_out(command).is_none() {
@@ -478,7 +624,10 @@ impl Sim {
             }
             BotCommand::HoldFire => self.world.gun.planned = None,
             BotCommand::Mark { frame } => {
-                self.frames.get(frame)?;
+                let frame = self.frames.get(frame)?;
+                if let Some(bench) = &mut self.bench {
+                    bench.marked(frame, self.world.now);
+                }
             }
         }
         Some(())
@@ -495,14 +644,17 @@ impl Sim {
         self.world.gun.fired(now);
         let view = self.view();
         let (distance, hit) = self.world.scene.trace(view.eye, view.forward());
-        let to = view.eye + view.forward() * distance;
+        let shot = Shot { at: now, by, from: view.eye, to: view.eye + view.forward() * distance, hit };
         self.world.player.kick();
         self.stats.shots += 1;
-        self.events.push(Event::Shot(Shot { at: now, by, from: view.eye, to, hit }));
+        self.events.push(Event::Shot(shot));
         if let Hit::Target { index, zone } = hit {
-            self.wound(index, zone, to);
+            self.wound(index, zone, shot.to);
         }
         self.world.look();
+        if let Some(bench) = &mut self.bench {
+            bench.shot(&shot, &mut self.world);
+        }
     }
 
     fn wound(&mut self, index: usize, zone: Zone, point: Vec3) {
@@ -517,28 +669,13 @@ impl Sim {
         target.health = (target.health - zone.damage()).max(0);
         if target.health == 0 {
             target.alive = false;
-            target.down = Some(Down { since: now, until: now + RESPAWN });
+            let respawn = if self.settings.stage == Stage::Arena { ARENA_RESPAWN } else { RESPAWN };
+            target.down = Some(Down { since: now, until: now + respawn });
             self.stats.kills += 1;
             self.events.push(Event::Down { at: now, target: index });
+            if let Some(director) = &mut self.director {
+                director.target_down(now);
+            }
         }
-    }
-}
-
-fn showcase(roster: &Roster) -> Scene {
-    let left = (roster.agents.len().saturating_sub(1)) as f32 / 2.0 * LINE_SPACING;
-    let targets = roster.agents.iter().enumerate().map(|(index, (agent, shape))| {
-        let place = Vec3::new(index as f32 * LINE_SPACING - left, 0.0, -LINE_DISTANCE);
-        Target { faces_start: false, ..Target::new(agent, shape.clone(), Motion::Still(place)) }
-    });
-    Scene { walls: Vec::new(), targets: targets.collect() }
-}
-
-fn lap(range: &RangeSettings, since: f64) -> Motion {
-    Motion::Lap {
-        path: range.path,
-        size: range.size,
-        speed: range.speed,
-        centre: Vec3::new(0.0, 0.0, -range.distance),
-        since,
     }
 }

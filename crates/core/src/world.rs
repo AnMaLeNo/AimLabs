@@ -24,17 +24,18 @@ pub(crate) struct World {
     pub gun: Gun,
     pub scene: Scene,
     pub sight: Sight,
+    /// Ce que voit le joueur a changé, et personne n'en a encore tenu compte.
+    changed: bool,
     /// Tangentes des demi-champs de l'écran, en largeur et en hauteur.
     screen: Vec2,
     /// Change quand les murs ou les cibles sont refaits.
     pub revision: u64,
 }
 
-/// Ce que le joueur a sous le réticule et en vue, et depuis quand.
+/// Ce que le joueur a sous le réticule et en vue.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Sight {
     pub under: Option<(usize, Zone)>,
-    pub under_since: f64,
     /// Pour chaque cible, depuis quand un point au moins en est visible. Suivi seulement s'il y a des murs : sans eux,
     /// une cible montrée est en vue.
     pub in_view: Vec<Option<f64>>,
@@ -48,6 +49,7 @@ impl World {
             gun: Gun::default(),
             scene: Scene::default(),
             sight: Sight::default(),
+            changed: false,
             screen: Vec2::ZERO,
             revision: 0,
         };
@@ -64,14 +66,15 @@ impl World {
     /// Remplace tout le décor.
     pub fn rebuild(&mut self, scene: Scene) {
         self.scene = scene;
+        self.scene.place(self.now);
         self.revision += 1;
         self.sight = Sight::default();
-        self.look();
+        self.note();
     }
 
-    /// Avance jusqu'à `until`, ou s'arrête avant si ce que voit le joueur change : rend faux, et `now` dit quand.
-    pub fn advance(&mut self, until: f64) -> bool {
-        while self.now < until {
+    /// Avance jusqu'à `until`, ou s'arrête avant, à l'instant où ce que voit le joueur change.
+    pub fn advance(&mut self, until: f64) {
+        while self.now < until && !self.changed {
             let (start, player) = (self.now, self.player);
             let next = after(start).min(until);
             self.move_to(next, start, player);
@@ -86,18 +89,20 @@ impl World {
             }
             self.move_to(changed, start, player);
             self.note();
-            return false;
         }
-        true
     }
 
-    /// À appeler après tout changement brusque (la vue tourne, une cible apparaît). Rend vrai si le joueur voit autre
-    /// chose qu'avant.
-    pub fn look(&mut self) -> bool {
+    /// À appeler après tout changement brusque : la vue tourne, une cible apparaît, tombe ou change de trajet.
+    pub fn look(&mut self) {
         self.scene.place(self.now);
-        let changed = !self.sees_the_same();
-        self.note();
-        changed
+        if !self.sees_the_same() {
+            self.note();
+        }
+    }
+
+    /// Vrai une fois après chaque changement de ce que voit le joueur.
+    pub fn take_change(&mut self) -> bool {
+        std::mem::take(&mut self.changed)
     }
 
     /// Le monde à l'instant `at`, le joueur partant de l'état `player` à l'instant `start`.
@@ -123,18 +128,14 @@ impl World {
 
     fn note(&mut self) {
         let view = self.player.view();
-        let under = self.scene.under(view);
-        if under.map(|(index, _)| index) != self.sight.under.map(|(index, _)| index) {
-            self.sight.under_since = self.now;
-        }
-        self.sight.under = under;
-        let hidden_things = !self.scene.walls.is_empty();
-        self.sight.in_view.resize(if hidden_things { self.scene.targets.len() } else { 0 }, None);
-        for index in 0..self.sight.in_view.len() {
-            let since = self.sight.in_view[index];
+        self.sight.under = self.scene.under(view);
+        let followed = if self.scene.walls.is_empty() { 0 } else { self.scene.targets.len() };
+        self.sight.in_view.resize(followed, None);
+        for (index, since) in self.sight.in_view.iter_mut().enumerate() {
             let visible = self.scene.in_sight(index, view, self.screen);
-            self.sight.in_view[index] = visible.then(|| since.unwrap_or(self.now));
+            *since = visible.then(|| since.unwrap_or(self.now));
         }
+        self.changed = true;
     }
 }
 

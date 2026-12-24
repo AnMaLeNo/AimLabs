@@ -17,9 +17,13 @@ pub mod shape;
 pub mod sim;
 pub mod view;
 
+mod arena;
+mod chance;
 mod frames;
 mod gun;
 mod motion;
+mod pilot;
 mod player;
 mod scene;
+mod stage;
 mod world;

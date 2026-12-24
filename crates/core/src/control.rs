@@ -127,9 +127,11 @@ pub enum BenchStep {
     },
     Situation {
         case: crate::bench::Case,
+        /// À partir de 1.
         trial: u32,
     },
     Acquisition {
+        /// À partir de 1.
         trial: u32,
     },
     Tracking {

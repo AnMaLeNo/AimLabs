@@ -135,7 +135,7 @@ impl Target {
         self.shown && self.alive
     }
 
-    fn ray(&self, origin: Vec3, direction: Vec3) -> Option<(f32, Zone)> {
+    pub(crate) fn ray(&self, origin: Vec3, direction: Vec3) -> Option<(f32, Zone)> {
         let to_local = Quat::from_rotation_y(-self.yaw);
         self.shape.ray(to_local * (origin - self.position), to_local * direction)
     }

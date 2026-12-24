@@ -72,9 +72,11 @@ pub struct CrossingResult {
 pub struct CrossingSeries {
     pub height: AimHeight,
     pub distance: f32,
-    /// Vitesse à laquelle un passage sur deux réussit (absente à vitesse fixe).
+    /// Vitesse à laquelle un passage sur deux réussit (absente à vitesse fixe). Elle ne sort pas des vitesses essayées :
+    /// égale à la plus lente ou à la plus rapide, elle peut être au-delà.
     pub limit: Option<Estimate>,
-    /// Demi-longueur du trajet : la cible va de `-reach` à `+reach`, le réticule est à 0.
+    /// Demi-longueur du trajet. Toutes les positions sont comptées dans le sens du passage : la cible part de `-reach`,
+    /// croise le réticule vers 0 et finit à `+reach`, qu'elle aille à droite ou à gauche.
     pub reach: f32,
     pub passes: Vec<CrossingPass>,
 }
@@ -142,7 +144,9 @@ pub struct SituationsResult {
 pub struct SituationTrial {
     pub case: Case,
     pub variant: Variant,
-    /// La balle qui a touché la cible de l'essai.
+    /// La première balle tirée a touché la cible de l'essai : arroser jusqu'à toucher n'est pas réussir.
+    pub success: bool,
+    /// Ce qu'a touché la première balle à atteindre la cible de l'essai.
     pub hit: Option<Zone>,
     /// De l'instant où la cible devient visible à cette balle.
     pub seen_to_hit_ms: Option<f32>,
@@ -178,7 +182,7 @@ pub enum Variant {
 pub struct AxisCrossing {
     /// Vitesse de la vue à cet instant, en °/s.
     pub speed: f32,
-    /// Temps que met le réticule à parcourir la demi-largeur du corps : une balle écartée de plus est à côté.
+    /// Temps que met le réticule à parcourir la demi-largeur du torse : une balle écartée de plus est à côté.
     pub half_width_ms: f32,
     /// Écart de la balle la plus proche. Positif : elle est partie après.
     pub shot_error_ms: Option<f32>,
@@ -217,6 +221,6 @@ pub struct Tracking {
     pub distance: f32,
     /// Part du temps où le réticule était sur la cible.
     pub on_target: f32,
-    /// Écart moyen entre le réticule et le milieu du corps.
+    /// Écart horizontal moyen entre le réticule et l'axe du corps.
     pub mean_error: f32,
 }
