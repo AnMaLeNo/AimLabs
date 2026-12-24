@@ -53,7 +53,7 @@ AimLabs est un FPS dont le vrai jeu est d'écrire sa propre aide à la visée. L
 
 **Un bot déclare ses réglages.** L'interface les montre et les transmet pendant qu'il tourne ; chaque résultat garde ceux avec lesquels il a été obtenu.
 
-**Les règles sont explicites.** `Reveal::Pixels` est la condition d'une épreuve : l'image, son numéro, rien d'autre. `Reveal::Training` ajoute l'instant, l'orientation et la vérité, pour mettre au point. Un résultat dit sous quelles règles il a été obtenu.
+**Un bot sait ce qu'un joueur sait de lui-même.** Avec chaque image viennent son instant et l'orientation de la vue : de quoi mesurer une vitesse juste sans deviner la latence. Où sont les cibles, il doit le voir. La règle `truth` le lui dit, pour mettre au point un programme ; un résultat obtenu ainsi ne se compare pas aux autres, et le dit.
 
 ## `core` : la simulation
 

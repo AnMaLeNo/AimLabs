@@ -42,7 +42,7 @@ pub enum Kind {
     // Du jeu au programme.
     /// [`Welcome`], en JSON. La réponse à `Hello`.
     Welcome = 16,
-    /// [`FrameHeader`], la vérité ([`Truth`](aimlabs_core::bot::Truth) en JSON, à l'entraînement seulement), puis les
+    /// [`FrameHeader`], la vérité ([`Truth`](aimlabs_core::bot::Truth) en JSON, si les règles la donnent), puis les
     /// pixels.
     Frame = 17,
     /// Valeurs de paramètres, en JSON : un dictionnaire.
@@ -136,7 +136,7 @@ pub struct Welcome {
 pub struct FrameHeader {
     /// Numéro de l'image, croissant ; les commandes s'y réfèrent.
     pub id: u64,
-    /// Instant de ce qu'elle montre, horloge du jeu en microsecondes. Zéro hors entraînement.
+    /// Instant de ce qu'elle montre, horloge du jeu en microsecondes.
     pub time_us: u64,
     pub width: u16,
     pub height: u16,
@@ -145,7 +145,7 @@ pub struct FrameHeader {
     pub armed: bool,
     /// Focale de l'image livrée, en pixels : un point à `x` pixels du centre est à `atan(x / focal)` de l'axe.
     pub focal: f32,
-    /// Orientation de la vue, en degrés (gauche et haut positifs). Zéro hors entraînement.
+    /// Orientation de la vue, en degrés (gauche et haut positifs).
     pub yaw: f32,
     pub pitch: f32,
     pub truth_len: u32,

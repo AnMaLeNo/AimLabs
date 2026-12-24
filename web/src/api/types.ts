@@ -472,11 +472,6 @@ export type ReferenceChoice = { sessions: Array<string>, };
 export type Refusal = { message: string, };
 
 /**
- * Ce que le jeu dit en plus de l'image.
- */
-export type Reveal = "pixels" | "training";
-
-/**
  * Ce qu'un programme de visée a le droit de faire et de savoir.
  */
 export type Rules = { 
@@ -487,7 +482,11 @@ look: boolean,
 /**
  * Il peut tirer.
  */
-fire: boolean, vision: VisionLimit, reveal: Reveal, };
+fire: boolean, vision: VisionLimit, 
+/**
+ * Le jeu lui dit où sont les cibles : pour mettre au point un programme, jamais pour comparer des résultats.
+ */
+truth: boolean, };
 
 export type Run = { id: string, 
 /**

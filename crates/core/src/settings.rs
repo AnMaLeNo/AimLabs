@@ -132,12 +132,13 @@ pub struct Rules {
     /// Il peut tirer.
     pub fire: bool,
     pub vision: VisionLimit,
-    pub reveal: Reveal,
+    /// Le jeu lui dit où sont les cibles : pour mettre au point un programme, jamais pour comparer des résultats.
+    pub truth: bool,
 }
 
 impl Default for Rules {
     fn default() -> Self {
-        Self { look: true, fire: true, vision: VisionLimit::Native, reveal: Reveal::Pixels }
+        Self { look: true, fire: true, vision: VisionLimit::Native, truth: false }
     }
 }
 
@@ -164,19 +165,6 @@ impl VisionLimit {
             Self::Tiny => view_height.min(180),
         }
     }
-}
-
-/// Ce que le jeu dit en plus de l'image.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export_to = "types.ts")]
-pub enum Reveal {
-    /// Rien : l'image, son numéro, et si l'assistance est armée. La condition d'une épreuve.
-    #[default]
-    Pixels,
-    /// L'instant de chaque image, l'orientation de la vue et la vérité (où sont les cibles) :
-    /// pour mettre au point un programme, jamais pour comparer des résultats.
-    Training,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

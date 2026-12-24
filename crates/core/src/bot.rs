@@ -40,7 +40,7 @@ pub struct ImageGeometry {
     pub focal: f32,
 }
 
-/// La vérité sur une image, à l'entraînement seulement.
+/// La vérité sur une image. Le jeu ne la donne que si les règles le permettent.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Truth {
