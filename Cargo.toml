@@ -11,6 +11,7 @@ publish = false
 [workspace.dependencies]
 aimlabs-assets = { path = "crates/assets" }
 aimlabs-core = { path = "crates/core" }
+aimlabs-game = { path = "crates/game" }
 aimlabs-bridge = { path = "crates/bridge" }
 aimlabs-lab = { path = "crates/lab" }
 aimlabs-scene = { path = "crates/scene" }

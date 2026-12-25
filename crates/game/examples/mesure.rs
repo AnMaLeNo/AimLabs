@@ -110,7 +110,6 @@ fn main() -> Result<(), Box<dyn Error>> {
             ..CrossingConfig::default()
         }),
         _ => BenchConfig::Crossing(CrossingConfig {
-            speeds: CrossingSpeeds::Limit { passes: 12, slowest: 0.5, fastest: 100.0 },
             distances: vec![5.0, 10.0],
             heights: vec![if arguments.has("--head") { AimHeight::Head } else { AimHeight::Chest }],
             ..CrossingConfig::default()
