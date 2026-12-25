@@ -12,25 +12,23 @@ import { ComparePage } from "./features/results/ComparePage";
 import { ResultsPage } from "./features/results/ResultsPage";
 import { RunPage } from "./features/results/RunPage";
 import { SettingsPage } from "./features/settings/SettingsPage";
+import { Broken } from "./shell/Broken";
 import { NotFound } from "./shell/NotFound";
 import { Shell } from "./shell/Shell";
 
-const routes = [
-  {
-    element: <Shell />,
-    children: [
-      { path: "/", element: <PlayPage /> },
-      { path: "/epreuves", element: <BenchesPage /> },
-      { path: "/resultats", element: <ResultsPage /> },
-      { path: "/resultats/comparer", element: <ComparePage /> },
-      { path: "/resultats/:id", element: <RunPage /> },
-      { path: "/comportement/:id?", element: <BehaviorPage /> },
-      { path: "/detecteur", element: <DetectorPage /> },
-      { path: "/reglages", element: <SettingsPage /> },
-      { path: "*", element: <NotFound /> },
-    ],
-  },
+const pages = [
+  { path: "/", element: <PlayPage /> },
+  { path: "/epreuves", element: <BenchesPage /> },
+  { path: "/resultats", element: <ResultsPage /> },
+  { path: "/resultats/comparer", element: <ComparePage /> },
+  { path: "/resultats/:id", element: <RunPage /> },
+  { path: "/comportement/:id?", element: <BehaviorPage /> },
+  { path: "/detecteur", element: <DetectorPage /> },
+  { path: "/reglages", element: <SettingsPage /> },
+  { path: "*", element: <NotFound /> },
 ];
+
+const routes = [{ element: <Shell />, children: [{ errorElement: <Broken />, children: pages }] }];
 
 export function App({ live }: { live: Live }) {
   const [router] = useState(() => createBrowserRouter(routes));

@@ -138,7 +138,7 @@ export class FakeLab {
     if (this.#training && this.#ticks % 5 === 0) this.#learn();
     if (this.#connected) this.#commands += this.#random.chance(0.4) ? 1 : 0;
     if (this.#playing) {
-      if (this.#settings.recording) this.#recording = (this.#recording ?? 0) + 0.1;
+      if (this.#settings.recording && !this.#bench) this.#recording = (this.#recording ?? 0) + 0.1;
       if (this.#armed && this.#connected && this.#random.chance(0.14)) {
         this.#stats = { ...this.#stats, shots: this.#stats.shots + 1, hits: this.#stats.hits + (this.#random.chance(0.88) ? 1 : 0) };
       }

@@ -50,7 +50,7 @@ export function BenchLive() {
       <div className="mt-6 flex flex-wrap items-end gap-x-12 gap-y-4">
         <BigNumber name="Avancement" value={fixed(progress * 100, 0)} unit="%" />
         <BigNumber name="Réussis" value={fixed(succeeded, 0)} unit={`sur ${done}`} />
-        <p className="min-w-0 flex-1 basis-[18rem] pb-1 text-lg" aria-live="polite">
+        <p className={cx("min-w-0 pb-1 text-lg", step.kind !== "waitingForBot" && "flex-1 basis-[18rem]")} aria-live="polite">
           {paused ? "En attente de toi" : describeStep(step)}
           <span className="tabular block text-sm text-ink-2">
             {paused
