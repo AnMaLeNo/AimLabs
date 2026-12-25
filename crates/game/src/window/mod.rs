@@ -286,7 +286,7 @@ impl<'lab> Table<'lab> {
         // avoir remis la sienne au bot, qui n'attend jamais l'écran.
         self.engine.wait_for_room()?;
         self.display.wait_for_turn();
-        self.pace.wait(self.play.max_fps());
+        self.pace.wait(self.play.max_fps(self.display.max_shown()));
         Ok(())
     }
 

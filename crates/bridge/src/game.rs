@@ -167,6 +167,11 @@ impl Game {
         Ok(())
     }
 
+    /// Le jeu tourne sur une autre machine.
+    pub fn is_remote(&self) -> bool {
+        self.link.is_remote()
+    }
+
     /// Ce que le programme a le droit de faire et de savoir.
     pub fn rules(&self) -> Rules {
         self.rules

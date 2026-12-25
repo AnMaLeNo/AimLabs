@@ -56,6 +56,9 @@ struct How {
     /// Taille de l'écran simulé [par défaut : 2560x1440]
     #[arg(long, global = true, value_name = "LARGEURxHAUTEUR", default_value = "2560x1440", hide_default_value = true)]
     view: Size,
+    /// Images par seconde au plus, 0 pour aucune limite [par défaut : ce que disent les réglages]
+    #[arg(long, global = true, value_name = "NOMBRE", value_parser = number::<u32>)]
+    max_fps: Option<u32>,
     /// Dans la fenêtre du jeu, pour la regarder
     #[arg(long, global = true)]
     window: bool,
@@ -112,7 +115,7 @@ struct AimArgs {
 }
 
 pub fn run(home: &Home, args: BenchArgs) -> anyhow::Result<()> {
-    let How { bot, ceiling, param, view, window, target, weapon, remote, json } = args.how;
+    let How { bot, ceiling, param, view, max_fps, window, target, weapon, remote, json } = args.how;
     let catalog = Catalog::open(home.assets())?;
     for (kind, name, known) in [
         ("un personnage", &target, catalog.agents.keys().collect::<Vec<_>>()),
@@ -132,6 +135,9 @@ pub fn run(home: &Home, args: BenchArgs) -> anyhow::Result<()> {
     let lab = lab::open(home, &catalog, 0)?;
     let mut settings = lab.settings();
     settings.network.remote_bots = remote;
+    if let Some(max_fps) = max_fps {
+        settings.display.max_fps = Some(max_fps).filter(|max_fps| *max_fps > 0);
+    }
     let surface = if window { Surface::Window } else { Surface::Offscreen { size: view.0 } };
     if bot.is_none() && !ceiling {
         eprintln!("L'épreuve commencera quand un bot se connectera.");

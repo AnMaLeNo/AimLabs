@@ -101,6 +101,8 @@ pub struct BotStatus {
     pub values: BTreeMap<String, ParamValue>,
     /// Ce qu'il regarde. `None` tant que le jeu ne lui a pas préparé d'image.
     pub view: Option<View>,
+    /// Images par seconde qu'il veut au plus, s'il l'a dit.
+    pub max_rate: Option<f32>,
     /// Images qu'il a fini de regarder pendant la dernière seconde : un programme lent en reçoit bien davantage.
     pub frames_per_second: f32,
     pub latency: Option<Latency>,
@@ -287,6 +289,7 @@ impl Server {
                 params: client.hello.params.clone(),
                 values: client.values.clone(),
                 view: client.view,
+                max_rate: Some(client.hello.vision.max_rate).filter(|rate| *rate > 0.0),
                 frames_per_second: client.timings.frames_per_second(now),
                 latency: None,
                 commands: client.commands,

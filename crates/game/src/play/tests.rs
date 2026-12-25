@@ -314,15 +314,16 @@ fn a_bot_receives_its_settings_and_its_key_changes_them() {
 fn a_result_of_a_bot_says_which_one_and_with_what() {
     let home = Home::new();
     let mut play = home.play(40.0);
-    assert_eq!(play.waiting_fps(), None);
+    assert_eq!(play.offscreen_fps(), None);
     launch(&mut play, crossing(), BenchPlayer::Bot);
     settle(&mut play);
     // Elle l'attend, sans fatiguer la carte graphique.
     assert_eq!(seen(&mut play).bench.unwrap().step, BenchStep::WaitingForBot);
-    assert_eq!((play.waiting_fps(), play.max_fps(), seen(&mut play).resting), (Some(IDLE_FPS), Some(IDLE_FPS), true));
+    let rhythm = |play: &mut Play| (play.offscreen_fps(), play.max_fps(120), seen(play).resting);
+    assert_eq!(rhythm(&mut play), (Some(IDLE_FPS), Some(IDLE_FPS), true));
     let _bot = watcher(&play);
     until(&mut play, |play| play.bot.is_some());
-    assert_eq!((play.waiting_fps(), play.max_fps(), seen(&mut play).resting), (None, None, false));
+    assert_eq!(rhythm(&mut play), (None, None, false));
     until(&mut play, |play| play.ending.is_some());
     let run = play.take_ending().unwrap().into_result().unwrap().unwrap();
     let RunPlayer::Bot { name, version, params, values, remote } = run.player else { panic!("{:?}", run.player) };
@@ -472,13 +473,35 @@ fn a_game_that_cannot_go_on_says_so_in_the_result() {
 fn nobody_watching_the_graphics_card_rests() {
     let home = Home::new();
     let mut play = home.play(1.0);
-    assert_eq!(play.max_fps(), Some(IDLE_FPS));
+    assert_eq!(play.max_fps(120), Some(IDLE_FPS));
     play.press_key(ESCAPE);
-    assert_eq!(play.max_fps(), None);
+    assert_eq!(play.max_fps(120), None);
     play.press_key(ESCAPE);
     let _bot = watcher(&play);
     until(&mut play, |play| play.bot.is_some());
-    assert_eq!(play.max_fps(), None, "le bot, lui, regarde");
+    assert_eq!(play.max_fps(120), None, "le bot, lui, regarde");
+}
+
+#[test]
+fn the_game_draws_no_more_images_than_someone_looks_at() {
+    let home = Home::new();
+    let mut play = home.play(1.0);
+    let mut bot = connected(&play.desk.bot_address());
+    let mut asks = |play: &mut Play, max_rate: f32| {
+        bot.sees(Vision { max_rate, ..Vision::square(64) }).unwrap();
+        until(play, |play| play.bot.as_ref().is_some_and(|bot| bot.max_rate.unwrap_or(0.0) == max_rate));
+        (play.offscreen_fps(), play.max_fps(120))
+    };
+    assert_eq!(asks(&mut play, 769.2), (Some(770), Some(770)));
+    // L'écran garde ce qu'il montre, et le jeu de quoi répondre.
+    assert_eq!(asks(&mut play, 100.0), (Some(100), Some(120)));
+    assert_eq!(asks(&mut play, 5.0), (Some(IDLE_FPS), Some(120)));
+    assert_eq!(asks(&mut play, 0.0), (None, None));
+
+    // Ce que demande le joueur l'emporte, avec ou sans fenêtre.
+    let display = Display { max_fps: Some(90), ..play.display().clone() };
+    play.obey(GameCommand::SetDisplay(display)).unwrap();
+    assert_eq!(asks(&mut play, 769.2), (Some(90), Some(90)));
 }
 
 #[test]

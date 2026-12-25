@@ -265,6 +265,21 @@ fn a_program_can_ask_for_fewer_images() {
         })
         .count();
     assert!((59..=61).contains(&wanted), "{wanted} images");
+    assert_eq!(server.status().unwrap().max_rate, Some(60.0));
+}
+
+#[test]
+fn a_game_that_keeps_this_pace_loses_no_image() {
+    let (server, clock) = server();
+    let _game = bot(&server).sees(Vision { max_rate: 500.0, ..Vision::square(16) }).connect().unwrap();
+    until("connecté", || server.is_connected());
+    let wanted = (0..500).filter(|step| {
+        // Une image sur trois part deux dixièmes de milliseconde trop tôt.
+        let early = if step % 3 == 1 { 0.0002 } else { 0.0 };
+        clock.set(100.0 + f64::from(*step) * 0.002 - early);
+        server.view(SCREEN, FOCAL).is_some()
+    });
+    assert_eq!(wanted.count(), 500);
 }
 
 #[test]

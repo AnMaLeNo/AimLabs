@@ -217,7 +217,8 @@ pub struct Vision {
     /// Largeur et hauteur où l'image livrée doit tenir. Zéro : celles du rectangle, pixels intacts.
     pub image: [u32; 2],
     pub encoding: Encoding,
-    /// Images par seconde au plus. Zéro : toutes.
+    /// Images par seconde au plus. Zéro : toutes. Le jeu n'en dessine pas davantage, sauf s'il a un écran à tenir : un bot
+    /// qui calcule sur la même carte graphique que lui la récupère ainsi pour regarder.
     pub max_rate: f32,
 }
 

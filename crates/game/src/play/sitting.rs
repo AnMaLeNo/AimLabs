@@ -212,6 +212,7 @@ mod tests {
                 region: [384, 384],
                 image: ImageGeometry { width: 96, height: 96, focal: 235.0 },
             }),
+            max_rate: None,
             frames_per_second: 400.0,
             latency: Some(Latency { total, ..Latency::default() }),
             commands: 0,

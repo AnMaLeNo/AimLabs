@@ -1,4 +1,4 @@
-//! Le jeu sans fenêtre : la même boucle, aussi vite que la machine le peut.
+//! Le jeu sans fenêtre : la même boucle, aussi vite que la machine le peut et que le bot le demande.
 
 use aimlabs_core::run::Run;
 use aimlabs_lab::Lab;
@@ -34,7 +34,7 @@ pub fn run(lab: &Lab, options: GameOptions, size: [u32; 2]) -> Result<Option<Run
         if play.is_quitting() || watched_enough {
             break Ok(None);
         }
-        pace.wait(play.waiting_fps());
+        pace.wait(play.offscreen_fps());
     };
     play.close(ending.as_ref().err());
     ending

@@ -109,10 +109,11 @@ impl Client {
     pub fn wants_image(&mut self, now: f64) -> bool {
         let rate = f64::from(self.hello.vision.max_rate);
         if rate > 0.0 {
-            if now < self.next_image {
+            let period = 1.0 / rate;
+            // Un jeu qui suit cette cadence n'est jamais à l'heure pile : un peu en avance, son image compte.
+            if now < self.next_image - period / 4.0 {
                 return false;
             }
-            let period = 1.0 / rate;
             self.next_image = if now - self.next_image > period { now } else { self.next_image } + period;
         }
         true

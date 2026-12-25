@@ -114,6 +114,11 @@ impl Display {
         self.gap = Duration::from_secs_f64(1.0 / (rate * PER_REFRESH));
     }
 
+    /// Images par seconde qu'il montre, au plus.
+    pub fn max_shown(&self) -> u32 {
+        (1.0 / self.gap.as_secs_f64()).ceil() as u32
+    }
+
     pub fn set_vsync(&mut self, vsync: bool) {
         if self.config.present_mode != present_mode(vsync) {
             self.config.present_mode = present_mode(vsync);

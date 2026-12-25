@@ -103,6 +103,10 @@ impl Link {
         Ok(Self { output, inbox, reader: Some(reader), remote, brisk: false })
     }
 
+    pub fn is_remote(&self) -> bool {
+        self.remote
+    }
+
     /// Attend une image, ou la fin.
     ///
     /// D'une autre machine, et tant que les images se suivent de près, l'attente se fait sans dormir : là-bas rien d'autre
