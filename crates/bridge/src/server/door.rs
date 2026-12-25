@@ -22,7 +22,7 @@ const VISITORS: usize = 8;
 const LOOK_PERIOD: Duration = Duration::from_millis(20);
 /// Un programme connecté se manifeste au moins toutes les [`ALIVE_PERIOD`]. S'il se tait plus longtemps alors qu'un autre
 /// attend, sa machine a sans doute disparu : il perd sa place.
-const PLACE_KEPT: Duration = Duration::from_millis(ALIVE_PERIOD.as_millis() as u64 * 2);
+const PLACE_KEPT: Duration = ALIVE_PERIOD.saturating_mul(2);
 
 pub(super) struct Door {
     listener: Option<TcpListener>,

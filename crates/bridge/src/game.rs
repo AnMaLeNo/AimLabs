@@ -10,7 +10,7 @@ use aimlabs_core::settings::Rules;
 
 use crate::frame::Frame;
 use crate::link::Link;
-use crate::wire::{COMMAND_SIZE, Goodbye, Hello, Kind, Thought, Vision, command_to_bytes};
+use crate::wire::{COMMAND_SIZE, Goodbye, Hello, Kind, Thought, Vision, command_to_bytes, is_drawable};
 
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -137,8 +137,8 @@ impl Game {
     /// seule : une image traitée sans dessin l'efface.
     pub fn draw(&mut self, frame: &Frame, shapes: impl IntoIterator<Item = DrawnShape>) -> Result<()> {
         let drawing = Drawing { frame: frame.id(), shapes: shapes.into_iter().collect() };
-        for shape in &drawing.shapes {
-            finite("draw", numbers(shape))?;
+        if !drawing.shapes.iter().all(is_drawable) {
+            return Err(Error::NotANumber("draw"));
         }
         self.link.send_json(Kind::Drawing, &drawing);
         Ok(())
@@ -209,13 +209,4 @@ fn undeclared(kind: &str, id: &str) -> ! {
 
 fn finite<const N: usize>(what: &'static str, values: [f32; N]) -> Result<()> {
     values.iter().all(|value| value.is_finite()).then_some(()).ok_or(Error::NotANumber(what))
-}
-
-/// Les nombres qui décrivent une forme.
-fn numbers(shape: &DrawnShape) -> [f32; 4] {
-    match *shape {
-        DrawnShape::Box { x, y, width, height, .. } => [x, y, width, height],
-        DrawnShape::Point { x, y, .. } => [x, y, 0.0, 0.0],
-        DrawnShape::Line { from: [x0, y0], to: [x1, y1], .. } => [x0, y0, x1, y1],
-    }
 }

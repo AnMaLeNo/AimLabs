@@ -34,6 +34,12 @@ impl Clock {
     }
 }
 
+/// Le jeu s'en sert de sa boucle et du fil qui attend le GPU.
+const _: fn() = || {
+    fn shared<T: Send + Sync>() {}
+    shared::<Server>();
+};
+
 fn server() -> (Server, Clock) {
     let clock = Clock::default();
     let read = clock.clone();
@@ -472,10 +478,11 @@ fn a_port_scan_does_not_keep_a_program_out() {
 #[test]
 fn a_program_that_misspeaks_is_cut_and_told_why() {
     let (server, _) = server();
-    let faults: [(Kind, &[u8]); 5] = [
+    let faults: [(Kind, &[u8]); 6] = [
         (Kind::Commands, &[0; 9]),
         (Kind::Received, &[0; 3]),
         (Kind::Drawing, b"{\"frame\":"),
+        (Kind::Drawing, br#"{"frame":1,"shapes":[{"kind":"point","x":1e300,"y":0,"tone":"seen"}]}"#),
         (Kind::Welcome, b"{}"),
         (Kind::Vision, b"\"tout\""),
     ];

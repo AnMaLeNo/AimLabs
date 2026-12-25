@@ -42,10 +42,14 @@ pub(super) struct Decision {
 
 impl Timings {
     pub fn sent(&mut self, picture: &Picture) {
+        let Picture { id, time, captured_at, .. } = *picture;
+        // Une nouvelle partie renumérote ses images : on n'attend plus rien des anciennes.
+        if self.awaited.back().is_some_and(|last| last.id >= id) {
+            self.awaited.clear();
+        }
         if self.awaited.len() == AWAITED {
             self.awaited.pop_front();
         }
-        let Picture { id, time, captured_at, .. } = *picture;
         self.awaited.push_back(Awaited { id, time, captured_at, decided_at: None });
     }
 
@@ -157,6 +161,16 @@ mod tests {
         timings.thought(Thought { frame: 4, think_us: 100 }, 0.02);
         timings.thought(Thought { frame: 2, think_us: 100 }, 0.02);
         assert_eq!(timings.recent(0.02).len(), 1);
+    }
+
+    #[test]
+    fn a_new_numbering_starts_afresh() {
+        let mut timings = Timings::default();
+        for id in [5000, 5001, 1, 2] {
+            timings.sent(&picture(id, 10.0));
+        }
+        timings.thought(Thought { frame: 1, think_us: 100 }, 10.004);
+        assert_eq!(timings.recent(10.01).len(), 1);
     }
 
     #[test]
