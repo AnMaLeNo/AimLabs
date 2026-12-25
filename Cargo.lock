@@ -294,6 +294,7 @@ dependencies = [
  "aimlabs-bridge",
  "aimlabs-core",
  "aimlabs-detector",
+ "anyhow",
  "glam",
  "rand 0.10.5",
  "rand_pcg 0.10.3",

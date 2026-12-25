@@ -39,6 +39,7 @@ impl Play {
                 yaw: self.aim.yaw,
                 pitch: self.aim.pitch,
                 armed: true,
+                ready: true,
                 truth: None,
             };
             let [left, top] = [-self.aim.yaw, -self.aim.pitch].map(|angle| {
@@ -114,6 +115,6 @@ fn it_finds_the_head_aims_at_it_and_fires_when_told_to() {
     play.until("un tir", |_, commands| commands.contains(&BotCommand::Fire));
     assert!(play.miss() < 0.5 * HEAD_RADIUS);
 
-    play.server.dismiss();
-    assert!(bot.wait().unwrap().success());
+    bot.kill().unwrap();
+    bot.wait().unwrap();
 }

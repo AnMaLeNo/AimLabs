@@ -29,6 +29,7 @@ impl Frame {
             height: image.height as u16,
             focal: image.focal,
             armed: true,
+            ready: true,
             yaw: view.yaw,
             pitch: view.pitch,
             ..FrameHeader::default()
@@ -41,7 +42,7 @@ impl Frame {
         self.header.id
     }
 
-    /// L'instant de ce qu'elle montre, en secondes, à l'horloge du jeu.
+    /// L'instant de ce qu'elle montre, en secondes, à l'horloge du jeu : elle repart de zéro quand on le relance.
     pub fn time(&self) -> f64 {
         self.header.time_us as f64 * 1e-6
     }
@@ -49,6 +50,11 @@ impl Frame {
     /// L'assistance est armée : sinon, le jeu ignore les commandes.
     pub fn armed(&self) -> bool {
         self.header.armed
+    }
+
+    /// L'arme est prête : pendant qu'elle se réarme ou se recharge, le jeu oublie ce qu'on lui demande de tirer.
+    pub fn ready(&self) -> bool {
+        self.header.ready
     }
 
     pub fn width(&self) -> u32 {

@@ -14,12 +14,7 @@ const SQUARE: f64 = 1440.0;
 const LARGEST: f64 = 480.0;
 
 fn main() -> anyhow::Result<()> {
-    let models = Eye::models();
-    let mut vision = square(SQUARE);
-    let mut eye = Eye::open(&models[0], vision.image[0])?;
-    let choices: Vec<(&str, &str)> = models.iter().map(|model| (model.as_str(), model.as_str())).collect();
-
-    let mut game = Bot::new("Viseur")
+    let bot = Bot::new("Viseur")
         .version(env!("CARGO_PKG_VERSION"))
         .choice("zone", "Zone", "Où amener le réticule.", &[("body", "Poitrine"), ("head", "Tête")], "body")
         .toggle("fire", "Tirer", "Tire quand le réticule est sur la cible.", false)
@@ -42,18 +37,16 @@ fn main() -> anyhow::Result<()> {
             "px",
             SQUARE,
         )
-        .choice("model", "Modèle", "Le réseau qui reconnaît les gens.", &choices, &models[0])
-        .sees(vision)
-        .connect()?;
-    game.sees(eye.paced(vision, &game))?;
+        .sees(square(SQUARE));
+    let bot = Eye::offer(bot).read_command_line()?;
+    let mut eye = Eye::open(square(SQUARE))?;
+    let mut game = bot.connect()?;
 
     let mut aimer = Aimer::default();
-    while let Some(frame) = game.next_frame()? {
-        let wanted = square(game.slider("square"));
-        if game.choice("model") != eye.model() || vision != wanted {
-            vision = wanted;
-            eye = Eye::open(game.choice("model"), vision.image[0])?;
-            game.sees(eye.paced(vision, &game))?;
+    loop {
+        let frame = game.next_frame()?;
+        let vision = square(game.slider("square"));
+        if eye.follow(&mut game, vision)? {
             continue;
         }
         let part = if game.choice("zone") == "head" { Part::Head } else { Part::Body };
@@ -74,7 +67,6 @@ fn main() -> anyhow::Result<()> {
         }
         game.draw(&frame, shapes)?;
     }
-    Ok(())
 }
 
 fn square(side: f64) -> Vision {

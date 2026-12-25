@@ -1,11 +1,14 @@
 //! Les épreuves, jouées en temps simulé : ce que voit le détecteur est calculé, le reste est la vraie simulation.
 
-use aimlabs_bridge::{Angles, BotCommand, ImageGeometry, Viewpoint, Zone};
+use aimlabs_bridge::{Angles, BotCommand, ImageGeometry, TimedCommand, Viewpoint, Zone};
 use aimlabs_core::bench::{
     AimHeight, BenchConfig, BenchOutcome, BenchResult, Case, CrossingConfig, CrossingPass, CrossingSpeeds,
     SituationsConfig,
 };
+use aimlabs_core::control::GameCommand;
 use aimlabs_core::roster::Roster;
+use aimlabs_core::settings::{Path, RangeSettings, Settings};
+use aimlabs_core::sim::{Event, Sim, Step};
 use aimlabs_tracking::rehearsal::{Conditions, rehearse};
 use aimlabs_tracking::{Part, Sighting};
 
@@ -34,6 +37,8 @@ fn sit(bench: BenchConfig, tuning: Tuning) -> BenchOutcome {
             view: seen.view,
             people: &seen.people,
             center: f32::from(on_it),
+            armed: seen.armed,
+            ready: seen.ready,
             latency: SHARED_CARD.latency,
         };
         match trigger.look(&look, tuning) {
@@ -92,24 +97,112 @@ fn a_player_who_moves_the_view_is_no_obstacle() {
     }
 }
 
+/// Quelqu'un d'immobile à 10 m, le réticule dessus du début à la fin, dans la vraie simulation.
+struct FaceOff {
+    weapon: &'static str,
+    /// Secondes entre deux images.
+    period: f64,
+    /// Ce qu'on voit de lui : x, y, largeur, hauteur, en pixels depuis le réticule.
+    body: [f32; 4],
+    /// Quand l'assistance est armée, et quelles images ne le montrent pas.
+    armed: fn(f64) -> bool,
+    blind: fn(u32) -> bool,
+}
+
+/// Debout, de face.
+const STANDING: [f32; 4] = [-21.0, -21.0, 42.0, 98.0];
+const USUAL: FaceOff = FaceOff { weapon: "classic", period: 0.002, body: STANDING, armed: |_| true, blind: |_| false };
+
+impl FaceOff {
+    /// Les instants des balles, en tant de secondes.
+    fn play(&self, trigger: &mut Trigger, seconds: f64) -> Vec<f64> {
+        let range = RangeSettings { path: Path::Still, distance: 10.0, ..RangeSettings::default() };
+        let mut settings = Settings { range, ..Settings::default() };
+        settings.loadout.weapon = self.weapon.into();
+        let mut sim = Sim::new(Roster::default(), settings);
+        sim.set_playing(true);
+        sim.bot_connected(Some("Tireur"));
+        let center = SHARED_CARD.image.width as f32 / 2.0;
+        let [x, y, width, height] = self.body;
+        let person = Sighting { body: [center + x, center + y, width, height], head: None, confidence: 0.95 };
+        let mut shots = Vec::new();
+        let mut on_the_way: Vec<TimedCommand> = Vec::new();
+        for image in 1..=(seconds / self.period) as u32 {
+            let now = f64::from(image) * self.period;
+            sim.apply(GameCommand::Arm((self.armed)(now))).unwrap();
+            let arrived = on_the_way.extract_if(.., |command| command.at <= now).collect::<Vec<_>>();
+            let (held, pressed) = Default::default();
+            let report = sim.step(Step { now, mouse: Default::default(), held, pressed, commands: &arrived });
+            let shot = |event: &Event| if let Event::Shot(shot) = event { Some(shot.at) } else { None };
+            shots.extend(report.events.iter().filter_map(shot));
+            sim.image_sent(report.frame, SHARED_CARD.image);
+            let people = if (self.blind)(image) { vec![] } else { vec![person] };
+            let look = Look {
+                time: now,
+                view: Viewpoint { image: SHARED_CARD.image, aim: Angles { yaw: 0.0, pitch: 0.0 } },
+                people: &people,
+                center: if people.is_empty() { 0.0 } else { 1.0 },
+                armed: sim.armed(),
+                ready: sim.weapon_is_ready(),
+                latency: SHARED_CARD.latency,
+            };
+            let command = match trigger.look(&look, BODY) {
+                Decision::Keep => continue,
+                Decision::Hold => BotCommand::HoldFire,
+                Decision::FireAt(at) => BotCommand::FireAt { frame: report.frame, after_us: ((at - now) * 1e6) as u32 },
+            };
+            on_the_way.push(TimedCommand { at: now + SHARED_CARD.latency, command });
+        }
+        shots
+    }
+}
+
 #[test]
 fn a_reticle_that_stays_on_someone_gets_one_bullet() {
-    // Au coin de ce qu'on en voit : sur une épaule, un pied, une arme levée.
-    let body = Sighting { body: [172.5, 191.5, 20.0, 40.0], head: None, confidence: 0.95 };
-    let view = Viewpoint { image: SHARED_CARD.image, aim: Angles { yaw: 0.0, pitch: 0.0 } };
-    let mut trigger = Trigger::new();
-    let (mut planned, mut shots) = (None, 0);
-    for image in 0..200 {
-        let time = f64::from(image) * SHARED_CARD.period;
-        shots += u32::from(planned.take_if(|at| *at <= time).is_some());
-        let look = Look { time, view, people: &[body], center: 1.0, latency: SHARED_CARD.latency };
-        match trigger.look(&look, BODY) {
-            Decision::Keep => {}
-            Decision::Hold => planned = None,
-            Decision::FireAt(at) => planned = Some(at),
-        }
+    // Même au coin de ce qu'on en voit : une épaule, un pied, une arme levée.
+    for body in [STANDING, [-39.0, -1.0, 40.0, 80.0]] {
+        assert_eq!(FaceOff { body, ..USUAL }.play(&mut Trigger::new(), 4.0).len(), 1);
     }
-    assert_eq!(shots, 1);
+}
+
+#[test]
+fn armed_with_the_reticle_already_on_someone_it_fires_at_once() {
+    let late = FaceOff { armed: |now| now > 1.0, ..USUAL };
+    let shots = late.play(&mut Trigger::new(), 4.0);
+    assert!(matches!(shots[..], [shot] if shot < 1.02), "{shots:?}");
+    // La touche tenue, relâchée, tenue : deux demandes.
+    let twice = FaceOff { armed: |now| (1.0..2.0).contains(&now) || now > 3.0, ..USUAL };
+    assert_eq!(twice.play(&mut Trigger::new(), 4.0).len(), 2);
+}
+
+#[test]
+fn it_waits_for_the_weapon_to_be_ready() {
+    // L'Operator se réarme en 1,67 s. La cible se cache après la première balle, et revient avant qu'il soit prêt.
+    let hidden = FaceOff { weapon: "operator", blind: |image| (200..700).contains(&image), ..USUAL };
+    let shots = hidden.play(&mut Trigger::new(), 5.0);
+    assert!(matches!(shots[..], [first, second] if second - first < 1.69), "{shots:?}");
+}
+
+#[test]
+fn an_image_that_misses_someone_does_not_cost_a_second_bullet() {
+    let shots = FaceOff { blind: |image| image % 1000 == 0, ..USUAL }.play(&mut Trigger::new(), 20.0);
+    assert_eq!(shots.len(), 1, "{shots:?}");
+}
+
+#[test]
+fn a_slow_network_is_enough_for_someone_who_stands_there() {
+    for images_per_second in [30.0, 15.0, 5.0] {
+        let slow = FaceOff { period: 1.0 / images_per_second, ..USUAL };
+        assert_eq!(slow.play(&mut Trigger::new(), 6.0).len(), 1, "{images_per_second} images par seconde");
+    }
+}
+
+#[test]
+fn a_game_that_starts_again_is_a_new_game() {
+    let mut trigger = Trigger::new();
+    for _ in 0..2 {
+        assert_eq!(USUAL.play(&mut trigger, 3.0).len(), 1);
+    }
 }
 
 #[test]

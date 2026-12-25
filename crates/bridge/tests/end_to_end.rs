@@ -59,7 +59,7 @@ fn until(what: &str, mut condition: impl FnMut() -> bool) {
 }
 
 fn picture(id: u64, image: ImageGeometry) -> Picture {
-    Picture { id, time: 0.0, captured_at: 0.0, image, yaw: 0.0, pitch: 0.0, armed: true, truth: None }
+    Picture { id, time: 0.0, captured_at: 0.0, image, yaw: 0.0, pitch: 0.0, armed: true, ready: false, truth: None }
 }
 
 /// Dépose une image unie, dont la couleur dit le numéro.
@@ -136,12 +136,11 @@ impl Raw {
 #[test]
 fn a_program_introduces_itself_and_receives_images() {
     let (server, clock) = server();
-    assert!(server.status().is_none() && server.bot_name().is_none() && server.view(SCREEN, FOCAL).is_none());
+    assert!(server.status().is_none() && server.view(SCREEN, FOCAL).is_none());
     let mut game = bot(&server).toggle("fire", "Tirer", "", true).connect().unwrap();
     until("connecté", || server.is_connected());
     let status = server.status().unwrap();
     assert_eq!((status.name.as_str(), status.version.as_str(), status.remote), ("Essai", "1.0", false));
-    assert_eq!(server.bot_name().as_deref(), Some("Essai"));
     assert_eq!(status.params.len(), 1);
 
     clock.set(12.5);
@@ -152,8 +151,9 @@ fn a_program_introduces_itself_and_receives_images() {
         pixels.fill(9);
         pixels[3 * (16 * 2 + 5)..][..3].copy_from_slice(&[1, 2, 3]);
     });
-    let frame = game.next_frame().unwrap().unwrap();
-    assert_eq!((frame.id(), frame.width(), frame.height(), frame.armed()), (7, 16, 16, true));
+    let frame = game.next_frame().unwrap();
+    assert_eq!((frame.id(), frame.width(), frame.height()), (7, 16, 16));
+    assert_eq!((frame.armed(), frame.ready()), (true, false));
     assert_eq!((frame.time(), frame.yaw(), frame.pitch(), frame.focal()), (12.25, 30.0, -5.0, FOCAL));
     assert_eq!((frame.pixel(5, 2), frame.pixel(0, 0)), ([1, 2, 3], [9, 9, 9]));
     assert_eq!(server.status().unwrap().view, Some(view));
@@ -164,7 +164,7 @@ fn commands_arrive_in_order_with_their_instant() {
     let (server, clock) = server();
     let mut game = bot(&server).connect().unwrap();
     show(&server, 3);
-    let frame = game.next_frame().unwrap().unwrap();
+    let frame = game.next_frame().unwrap();
 
     clock.set(1.0);
     game.turn(2.0, -1.0).unwrap();
@@ -204,7 +204,7 @@ fn a_command_that_is_not_a_number_never_leaves() {
     let (server, _) = server();
     let mut game = bot(&server).connect().unwrap();
     show(&server, 1);
-    let frame = game.next_frame().unwrap().unwrap();
+    let frame = game.next_frame().unwrap();
     assert!(matches!(game.turn(f32::NAN, 0.0), Err(Error::NotANumber("turn"))));
     assert!(matches!(game.aim_at(&frame, 0.0, f32::INFINITY), Err(Error::NotANumber("aim_at"))));
     assert!(matches!(game.fire_at(&frame, f64::NAN), Err(Error::NotANumber("fire_at"))));
@@ -226,7 +226,7 @@ fn a_slow_program_only_sees_the_most_recent_image() {
         thread::sleep(Duration::from_millis(1));
     }
     thread::sleep(Duration::from_millis(50));
-    let frame = game.next_frame().unwrap().unwrap();
+    let frame = game.next_frame().unwrap();
     assert_eq!((frame.id(), frame.pixel(0, 0)), (50, [50; 3]));
 }
 
@@ -295,7 +295,7 @@ fn the_truth_is_only_told_when_the_rules_allow_it() {
                 true
             })
         });
-        let frame = game.next_frame().unwrap().unwrap();
+        let frame = game.next_frame().unwrap();
         (frame.on_target(), frame.truth().cloned(), game.rules().truth)
     };
     assert_eq!(look(1), (false, None, false));
@@ -309,7 +309,7 @@ fn the_rules_also_limit_how_fine_the_image_is() {
     let mut game = bot(&server).sees(Vision::square(384)).connect().unwrap();
     server.set_rules(Rules { vision: VisionLimit::Low, ..Rules::default() });
     show(&server, 1);
-    let frame = game.next_frame().unwrap().unwrap();
+    let frame = game.next_frame().unwrap();
     assert_eq!((frame.width(), frame.height()), (128, 128));
     assert!((frame.focal() - FOCAL / 3.0).abs() < 1e-3);
 }
@@ -341,7 +341,7 @@ fn parameters_are_remembered_and_follow_the_interface() {
     ]));
     until("les nouvelles valeurs", || {
         show(&server, 1);
-        game.next_frame().unwrap().unwrap();
+        game.next_frame().unwrap();
         (game.toggle("fire"), game.slider("margin"), game.choice("zone")) == (true, 0.25, "body")
     });
 }
@@ -374,14 +374,14 @@ fn a_second_program_is_refused_and_the_first_plays_on() {
         let second = scope.spawn(|| Bot::new("Second").game(&server.address().to_string()).connect().map(|_| ()));
         while !second.is_finished() && feeding.elapsed() < Duration::from_secs(8) {
             show(&server, 1);
-            first.next_frame().unwrap().unwrap();
+            first.next_frame().unwrap();
         }
         second.join().unwrap()
     });
     let Err(Error::Refused(reason)) = refused else { panic!("le second est entré") };
     assert!(reason.contains("« Essai »"), "{reason}");
     show(&server, 2);
-    assert_eq!(first.next_frame().unwrap().unwrap().id(), 2);
+    assert_eq!(first.next_frame().unwrap().id(), 2);
     assert_eq!(server.status().unwrap().name, "Essai");
 }
 
@@ -393,7 +393,7 @@ fn an_idle_connection_stays_open_and_still_refuses_a_second_program() {
     let second = Bot::new("Second").game(&server.address().to_string()).connect();
     assert!(matches!(second, Err(Error::Refused(_))));
     show(&server, 1);
-    assert_eq!(first.next_frame().unwrap().unwrap().id(), 1);
+    assert_eq!(first.next_frame().unwrap().id(), 1);
 }
 
 #[test]
@@ -406,7 +406,7 @@ fn a_program_that_vanished_leaves_its_place() {
     assert!(start.elapsed() < wire::SILENCE, "il a fallu {:?}", start.elapsed());
     assert_eq!(server.status().unwrap().name, "Essai");
     show(&server, 1);
-    assert_eq!(game.next_frame().unwrap().unwrap().id(), 1);
+    assert_eq!(game.next_frame().unwrap().id(), 1);
 }
 
 #[test]
@@ -416,8 +416,8 @@ fn the_program_waits_for_the_game_and_survives_its_restart() {
     let play = thread::spawn(move || {
         let mut game = Bot::new("Essai").game(&address.to_string()).connect()?;
         let mut seen = Vec::new();
-        while let Some(frame) = game.next_frame()? {
-            seen.push(frame.id());
+        while seen.len() < 2 {
+            seen.push(game.next_frame()?.id());
             // Une commande envoyée pendant une coupure n'est pas une erreur.
             game.fire()?;
         }
@@ -433,19 +433,7 @@ fn the_program_waits_for_the_game_and_survives_its_restart() {
     until("reconnecté", || server.is_connected());
     show(&server, 1);
     until("un tir", || !server.take_commands().is_empty());
-    server.dismiss();
     assert_eq!(play.join().unwrap().unwrap(), [41, 1]);
-}
-
-#[test]
-fn a_dismissed_program_stops_even_if_the_game_closes_at_once() {
-    for _ in 0..20 {
-        let (server, _) = server();
-        let mut game = bot(&server).connect().unwrap();
-        server.dismiss();
-        drop(server);
-        assert!(game.next_frame().unwrap().is_none());
-    }
 }
 
 #[test]
@@ -462,7 +450,7 @@ fn an_image_prepared_for_the_previous_program_does_not_reach_the_next() {
     server.show(picture(1, view.image), |_| {});
     show(&server, 2);
     server.show(picture(3, view.image), |_| {});
-    let frame = second.next_frame().unwrap().unwrap();
+    let frame = second.next_frame().unwrap();
     assert_eq!((frame.id(), frame.width()), (2, 32));
 }
 
@@ -476,7 +464,7 @@ fn garbage_is_ignored_and_does_not_disturb_the_game() {
         let mut stream = TcpStream::connect(server.address()).unwrap();
         let _ = stream.write_all(noise);
         show(&server, 1);
-        assert!(game.next_frame().unwrap().is_some());
+        game.next_frame().unwrap();
     }
     assert_eq!(server.status().unwrap().name, "Essai");
 }
@@ -536,7 +524,7 @@ fn the_interface_sees_what_the_program_sees() {
     let mut game = bot(&server).connect().unwrap();
     assert!(server.seen().is_none() && server.drawing().is_none());
     show(&server, 1);
-    let frame = game.next_frame().unwrap().unwrap();
+    let frame = game.next_frame().unwrap();
     let shape = DrawnShape::Box { x: 1.0, y: 2.0, width: 3.0, height: 4.0, tone: Tone::Chosen, label: "cible".into() };
     // Pendant qu'il la regarde, d'autres partent : c'est la sienne qu'il faut montrer sous ses dessins.
     for id in 2..=6 {
@@ -549,9 +537,9 @@ fn the_interface_sees_what_the_program_sees() {
     assert_eq!((seen.picture().id, seen.pixels()[0], seen.shapes), (1, 1, vec![shape]));
 
     // Sur l'image suivante, il ne dessine rien.
-    game.next_frame().unwrap().unwrap();
+    game.next_frame().unwrap();
     show(&server, 7);
-    game.next_frame().unwrap().unwrap();
+    game.next_frame().unwrap();
     until("plus de dessin", || server.drawing().is_none());
     assert!(server.seen().unwrap().shapes.is_empty());
 
@@ -566,20 +554,25 @@ fn the_interface_sees_what_the_program_sees() {
 
 #[test]
 fn a_slow_program_is_shown_on_the_image_it_looked_at() {
+    const LAST: u64 = 4000;
     let (server, _) = server();
     let mut game = bot(&server).connect().unwrap();
     let mut pairs = Vec::new();
     thread::scope(|scope| {
         // Il dessine un point qui dit le numéro de l'image.
-        let program = scope.spawn(|| {
-            while let Some(frame) = game.next_frame().unwrap() {
+        scope.spawn(|| {
+            loop {
+                let frame = game.next_frame().unwrap();
                 thread::sleep(Duration::from_millis(20));
                 let point = DrawnShape::Point { x: frame.id() as f32, y: 0.0, tone: Tone::Seen };
                 game.draw(&frame, [point]).unwrap();
+                if frame.id() == LAST {
+                    break;
+                }
             }
         });
         // Le jeu va bien plus vite que lui : une centaine d'images partent pendant qu'il en regarde une.
-        for id in 1..=4000 {
+        for id in 1..=LAST {
             show(&server, id);
             thread::sleep(Duration::from_micros(100));
             if id > 1000 && id % 100 == 0 {
@@ -587,8 +580,6 @@ fn a_slow_program_is_shown_on_the_image_it_looked_at() {
                 pairs.push((seen.picture().id, seen.shapes));
             }
         }
-        server.dismiss();
-        program.join().unwrap();
     });
     // L'interface vient de s'ouvrir : le premier dessin a pu être fait sur une image que personne ne gardait.
     for (id, shapes) in &pairs[5..] {
@@ -660,7 +651,7 @@ fn a_compressed_image_arrives_whole() {
         server.show(Picture { truth: Some(truth.clone()), ..picture(id, view.image) }, |pixels| {
             pixels.iter_mut().enumerate().for_each(|(index, byte)| *byte = color(index));
         });
-        let frame = game.next_frame().unwrap().unwrap();
+        let frame = game.next_frame().unwrap();
         assert_eq!((frame.id(), frame.width(), frame.height()), (id, 250, 130));
         assert!(frame.pixels().iter().enumerate().all(|(index, byte)| *byte == color(index)));
         assert_eq!(frame.truth(), Some(&truth));
@@ -672,7 +663,7 @@ fn the_vision_can_change_during_the_game() {
     let (server, _) = server();
     let mut game: Game = bot(&server).connect().unwrap();
     show(&server, 1);
-    assert_eq!(game.next_frame().unwrap().unwrap().width(), 16);
+    assert_eq!(game.next_frame().unwrap().width(), 16);
     game.sees(Vision::square(32)).unwrap();
     until("la nouvelle vue", || server.view(SCREEN, FOCAL).is_some_and(|view| view.image.width == 32));
 }
@@ -690,7 +681,7 @@ fn remote_programs_can_be_allowed_while_the_game_runs() {
     assert!(server.address().ip().is_loopback());
     // Un programme de cette machine n'est pas concerné.
     show(&server, 1);
-    assert_eq!(game.next_frame().unwrap().unwrap().id(), 1);
+    assert_eq!(game.next_frame().unwrap().id(), 1);
 }
 
 #[test]

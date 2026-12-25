@@ -88,29 +88,35 @@ impl Bot {
         self
     }
 
-    /// Se connecte au jeu, et l'attend s'il n'est pas lancé. L'adresse est celle de l'option `--game hôte[:port]` du
-    /// programme, sinon celle de la variable `AIMLABS_GAME`, sinon cette machine.
+    /// Lit la ligne de commande du programme : `--game hôte[:port]` dit où est le jeu, à défaut la variable `AIMLABS_GAME`,
+    /// à défaut cette machine. Avec `--help`, le programme dit comment se servir de lui et s'arrête là. Une option inconnue
+    /// est une erreur : mieux vaut le savoir avant d'avoir pris la place d'un autre.
     ///
-    /// Avec l'option `--help`, le programme dit comment se servir de lui et s'arrête là. Une option inconnue est une
-    /// erreur : mieux vaut le savoir avant d'avoir pris la place d'un autre.
-    pub fn connect(self) -> Result<Game> {
-        self.fault
-            .as_ref()
-            .map_or(Ok(()), |fault| Err(fault.clone()))
-            .and_then(|()| self.hello.check())
-            .map_err(Error::Declaration)?;
-        let asked = match self.address {
-            Some(address) => Some(address),
-            None => match read_command_line(std::env::args().skip(1))? {
-                CommandLine::Play { game } => game.or_else(|| std::env::var("AIMLABS_GAME").ok()),
-                CommandLine::Help => {
-                    print!("{}", usage(&self.hello, &program_name()));
-                    std::process::exit(0);
-                }
-            },
+    /// [`connect`](Self::connect) le fait de lui-même. À appeler avant, une fois tout déclaré, si le programme a quelque chose
+    /// de long à préparer : `--help` n'attendra pas.
+    pub fn read_command_line(self) -> Result<Self> {
+        self.check()?;
+        let game = match parse(std::env::args().skip(1))? {
+            CommandLine::Play { game } => game.or_else(|| std::env::var("AIMLABS_GAME").ok()),
+            CommandLine::Help => {
+                print!("{}", usage(&self.hello, &program_name()));
+                std::process::exit(0);
+            }
         };
-        let address = asked.unwrap_or_else(|| "127.0.0.1".into());
-        Game::join(self.hello, complete(&address).ok_or(Error::Address(address))?)
+        Ok(self.game(game.as_deref().unwrap_or("127.0.0.1")))
+    }
+
+    /// Se connecte au jeu, et l'attend s'il n'est pas lancé.
+    pub fn connect(self) -> Result<Game> {
+        let Some(address) = &self.address else { return self.read_command_line()?.connect() };
+        self.check()?;
+        let address = complete(address).ok_or_else(|| Error::Address(address.clone()))?;
+        Game::join(self.hello, address)
+    }
+
+    fn check(&self) -> Result<()> {
+        let fault = self.fault.clone().map_or(Ok(()), Err);
+        fault.and_then(|()| self.hello.check()).map_err(Error::Declaration)
     }
 
     fn param(mut self, id: &str, label: &str, help: &str, kind: ParamKind, default: ParamValue) -> Self {
@@ -127,7 +133,7 @@ enum CommandLine {
     Help,
 }
 
-fn read_command_line(mut arguments: impl Iterator<Item = String>) -> Result<CommandLine> {
+fn parse(mut arguments: impl Iterator<Item = String>) -> Result<CommandLine> {
     let mut game = None;
     while let Some(argument) = arguments.next() {
         match argument.as_str() {
@@ -223,7 +229,7 @@ mod tests {
     }
 
     fn read(line: &str) -> Result<CommandLine> {
-        read_command_line(line.split_whitespace().map(String::from))
+        parse(line.split_whitespace().map(String::from))
     }
 
     #[test]

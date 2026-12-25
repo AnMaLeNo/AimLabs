@@ -48,11 +48,10 @@ fn main() {
             let trips = Arc::new(Mutex::new(Vec::new()));
             let arrivals = Arc::clone(&trips);
             // Dans le même programme, une seule horloge : l'aller se mesure seul.
-            let bot = thread::spawn(move || {
+            thread::spawn(move || {
                 answer(bot, |time| arrivals.lock().unwrap().push((time, (clock() - time) * 1e3)));
             });
             play(&server, clock, rate, seconds);
-            bot.join().unwrap();
             report("déposée → en main", &trips.lock().unwrap());
         }
     }
@@ -61,7 +60,8 @@ fn main() {
 /// Le programme : il signale chaque image dès qu'il l'a.
 fn answer(bot: Bot, mut arrived: impl FnMut(f64)) {
     let mut game = bot.connect().unwrap();
-    while let Some(frame) = game.next_frame().unwrap() {
+    loop {
+        let frame = game.next_frame().unwrap();
         arrived(frame.time());
         game.mark(&frame).unwrap();
     }
@@ -95,6 +95,7 @@ fn play(server: &Server, clock: impl Fn() -> f64, rate: f64, seconds: f64) {
             yaw: 0.0,
             pitch: 0.0,
             armed: true,
+            ready: true,
             truth: None,
         };
         server.show(picture, |pixels| pixels.copy_from_slice(shot));
@@ -106,7 +107,6 @@ fn play(server: &Server, clock: impl Fn() -> f64, rate: f64, seconds: f64) {
     println!("{rate} images/s pendant {seconds} s : {answered:.1} % ont reçu une réponse (millisecondes)");
     report("déposée → réponse", &trips);
     println!("  ce que l'interface en montre : {:?}", server.status().and_then(|status| status.latency));
-    server.dismiss();
 }
 
 /// Les réponses arrivées : pour chacune, l'instant de son image et le temps qu'elle a mis.
