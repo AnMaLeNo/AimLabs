@@ -6,10 +6,10 @@ use aimlabs_core::control::GameCommand;
 use aimlabs_core::roster::Roster;
 use aimlabs_core::settings::{Act, ArenaSettings, Settings, Stage};
 use aimlabs_core::sim::{Held, Pressed, Sim, Step};
+use aimlabs_core::view::focal;
 use glam::{Vec2, Vec3};
 
 const RATE: f64 = 240.0;
-const SCREEN: ImageGeometry = ImageGeometry { width: 1920, height: 1080, focal: 703.7 };
 
 /// Joue dans l'arène, où la cible surgit à découvert : dès qu'elle est en vue depuis `reaction` secondes, la vue saute
 /// dessus et le bouton s'enfonce 80 ms. Rend le fichier de la partie.
@@ -22,13 +22,14 @@ fn play_the_arena(seconds: f64, reaction: f64) -> Vec<u8> {
     };
     let mut sim = Sim::new(Roster::default(), settings);
     sim.set_playing(true);
+    let screen = ImageGeometry { width: 1920, height: 1080, focal: focal(1080) };
     let mut file = Vec::new();
     let (mut seen_since, mut pressed_at) = (None, f64::NEG_INFINITY);
     for step in 0..(seconds * RATE) as u64 {
         let now = step as f64 / RATE;
         let mut pressed = Pressed::default();
         let mut mouse = Vec2::ZERO;
-        let visible = sim.truth(SCREEN).targets.first().is_some_and(|target| target.visible > 0.0);
+        let visible = sim.truth(screen).targets.first().is_some_and(|target| target.visible > 0.0);
         seen_since = if visible { seen_since.or(Some(now)) } else { None };
         if seen_since.is_some_and(|since| now - since >= reaction) && now - pressed_at > 0.4 {
             let (yaw, pitch) = sim.view().angles_to(sim.targets()[0].position + Vec3::Y * 1.2);

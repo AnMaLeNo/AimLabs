@@ -40,6 +40,11 @@ impl View {
     }
 }
 
+/// La focale, en pixels, d'une image de tout l'écran haute de tant de pixels.
+pub fn focal(height: u32) -> f32 {
+    height as f32 / 2.0 / (VERTICAL_FOV_DEGREES / 2.0).to_radians().tan()
+}
+
 /// Le lacet et le tangage de cette direction, en radians.
 pub fn angles_of(direction: Vec3) -> (f32, f32) {
     let flat = direction.x.hypot(direction.z);

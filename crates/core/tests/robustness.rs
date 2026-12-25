@@ -7,7 +7,7 @@ use aimlabs_core::bench::{AimConfig, BenchConfig, CrossingConfig, CrossingSpeeds
 use aimlabs_core::bot::{BotCommand, ImageGeometry, TimedCommand};
 use aimlabs_core::control::GameCommand;
 use aimlabs_core::roster::Roster;
-use aimlabs_core::settings::{Act, ArenaSettings, Loadout, Path, RangeSettings, Rules, Settings, Stage};
+use aimlabs_core::settings::{Act, ArenaSettings, Controls, Loadout, Path, RangeSettings, Rules, Settings, Stage};
 use aimlabs_core::sim::{Held, Pressed, Sim, Step};
 use glam::Vec2;
 use rand::{RngExt, SeedableRng};
@@ -16,7 +16,7 @@ use rand_pcg::Pcg32;
 fn a_demand(rng: &mut Pcg32) -> GameCommand {
     let length = |rng: &mut Pcg32| [0.0, 0.3, 4.0, 25.0, 1e4][rng.random_range(0..5)];
     let target = || ["jett", "mannequin-2", "personne"];
-    match rng.random_range(0..14) {
+    match rng.random_range(0..15) {
         0 => GameCommand::SetStage([Stage::Showcase, Stage::Range, Stage::Arena][rng.random_range(0..3)]),
         1 => GameCommand::SetRange(RangeSettings {
             target: target()[rng.random_range(0..3)].into(),
@@ -53,6 +53,10 @@ fn a_demand(rng: &mut Pcg32) -> GameCommand {
             let bench = BenchConfig::Aim(AimConfig { acquisitions: 2, ..AimConfig::default() });
             GameCommand::StartBench { bench, oracle: rng.random() }
         }
+        13 => GameCommand::SetControls(Controls {
+            sensitivity: [0.0, 0.2, 1.0, 40.0][rng.random_range(0..4)],
+            ..Controls::default()
+        }),
         _ => GameCommand::Quit,
     }
 }

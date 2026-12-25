@@ -1,14 +1,22 @@
 //! Ce que la simulation promet au jeu : la visée, les tirs, les cibles, et un temps vraiment continu.
 
 use std::f32::consts::FRAC_PI_2;
+use std::sync::Arc;
 
 use aimlabs_core::bot::{BotCommand, ImageGeometry, TimedCommand};
 use aimlabs_core::control::GameCommand;
 use aimlabs_core::hit::Zone;
 use aimlabs_core::roster::Roster;
 use aimlabs_core::settings::{Act, ArenaSettings, Loadout, Path, RangeSettings, Rules, Settings, Stage};
+use aimlabs_core::shape::Shape;
 use aimlabs_core::sim::{Event, Held, Hit, Pressed, Report, Shooter, Shot, Sim, Step};
+use aimlabs_core::view::focal;
 use glam::{Vec2, Vec3};
+
+/// L'image de tout l'écran.
+fn screen() -> ImageGeometry {
+    ImageGeometry { width: 1920, height: 1080, focal: focal(1080) }
+}
 
 const FIRE: Pressed = Pressed { fire: true, jump: false, reload: false };
 const NOTHING_HELD: Held =
@@ -190,6 +198,22 @@ fn a_click_on_the_target_hits_it() {
     assert!(matches!(shot.hit, Hit::Target { index: 0, zone: Zone::Head | Zone::Body }), "{shot:?}");
     assert!((shot.to.z + 10.0).abs() < 0.3, "{shot:?}");
     assert_eq!((sim.stats().shots, sim.stats().hits), (1, 1));
+}
+
+/// Le jeu peut redire à chaque image qu'on joue et qui est connecté : seul un changement compte.
+#[test]
+fn saying_again_what_is_already_so_changes_nothing() {
+    let mut sim = with_a_bot("vandal");
+    let held = Held { fire: true, ..NOTHING_HELD };
+    order(&mut sim, 0.1, &[(0.05, BotCommand::Turn { right: 1.0, up: 0.0 })]);
+    sim.step(Step { held, pressed: FIRE, ..step(0.2) });
+    for number in 1..=10 {
+        sim.set_playing(true);
+        sim.bot_connected(Some("essai"));
+        sim.step(Step { held, ..step(0.2 + 0.1 * f64::from(number)) });
+    }
+    assert_eq!(sim.stats().shots, 10, "la rafale continue");
+    assert_eq!(sim.commands().received, 1);
 }
 
 #[test]
@@ -500,6 +524,19 @@ fn the_showcase_lines_everyone_up() {
     assert!(sim.targets().iter().all(|target| target.yaw == 0.0));
 }
 
+/// Un personnage animé change de forme : ce qu'on touche est ce qui est dessiné.
+#[test]
+fn a_target_can_change_shape() {
+    let mut sim = facing_a_target("classic");
+    assert!(sim.step(step(0.1)).on_target.is_some());
+    // Tout le corps un mètre plus à droite.
+    let body: Vec<Vec3> = [(0.8, 1.0), (1.2, 1.0), (1.0, 2.0)].map(|(x, y)| Vec3::new(x, y, 0.0)).to_vec();
+    sim.set_shape(0, Arc::new(Shape::new(&body, &[[0, 1, 2]], &[Zone::Head])));
+    assert_eq!(sim.step(step(0.2)).on_target, None);
+    let right = Vec2::new((1.0_f32 / 10.0).atan().to_degrees() / 0.07, 0.0);
+    assert_eq!(sim.step(Step { mouse: right, ..step(0.3) }).on_target, Some((0, Zone::Head)));
+}
+
 #[test]
 fn the_range_changes_while_playing() {
     let mut sim = facing_a_target("classic");
@@ -520,12 +557,11 @@ fn the_range_changes_while_playing() {
 fn appearances(acts: Vec<Act>, seed: u32) -> Vec<(f64, f64)> {
     let arena = ArenaSettings { acts, seed: Some(seed), ..ArenaSettings::default() };
     let mut sim = Sim::new(Roster::default(), Settings { stage: Stage::Arena, arena, ..Settings::default() });
-    let screen = ImageGeometry { width: 1920, height: 1080, focal: 703.7 };
     let mut seen: Vec<(f64, f64)> = Vec::new();
     for number in 0..6000 {
         let now = f64::from(number) * 0.01;
         sim.step(step(now));
-        let visible = sim.truth(screen).targets.first().is_some_and(|target| target.visible > 0.0);
+        let visible = sim.truth(screen()).targets.first().is_some_and(|target| target.visible > 0.0);
         match seen.last_mut().filter(|(_, until)| now - *until < 0.015) {
             Some((_, until)) if visible => *until = now,
             _ if visible => seen.push((now, now)),
@@ -600,11 +636,10 @@ fn the_truth_frames_the_target_on_the_image() {
 fn a_target_behind_a_wall_is_there_but_not_visible() {
     let arena = ArenaSettings { acts: vec![Act::Cross], seed: Some(1), ..ArenaSettings::default() };
     let mut sim = Sim::new(Roster::default(), Settings { stage: Stage::Arena, arena, ..Settings::default() });
-    let screen = ImageGeometry { width: 1920, height: 1080, focal: 703.7 };
     let mut shares = Vec::new();
     for number in 0..3000 {
         sim.step(step(f64::from(number) * 0.005));
-        shares.push(sim.truth(screen).targets[0].visible);
+        shares.push(sim.truth(screen()).targets[0].visible);
     }
     assert_eq!(shares[0], 0.0, "elle attend derrière un mur");
     assert!(shares.contains(&1.0), "elle passe à découvert");

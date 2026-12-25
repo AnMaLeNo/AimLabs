@@ -3,6 +3,30 @@
 //! Un pas couvre le temps écoulé depuis le précédent, et tout s'y passe à son instant exact : une commande reçue au
 //! milieu du pas tire avec la vue et les cibles de cet instant-là. Le découpage du temps en pas n'a donc aucun effet sur le
 //! résultat, et le jeu peut faire un pas quand il veut : à chaque image, ou à chaque clic pour le dater exactement.
+//!
+//! ```
+//! use aimlabs_core::roster::Roster;
+//! use aimlabs_core::settings::Settings;
+//! use aimlabs_core::sim::{Event, Held, Pressed, Sim, Step};
+//! use glam::Vec2;
+//!
+//! let mut sim = Sim::new(Roster::default(), Settings::default());
+//! sim.set_playing(true);
+//! for image in 1..=100 {
+//!     let report = sim.step(Step {
+//!         now: f64::from(image) / 240.0,
+//!         mouse: Vec2::new(0.5, 0.0),
+//!         held: Held { forward: true, ..Held::default() },
+//!         pressed: Pressed { fire: image == 50, ..Pressed::default() },
+//!         commands: &[],
+//!     });
+//!     // Dessiner `sim.view()`, `sim.targets()`, `sim.walls()` donne l'image numéro `report.frame`.
+//!     for event in &report.events {
+//!         assert!(matches!(event, Event::Shot(_)));
+//!     }
+//! }
+//! assert_eq!(sim.stats().shots, 1);
+//! ```
 
 mod acting;
 mod benching;
@@ -155,6 +179,9 @@ impl Sim {
 
     /// Le joueur joue, ou l'interface est ouverte : alors il n'agit plus, mais le monde et le programme continuent.
     pub fn set_playing(&mut self, playing: bool) {
+        if playing == self.playing {
+            return;
+        }
         self.playing = playing;
         self.world.gun.trigger = false;
         self.world.player.keys = Held::default();
@@ -165,6 +192,9 @@ impl Sim {
 
     /// Un programme de visée vient de se connecter (son nom), ou de partir (rien). Une épreuve qu'il passait s'arrête.
     pub fn bot_connected(&mut self, name: Option<&str>) {
+        if name == self.bot.as_deref() {
+            return;
+        }
         let was_there = self.bot.is_some();
         self.bot = name.map(str::to_owned);
         self.commands = CommandCount::default();

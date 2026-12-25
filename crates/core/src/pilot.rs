@@ -195,7 +195,8 @@ impl Pilot {
         };
         self.done += turn;
         self.unsent += turn;
-        let count = f64::from(degrees_per_count) * DEGREE;
+        // Une sensibilité nulle ne bouge pas la vue ; elle ne doit pas non plus donner une infinité de points.
+        let count = f64::from(degrees_per_count).max(1e-6) * DEGREE;
         let counts = (self.unsent / count).round();
         self.unsent -= counts * count;
         -counts.as_vec2()
