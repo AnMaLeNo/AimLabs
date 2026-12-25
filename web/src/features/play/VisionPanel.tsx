@@ -42,7 +42,7 @@ function Picture() {
         />
         {seeing && <Reticle />}
         {truth && connected && (
-          <p className="absolute top-0 left-0 flex items-center gap-1.5 bg-ink px-2.5 py-1 text-sm font-[600] text-page">
+          <p className="absolute top-4 left-1/2 flex -translate-x-1/2 items-center gap-1.5 bg-ink px-2.5 py-1 text-sm font-[600] whitespace-nowrap text-page">
             <Icon name="warning" />
             Il sait où sont les cibles
           </p>

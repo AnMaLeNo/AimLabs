@@ -98,7 +98,7 @@ function Sessions({ sessions, shown, chosen: open }: { sessions: readonly Sessio
               <span className="figure text-right text-xl">{score === null ? <span className="text-ink-3">–</span> : fixed(score, 0)}</span>
               <span className="min-w-0">
                 <span className="block truncate font-[560]">{sessionPlayer({ bot })}</span>
-                <span className={cx("block truncate text-xs", id === shown ? "text-[rgb(200_213_238)]" : "text-ink-2")}>
+                <span className={cx("block truncate text-xs", id === shown ? "text-sky-ink" : "text-ink-2")}>
                   {when(startedAt)}, {duration(seconds)}, {STAGES[stage]}, {names.weapon(weapon)}
                 </span>
               </span>
@@ -112,7 +112,7 @@ function Sessions({ sessions, shown, chosen: open }: { sessions: readonly Sessio
                   aria-label={`La partie du ${when(startedAt)} fait partie de la référence humaine`}
                   className="size-[1.05rem] accent-focus"
                 />
-                <span aria-hidden="true" className={id === shown ? "text-[rgb(200_213_238)]" : "text-ink-3"}>
+                <span aria-hidden="true" className={id === shown ? "text-sky-ink" : "text-ink-3"}>
                   référence
                 </span>
               </label>

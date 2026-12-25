@@ -87,7 +87,7 @@ function Kinds({ kind, onChange }: { kind: BenchKind; onChange(kind: BenchKind):
           <BenchDrawing kind={one} />
           <span className="min-w-0">
             <span className="block text-lg leading-tight font-[640] max-sm:text-sm">{BENCH_TEXTS[one].name}</span>
-            <span className={cx("mt-0.5 block text-sm max-lg:hidden", one === kind ? "text-[rgb(200_213_238)]" : "text-ink-2")}>{SHORT_WHO[one]}</span>
+            <span className={cx("mt-0.5 block text-sm max-lg:hidden", one === kind ? "text-sky-ink" : "text-ink-2")}>{SHORT_WHO[one]}</span>
           </span>
         </button>
       ))}
@@ -111,7 +111,7 @@ function Presets({ bench, onChange }: { bench: BenchConfig; onChange(bench: Benc
           value,
           label: (
             <>
-              {PRESET_NAMES[value]} <span className={preset === value ? "text-[rgb(200_213_238)]" : "text-ink-3"}>{roughDuration(estimateSeconds(withPreset(bench, value), rate)).replace("environ ", "")}</span>
+              {PRESET_NAMES[value]} <span className={preset === value ? "text-sky-ink" : "text-ink-3"}>{roughDuration(estimateSeconds(withPreset(bench, value), rate)).replace("environ ", "")}</span>
             </>
           ),
         }))}

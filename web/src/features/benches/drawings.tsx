@@ -18,7 +18,7 @@ export function BenchDrawing({ kind }: { kind: BenchKind }) {
       {kind === "situations" && (
         <>
           <Person x={52} />
-          <path d="M8 12h36v46H8z" fill="#4a515b" />
+          <path d="M8 12h36v46H8z" fill="var(--color-body)" />
           <path d="M66 50h16M78 46.5l4 3.5-4 3.5" stroke="var(--color-ink-2)" fill="none" />
           <Reticle x={58} y={28} />
         </>

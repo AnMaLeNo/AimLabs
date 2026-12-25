@@ -123,7 +123,7 @@ function HeightPicker({ values, onChange }: { values: readonly AimHeight[]; onCh
   return (
     <div role="group" aria-label="Où passe le réticule sur le corps" className="relative w-[13.2rem]" style={{ height: rem(height) }}>
       <Drawing width={104} height={height} aria-hidden="true" className="absolute inset-y-0 left-0">
-        <g transform={`translate(48 ${218 * SCALE}) scale(${SCALE})`} className="text-[#4a515b]">
+        <g transform={`translate(48 ${218 * SCALE}) scale(${SCALE})`} className="text-body">
           <Mannequin />
         </g>
         {HEIGHTS.map((value) => {

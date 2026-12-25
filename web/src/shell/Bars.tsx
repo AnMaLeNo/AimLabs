@@ -25,7 +25,7 @@ export function TopBar() {
             className={({ isActive }) =>
               cx(
                 "relative flex items-center px-3 font-[560] transition-colors duration-100 max-lg:px-2",
-                isActive ? "top-[2px] bg-page text-ink" : "text-[rgb(200_213_238)] hover:bg-sky-lift hover:text-ink",
+                isActive ? "top-[2px] bg-page text-ink" : "text-sky-ink hover:bg-sky-lift hover:text-ink",
               )
             }
           >
@@ -78,7 +78,7 @@ function Pulse() {
       {bot && (
         <div className="flex items-baseline gap-2">
           <dt className="max-w-[9rem] truncate font-[560]">{bot}</dt>
-          <dd className={cx("max-sm:hidden", armed ? "text-tracer" : "text-[rgb(200_213_238)]")}>{armed ? "armé" : "désarmé"}</dd>
+          <dd className={cx("max-sm:hidden", armed ? "text-tracer" : "text-sky-ink")}>{armed ? "armé" : "désarmé"}</dd>
           {total && <dd className="tabular">{total}</dd>}
         </div>
       )}
@@ -97,7 +97,7 @@ function Hand() {
   return (
     <div className="flex items-center gap-1 px-2">
       {embedded && (
-        <ConfirmButton look="quiet" small className="text-[rgb(200_213_238)] max-md:hidden" confirm="Quitter le jeu ?" onConfirm={() => command.mutate({ do: "quit" })}>
+        <ConfirmButton look="quiet" small className="text-sky-ink max-md:hidden" confirm="Quitter le jeu ?" onConfirm={() => command.mutate({ do: "quit" })}>
           Quitter
         </ConfirmButton>
       )}
@@ -125,7 +125,7 @@ export function BottomBar() {
           to={path}
           end={path === "/"}
           className={({ isActive }) =>
-            cx("flex h-14 flex-col items-center justify-center gap-1", isActive ? "bg-page text-ink" : "text-[rgb(200_213_238)]")
+            cx("flex h-14 flex-col items-center justify-center gap-1", isActive ? "bg-page text-ink" : "text-sky-ink")
           }
         >
           <Icon name={icon} />

@@ -59,7 +59,7 @@ function Row({ measure }: { measure: Measure }) {
       <td className="px-4 max-sm:order-last max-sm:col-span-2 max-sm:px-0 max-sm:pt-1">
         <div role="img" aria-label={deviation === null ? "Pas de comparaison" : `${signed(deviation, 1)} dispersions`} className="relative h-6">
           <span className="absolute inset-x-0 top-1/2 h-px bg-line" />
-          {reference && <span className="absolute inset-y-1 bg-[#4a515b]" style={{ left: place(-1), right: place(-1) }} />}
+          {reference && <span className="absolute inset-y-1 bg-body" style={{ left: place(-1), right: place(-1) }} />}
           {reference && <span className="absolute inset-y-0.5 left-1/2 w-px bg-ink-2" />}
           {deviation !== null && <Position deviation={deviation} foreign={oddness(measure) === "foreign"} />}
         </div>

@@ -92,7 +92,7 @@ function Row({ row, y, x, domain, labelWidth, width }: { row: SheetRow; y: numbe
       </text>
       {row.path && <path d={`M${x(inside(row.path.from))} ${y}H${x(inside(row.path.to))}`} stroke="var(--color-line)" />}
       {row.body.map((span) => (
-        <rect key={span.from} {...box(span)} y={y - 5} height="10" fill="#4a515b" />
+        <rect key={span.from} {...box(span)} y={y - 5} height="10" fill="var(--color-body)" />
       ))}
       {row.seen.map((span) => {
         const { x: from, width: wide } = box(span);
@@ -149,12 +149,12 @@ function Limit({ limit, top, labelWidth, right }: { limit: NonNullable<SheetProp
 // ------------------------------------------------------------------------------------------------ la légende
 
 const SWATCHES = {
-  body: { text: "la cible est sous le réticule", drawing: <rect x="0" y="3" width="24" height="10" fill="#4a515b" /> },
+  body: { text: "la cible est sous le réticule", drawing: <rect x="0" y="3" width="24" height="10" fill="var(--color-body)" /> },
   seen: {
     text: "signalée à raison",
     drawing: (
       <>
-        <rect x="0" y="3" width="24" height="10" fill="#4a515b" />
+        <rect x="0" y="3" width="24" height="10" fill="var(--color-body)" />
         <rect x="6" y="5.5" width="14" height="5" fill="var(--color-reticle)" />
       </>
     ),

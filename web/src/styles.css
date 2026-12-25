@@ -12,6 +12,7 @@
   --color-*: initial;
   --color-sky: rgb(26 56 133);
   --color-sky-lift: rgb(39 74 166);
+  --color-sky-ink: rgb(200 213 238);
   --color-horizon: rgb(128 153 194);
   --color-focus: rgb(169 196 245);
   --color-tracer: rgb(255 217 102);
@@ -26,6 +27,7 @@
   --color-press: rgb(51 54 56);
   --color-line: #343940;
   --color-line-strong: rgb(107 115 128);
+  --color-body: #4a515b; /* une cible, en silhouette */
   --color-ink: #eef1f6;
   --color-ink-2: #aeb8c8;
   --color-ink-3: #8a95a6;
