@@ -41,7 +41,10 @@ pub struct GameOptions {
     pub bot_port: u16,
     /// Où répond l'interface. Absent : le jeu ne la montre pas.
     pub interface: Option<Served>,
-    /// Une épreuve à passer tout de suite ; le jeu se ferme ensuite.
+    /// Un programme de visée à lancer avec le jeu : le nom de son dossier. Le labo l'arrête quand le jeu se ferme.
+    pub bot: Option<String>,
+    /// Une épreuve à passer tout de suite ; le jeu se ferme ensuite. Celle d'un programme de visée l'attend aussi longtemps
+    /// qu'il le faut.
     pub trial: Option<Trial>,
     /// Apprend les instants de chaque image finie, et ferme le jeu quand il en a vu assez : de quoi le mesurer.
     pub watch: Option<Watch>,
@@ -80,6 +83,8 @@ pub enum GameError {
     Window(String),
     #[error("le système refuse un fil de plus au jeu : {0}")]
     Thread(io::Error),
+    #[error("le programme de visée ne démarre pas : {0}")]
+    Bot(String),
     #[error("l'épreuve ne peut pas commencer : {0}")]
     Trial(String),
 }

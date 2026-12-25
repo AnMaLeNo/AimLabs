@@ -10,8 +10,8 @@
 //! `--shoot` fait aussi tirer ce programme cinq fois par seconde, `--switch` change de terrain toutes les deux secondes : le
 //! rapport dit si une image est plus lente juste après.
 //!
-//! `--trial crossing|seen|situations|aim` passe une épreuve puis quitte ; `--oracle` la fait passer par le jeu. Un programme
-//! lancé à part s'y connecte ; `--fire Débutant` lui permet de tirer.
+//! `--trial crossing|seen|situations|aim` passe une épreuve puis quitte ; `--oracle` la fait passer par le jeu, `--bot
+//! debutant` par ce programme. `--fire Débutant` lui permet de tirer.
 
 use std::error::Error;
 use std::io::{self, Read, Write};
@@ -154,6 +154,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             catalog,
             bot_port,
             interface: (!arguments.has("--no-interface")).then_some(interface),
+            bot: arguments.get("--bot").map(str::to_owned),
             trial: bench.map(|bench| Trial { bench, oracle: arguments.has("--oracle") }),
             watch: Some(watch),
         },

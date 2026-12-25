@@ -35,13 +35,18 @@ impl Place {
 
     /// Une partie dont le temps passe `rate` fois plus vite.
     fn play(&self, rate: f64) -> Play<'_> {
+        self.open(rate, None).unwrap()
+    }
+
+    fn open(&self, rate: f64, bot: Option<&str>) -> Result<Play<'_>, GameError> {
         let opening = Opening {
             catalog: &Catalog::default(),
             settings: self.lab.settings(),
             bot_port: 0,
+            bot: bot.map(str::to_owned),
             gpu: "Une carte".into(),
         };
-        Play::open(&self.lab, Clock::hurried(rate), opening).unwrap()
+        Play::open(&self.lab, Clock::hurried(rate), opening)
     }
 
     /// Les réglages tels que le disque les a gardés, une fois le labo fermé.
@@ -100,6 +105,13 @@ fn crossing() -> BenchConfig {
         distances: vec![10.0],
         ..CrossingConfig::default()
     })
+}
+
+#[test]
+fn a_program_nobody_wrote_is_named() {
+    let place = Place::new();
+    let Err(GameError::Bot(why)) = place.open(1.0, Some("fantome")) else { panic!("le jeu s'est ouvert") };
+    assert!(why.contains("fantome"), "{why}");
 }
 
 #[test]

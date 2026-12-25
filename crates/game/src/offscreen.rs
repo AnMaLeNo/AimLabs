@@ -9,10 +9,11 @@ use crate::play::{Opening, Play};
 use crate::{GameError, GameOptions, next_image};
 
 pub fn run(lab: &Lab, options: GameOptions, size: [u32; 2]) -> Result<Option<Run>, GameError> {
-    let GameOptions { settings, catalog, bot_port, trial, mut watch, .. } = options;
+    let GameOptions { settings, catalog, bot_port, bot, trial, mut watch, .. } = options;
     let clock = Clock::start();
     let (graphics, _) = Graphics::open(None)?;
-    let mut play = Play::open(lab, clock, Opening { catalog: &catalog, settings, bot_port, gpu: graphics.name() })?;
+    let opening = Opening { catalog: &catalog, settings, bot_port, bot, gpu: graphics.name() };
+    let mut play = Play::open(lab, clock, opening)?;
     let mut engine = Engine::new(graphics, catalog, play.server(), clock, size)?;
     let sitting = trial.is_some();
     if let Some(trial) = trial {

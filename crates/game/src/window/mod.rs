@@ -128,7 +128,7 @@ impl Shell<'_> {
 
 impl<'lab> Table<'lab> {
     fn open(lab: &'lab Lab, options: GameOptions, events: &ActiveEventLoop) -> Result<Self, GameError> {
-        let GameOptions { settings, catalog, bot_port, trial, interface, watch, .. } = options;
+        let GameOptions { settings, catalog, bot_port, bot, trial, interface, watch, .. } = options;
         let shape =
             Window::default_attributes().with_title("AimLabs").with_inner_size(SIZE).with_min_inner_size(SMALLEST);
         let display = settings.display.clone();
@@ -138,7 +138,8 @@ impl<'lab> Table<'lab> {
         let (graphics, surface) = Graphics::open(Some(&window))?;
         let surface = surface.ok_or_else(|| GameError::Graphics("elle n'a pas d'écran".into()))?;
         let clock = Clock::start();
-        let mut play = Play::open(lab, clock, Opening { catalog: &catalog, settings, bot_port, gpu: graphics.name() })?;
+        let opening = Opening { catalog: &catalog, settings, bot_port, bot, gpu: graphics.name() };
+        let mut play = Play::open(lab, clock, opening)?;
         let (size, density) = (size_of(&window), window.scale_factor() as f32);
         let mut screen = Display::new(&graphics, surface, size, density, display.vsync)?;
         screen.set_refresh_rate(refresh_rate(&window));

@@ -117,12 +117,13 @@ pub struct Opening<'a> {
     pub catalog: &'a Catalog,
     pub settings: Settings,
     pub bot_port: u16,
+    pub bot: Option<String>,
     pub gpu: String,
 }
 
 impl<'lab> Play<'lab> {
     pub fn open(lab: &'lab Lab, clock: Clock, opening: Opening<'_>) -> Result<Self, GameError> {
-        let Opening { catalog, settings, bot_port, gpu } = opening;
+        let Opening { catalog, settings, bot_port, bot, gpu } = opening;
         let server = Server::open(bot_port, settings.network.remote_bots, move || clock.now());
         let server = Arc::new(server.map_err(GameError::Bridge)?);
         server.set_rules(settings.rules);
@@ -133,6 +134,10 @@ impl<'lab> Play<'lab> {
         let published = Published { snapshot: snapshot(&sim, [0; 2], &gpu), armed: false, refused: 0 };
         let desk = Arc::new(Desk::new(server.clone(), published));
         lab.attach_game(desk.clone());
+        if let Some(Err(why)) = bot.map(|bot| lab.start_bot(&bot)) {
+            lab.detach_game();
+            return Err(GameError::Bot(why));
+        }
         Ok(Self {
             lab,
             clock,
