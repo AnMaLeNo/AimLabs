@@ -3,6 +3,7 @@ import { useRef } from "react";
 import { useBenchRunning, useLive, useSection } from "../../api/hooks";
 import { sections } from "../../api/sections";
 import type { VisionLimit } from "../../api/types";
+import { cx } from "../../ui/classes";
 import { Frozen } from "../../ui/Frozen";
 import { Icon } from "../../ui/icons";
 import { Notice } from "../../ui/Notice";
@@ -13,8 +14,9 @@ import { useVision } from "./useVision";
 
 /** Ce que voit le bot, avec ce qu'il y a trouvé, puis ce que les règles lui permettent. */
 export function VisionPanel() {
+  const connected = useLive(({ snapshot }) => snapshot?.bot != null);
   return (
-    <section aria-label="Ce que voit le bot" className="flex min-h-0 min-w-0 flex-col bg-panel max-md:order-1">
+    <section aria-label="Ce que voit le bot" className={cx("flex min-h-0 min-w-0 flex-col bg-panel max-md:order-1", !connected && "md:max-lg:order-1 md:max-lg:col-span-2")}>
       <Picture />
       <div className="p-3">
         <RulesControls />
@@ -33,7 +35,7 @@ function Picture() {
   const truth = useLive(({ snapshot }) => snapshot?.settings.rules.truth ?? false);
   const seeing = useVision(canvas, useAwake() && connected);
   return (
-    <figure className="relative flex min-h-0 flex-1 flex-col bg-page max-lg:min-h-[25rem]">
+    <figure className={cx("relative flex min-h-0 flex-1 flex-col bg-page", connected ? "max-lg:min-h-[25rem]" : "max-lg:min-h-[8rem]")}>
       <div className="relative min-h-0 flex-1">
         <canvas
           ref={canvas}
