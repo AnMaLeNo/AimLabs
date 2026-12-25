@@ -4,7 +4,6 @@ use std::sync::Arc;
 
 use glam::{Quat, Vec2, Vec3};
 
-use crate::bot::{ImageGeometry, Truth, TruthTarget};
 use crate::hit::{FULL_HEALTH, Zone};
 use crate::motion::Motion;
 use crate::shape::Shape;
@@ -29,12 +28,13 @@ pub struct Wall {
 /// Un personnage qu'on peut toucher.
 #[derive(Debug, Clone)]
 pub struct Target {
+    /// Le nom court de son personnage.
     pub agent: String,
     /// Ses pieds.
     pub position: Vec3,
     /// En radians ; à zéro elle est tournée vers +Z, donc vers le départ du joueur.
     pub yaw: f32,
-    /// Fausse, elle ne se voit pas et ne se touche pas.
+    /// Faux : elle n'est pas là, elle ne se voit ni ne se touche. Vrai, elle peut encore être derrière un mur.
     pub shown: bool,
     pub alive: bool,
     pub health: i32,
@@ -128,9 +128,10 @@ impl Target {
         self.last_hit = None;
     }
 
-    /// Un point de sa forme, dans le monde.
-    pub(crate) fn to_world(&self, point: Vec3) -> Vec3 {
-        self.position + Quat::from_rotation_y(self.yaw) * point
+    /// Ce qui place dans le monde les points de sa forme.
+    pub(crate) fn to_world(&self) -> impl Fn(Vec3) -> Vec3 {
+        let (position, turn) = (self.position, Quat::from_rotation_y(self.yaw));
+        move |point| position + turn * point
     }
 
     pub(crate) fn touchable(&self) -> bool {
@@ -214,12 +215,9 @@ impl Scene {
     /// Un seul mur cache toute la cible. L'ombre d'une boîte est convexe : si les coins de celle qui contient le corps y
     /// sont, le corps y est.
     fn behind_one_wall(&self, target: &Target, eye: Vec3) -> bool {
-        self.walls.iter().any(|wall| {
-            target.shape.corners().iter().all(|corner| {
-                let way = target.to_world(*corner) - eye;
-                wall.ray(eye, way).is_some_and(|(part, _)| part < 1.0)
-            })
-        })
+        let ways = target.shape.corners().map(target.to_world()).map(|corner| corner - eye);
+        let hides = |wall: &Wall, way: &Vec3| wall.ray(eye, *way).is_some_and(|(part, _)| part < 1.0);
+        self.walls.iter().any(|wall| ways.iter().all(|way| hides(wall, way)))
     }
 
     /// Part de cette cible que rien ne cache, de 0 à 1.
@@ -228,8 +226,8 @@ impl Scene {
         if self.behind_one_wall(target, eye) {
             return 0.0;
         }
-        let points = target.shape.surface();
-        let clear = points.iter().filter(|point| self.clear(eye, target.to_world(**point), index)).count();
+        let (points, to_world) = (target.shape.surface(), target.to_world());
+        let clear = points.iter().filter(|point| self.clear(eye, to_world(**point), index)).count();
         clear as f32 / points.len().max(1) as f32
     }
 
@@ -237,51 +235,17 @@ impl Scene {
     /// hauteur.
     pub fn in_sight(&self, index: usize, view: View, screen: Vec2) -> bool {
         let target = &self.targets[index];
-        let to_camera = view.rotation().inverse();
+        let (to_camera, to_world) = (view.rotation().inverse(), target.to_world());
         target.touchable()
             && !self.behind_one_wall(target, view.eye)
             && target.shape.outline().iter().chain(target.shape.surface()).any(|point| {
-                let point = target.to_world(*point);
+                let point = to_world(*point);
                 let seen = to_camera * (point - view.eye);
                 seen.z < 0.0
                     && seen.x.abs() <= -seen.z * screen.x
                     && seen.y.abs() <= -seen.z * screen.y
                     && self.clear(view.eye, point, index)
             })
-    }
-}
-
-impl Scene {
-    /// Où sont les cibles sur cette image.
-    pub fn truth(&self, view: View, image: ImageGeometry) -> Truth {
-        let targets =
-            self.targets.iter().enumerate().filter(|(_, target)| target.touchable()).filter_map(|(index, target)| {
-                let body = target.on_image(target.shape.outline(), view, image)?;
-                let [x, y, width, height] = body;
-                let inside = x < image.width as f32 && y < image.height as f32 && x + width > 0.0 && y + height > 0.0;
-                inside.then(|| TruthTarget {
-                    body,
-                    head: target.on_image(target.shape.head_outline(), view, image).unwrap_or_default(),
-                    distance: target.position.with_y(view.eye.y).distance(view.eye),
-                    visible: self.visible_share(index, view.eye),
-                })
-            });
-        Truth { on_target: self.under(view).map(|(_, zone)| zone), targets: targets.collect() }
-    }
-}
-
-impl Target {
-    /// Le rectangle (x, y, largeur, hauteur) qui contient ces points de sa forme. Rien s'ils sont derrière la caméra.
-    fn on_image(&self, points: &[Vec3], view: View, image: ImageGeometry) -> Option<[f32; 4]> {
-        let to_camera = view.rotation().inverse();
-        let seen = points
-            .iter()
-            .map(|point| to_camera * (self.to_world(*point) - view.eye))
-            .filter(|point| point.z < 0.0)
-            .map(|point| image.project(point));
-        let (low, high) =
-            seen.fold((Vec2::INFINITY, Vec2::NEG_INFINITY), |(low, high), point| (low.min(point), high.max(point)));
-        (low.x <= high.x).then_some([low.x, low.y, high.x - low.x, high.y - low.y])
     }
 }
 

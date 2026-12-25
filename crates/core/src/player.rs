@@ -3,7 +3,7 @@
 //! Chaque durée s'intègre par sa solution exacte (vitesse qui rejoint celle voulue, chute libre) : le résultat ne dépend
 //! pas de la façon dont le temps est découpé.
 
-use glam::{DVec2, DVec3, Vec2, Vec3};
+use glam::{DQuat, DVec2, DVec3, Vec2, Vec3};
 
 use crate::scene::Wall;
 use crate::sim::Held;
@@ -113,9 +113,6 @@ impl Player {
         let mut left = seconds;
         while left > 0.0 {
             let airborne = self.airborne();
-            if !airborne {
-                (self.feet.y, self.velocity.y) = (0.0, 0.0);
-            }
             let up = self.velocity.y;
             let landing = (up + (up * up + 2.0 * GRAVITY * self.feet.y).sqrt()) / GRAVITY;
             let span = if airborne { landing.min(left) } else { left };
@@ -125,9 +122,11 @@ impl Player {
             let excess = self.velocity.with_y(0.0) - wanted;
             self.feet += wanted * span + excess * (1.0 - fading) / grip;
             self.velocity = (wanted + excess * fading).with_y(up);
-            if airborne {
+            if span < landing && airborne {
                 self.feet.y += up * span - GRAVITY * span * span / 2.0;
-                self.velocity.y = if span < landing { up - GRAVITY * span } else { 0.0 };
+                self.velocity.y = up - GRAVITY * span;
+            } else {
+                (self.feet.y, self.velocity.y) = (0.0, 0.0);
             }
             left -= span;
         }
@@ -138,9 +137,8 @@ impl Player {
         let keys = &self.keys;
         let asked = DVec3::new(axis(keys.right, keys.left), 0.0, axis(keys.back, keys.forward));
         let sprinting = keys.sprint && asked.z < 0.0;
-        glam::DQuat::from_rotation_y(yaw)
-            * asked.normalize_or_zero()
-            * if sprinting { SPRINT_SPEED } else { WALK_SPEED }
+        let speed = if sprinting { SPRINT_SPEED } else { WALK_SPEED };
+        DQuat::from_rotation_y(yaw) * asked.normalize_or_zero() * speed
     }
 
     /// Un mur est plus haut qu'un saut : seul compte son rectangle au sol.

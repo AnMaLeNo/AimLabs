@@ -396,5 +396,5 @@ impl Running {
 /// Le milieu de la poitrine de la cible : ce que vise une main.
 fn aim_point(world: &World) -> Vec3 {
     let target = world.scene.targets.first();
-    target.map_or(Vec3::ZERO, |target| target.to_world(target.shape.aim_point(AimHeight::Chest)))
+    target.map_or(Vec3::ZERO, |target| target.to_world()(target.shape.aim_point(AimHeight::Chest)))
 }

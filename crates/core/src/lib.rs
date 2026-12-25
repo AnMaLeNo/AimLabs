@@ -26,4 +26,5 @@ mod pilot;
 mod player;
 mod scene;
 mod stage;
+mod truth;
 mod world;
