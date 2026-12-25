@@ -28,8 +28,10 @@
 //!
 //! # Aller vite
 //!
-//! Le modèle attend les pixels de l'écran, sans réduction : une tête lointaine n'en fait que deux ou trois. Demander au jeu
-//! un carré plus petit va plus vite, mais montre moins loin autour du réticule ; le même modèle sert à toutes les tailles.
+//! Le même modèle sert à toutes les tailles de carré. Un plus petit va plus vite, mais montre moins loin autour du réticule.
+//! Le jeu peut aussi réduire un grand carré ; une tête lointaine y perd les quelques pixels qui la montraient. Sur un écran
+//! 1440p, le modèle la reconnaît sous le réticule jusqu'à 90 m, jusqu'à 60 m si l'image est réduite deux fois, jusqu'à 40 m si
+//! elle l'est trois fois. Il trouve la cible elle-même à toutes ces distances.
 //!
 //! Un fil qui dort entre deux images se réveille sur un processeur au ralenti : sur un MacBook M5, un regard dure alors quatre
 //! fois plus longtemps. Le pont attend donc ses images sans dormir ; un programme qui les attend autrement gagne à faire de

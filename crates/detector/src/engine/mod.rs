@@ -64,17 +64,24 @@ impl Engine {
         runner.map_err(|reason| Error::Engine { engine: self, reason })
     }
 
-    /// Où apprendre : sur une carte NVIDIA, ou bien plus lentement sur le processeur.
+    /// Où apprendre : sur une carte NVIDIA, ou bien plus lentement sur le processeur. Avec [`Engine::Auto`], une ligne sur la
+    /// sortie d'erreur dit pourquoi il faut s'en contenter.
     #[cfg(feature = "train")]
     pub(crate) fn device(self) -> Result<burn_tensor::Device, Error> {
+        use burn_tensor::Device;
+
         #[cfg(not(target_os = "macos"))]
-        let cuda = cuda::device();
+        let cuda = cuda::device;
         #[cfg(target_os = "macos")]
-        let cuda = Err("il faut une carte graphique NVIDIA".to_owned());
+        let cuda = || Err("il faut une carte graphique NVIDIA".to_owned());
+        let refused = |reason| Error::Engine { engine: Self::Cuda, reason };
         match self {
-            Self::Auto => Ok(cuda.unwrap_or_else(|_| burn_tensor::Device::flex())),
-            Self::Cuda => cuda.map_err(|reason| Error::Engine { engine: self, reason }),
-            Self::Cpu => Ok(burn_tensor::Device::flex()),
+            Self::Auto => Ok(cuda().map_err(refused).unwrap_or_else(|error| {
+                eprintln!("{error}. Le détecteur apprendra sur le processeur, bien plus lentement.");
+                Device::flex()
+            })),
+            Self::Cuda => cuda().map_err(refused),
+            Self::Cpu => Ok(Device::flex()),
             Self::NeuralEngine => Err(Error::Engine { engine: self, reason: "il ne sait pas apprendre".into() }),
         }
     }

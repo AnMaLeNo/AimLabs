@@ -29,7 +29,7 @@ pub struct Model {
 pub struct Card {
     pub name: String,
     pub size: Size,
-    /// Côté des images qu'il faut lui donner de préférence, en pixels de l'écran.
+    /// Côté des images dont il a appris, en pixels. Il en regarde de plus grandes aussi bien.
     pub side: u32,
     /// Combien de lots d'images il a vus.
     pub steps: u32,
