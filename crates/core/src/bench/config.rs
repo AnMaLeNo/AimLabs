@@ -123,7 +123,7 @@ impl Default for CrossingConfig {
     fn default() -> Self {
         Self {
             success: CrossingSuccess::OneBullet,
-            speeds: CrossingSpeeds::Limit { passes: 24, slowest: 0.5, fastest: 100.0 },
+            speeds: CrossingSpeeds::Limit { passes: 24, slowest: 0.5, fastest: 400.0 },
             distances: vec![5.0, 10.0, 20.0, 30.0],
             heights: vec![AimHeight::Chest],
             target: "jett".into(),

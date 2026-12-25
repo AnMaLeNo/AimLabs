@@ -2,7 +2,7 @@ import { useQueries } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
-import { runQuery, useLive } from "../../api/hooks";
+import { runQuery } from "../../api/hooks";
 import type { Run } from "../../api/types";
 import { BENCH_TEXTS, benchDifferences, benchFields, canonical, type Field, headlineBound, headlineName, headlineText, lineUp, playerName } from "../../domain/bench";
 import { list, when } from "../../domain/format";
@@ -95,7 +95,6 @@ function Contenders({ contenders, onRemove }: { contenders: readonly Contender[]
 function Changes({ contenders }: { contenders: readonly Contender[] }) {
   const [all, setAll] = useState(false);
   const names = useBenchNames();
-  const connected = useLive(({ snapshot }) => snapshot?.bot ?? null);
   const runs = contenders.map(({ run }) => run);
   const otherBench = benchDifferences(runs.map(({ bench }) => bench), names);
 
@@ -103,12 +102,11 @@ function Changes({ contenders }: { contenders: readonly Contender[] }) {
     { label: "Bot", value: playerName(run.player) },
     { label: "Version", value: run.player.kind === "bot" ? run.player.version : "–" },
   ];
-  const params = ({ player }: Run) => (player.kind === "bot" ? paramFields(player.params, connected?.name === player.name ? connected.params : null) : null);
   const groups = [
     { title: "L’épreuve", rows: lineUp(runs.map(({ bench }) => benchFields(canonical(bench), names)), all) },
     { title: "Qui", rows: lineUp(runs.map(identity), all) },
-    { title: "Le bot", rows: lineUp(runs.map(params), all) },
-    { title: "La décision", rows: lineUp(runs.map((run) => (run.player.kind === "bot" ? decisionFields(run) : null)), all) },
+    { title: "Le bot", rows: lineUp(runs.map(paramFields), all) },
+    { title: "La décision", rows: lineUp(runs.map(decisionFields), all) },
     { title: "Le jeu", rows: lineUp(runs.map(gameFields), all) },
   ];
 

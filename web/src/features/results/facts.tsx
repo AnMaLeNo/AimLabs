@@ -1,37 +1,24 @@
-import { useLab, useLive } from "../../api/hooks";
-import type { ParamSpec, ParamValue, Run, RunPlayer, VisionLimit } from "../../api/types";
+import { useLab } from "../../api/hooks";
+import type { Run } from "../../api/types";
 import { benchFields, canonical, type Field, namesFrom } from "../../domain/bench";
-import { fixed, ms, plain, withUnit } from "../../domain/format";
+import { fixed, ms, withUnit } from "../../domain/format";
+import { sightOf } from "../../domain/plan";
 import { valueText } from "../play/Params";
 
-const VISION_NAMES: Record<VisionLimit, string> = { native: "intacte", low: "360 lignes", tiny: "180 lignes" };
-
 export function useBenchNames() {
-  return namesFrom(useLab().data);
+  return namesFrom(useLab());
 }
 
-/** Les paramètres d'un bot, tels qu'ils étaient. Leur nom vient du bot s'il est connecté ; sinon, c'est leur identifiant. */
-function useParamFields(player: RunPlayer): Field[] {
-  const specs = useLive(({ snapshot }) => (player.kind === "bot" && snapshot?.bot?.name === player.name ? snapshot.bot.params : null));
-  return player.kind === "bot" ? paramFields(player.params, specs) : [];
+/** Les paramètres du bot, tels qu'il les déclarait alors. `null` : ce n'est pas un bot qui jouait. */
+export function paramFields({ player }: Run): Field[] | null {
+  return player.kind === "bot" ? player.params.map((spec) => ({ label: spec.label, value: valueText(spec, player.values[spec.id] ?? spec.default) })) : null;
 }
 
-export function paramFields(params: Record<string, ParamValue>, specs: readonly ParamSpec[] | null): Field[] {
-  const order = (id: string) => {
-    const index = specs?.findIndex((spec) => spec.id === id) ?? -1;
-    return index < 0 ? Infinity : index;
-  };
-  return Object.entries(params)
-    .sort(([a], [b]) => order(a) - order(b))
-    .map(([id, value]) => {
-      const spec = specs?.find((candidate) => candidate.id === id);
-      return { label: spec?.label ?? id, value: spec ? valueText(spec, value) : typeof value === "boolean" ? (value ? "oui" : "non") : typeof value === "number" ? plain(value) : value };
-    });
-}
-
-/** Comment le bot recevait et rendait ses décisions. */
-export function decisionFields({ conditions: { latency, rules }, player }: Run): Field[] {
-  if (player.kind !== "bot") return [];
+/** Ce que le bot regardait, et comment il recevait et rendait ses décisions. `null` : ce n'est pas un bot qui jouait. */
+export function decisionFields({ conditions, player }: Run): Field[] | null {
+  if (player.kind !== "bot") return null;
+  const { latency, rules, region, image } = conditions;
+  const sight = sightOf(conditions);
   return [
     ...(latency
       ? [
@@ -43,7 +30,8 @@ export function decisionFields({ conditions: { latency, rules }, player }: Run):
         ]
       : []),
     { label: "Où il tournait", value: player.remote ? "sur une autre machine" : "sur celle du jeu" },
-    { label: "Son image", value: VISION_NAMES[rules.vision] },
+    ...(sight && region ? [{ label: "Il regardait", value: `${withUnit(region.join(" × "), "px")}, ± ${fixed(sight, 1)}°` }] : []),
+    ...(region && image ? [{ label: "Son image", value: region.join() === image.join() ? "intacte" : `réduite à ${withUnit(image.join(" × "), "px")}${rules.vision === "native" ? "" : " par la règle"}` }] : []),
     { label: "Savait où sont les cibles", value: rules.truth ? "oui" : "non" },
   ];
 }
@@ -59,11 +47,11 @@ export function gameFields({ conditions: { fps, view, gpu, gameVersion } }: Run)
 
 export function useRunFields(run: Run) {
   const names = useBenchNames();
-  return { bench: benchFields(canonical(run.bench), names), decision: decisionFields(run), game: gameFields(run), params: useParamFields(run.player) };
+  return { bench: benchFields(canonical(run.bench), names), decision: decisionFields(run), game: gameFields(run), params: paramFields(run) };
 }
 
-export function FieldList({ title, fields }: { title: string; fields: readonly Field[] }) {
-  if (fields.length === 0) return null;
+export function FieldList({ title, fields }: { title: string; fields: readonly Field[] | null }) {
+  if (!fields || fields.length === 0) return null;
   return (
     <section>
       <h2 className="mb-1 text-base">{title}</h2>

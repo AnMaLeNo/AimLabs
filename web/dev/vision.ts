@@ -1,7 +1,7 @@
 import jpeg from "jpeg-js";
 
 import type { DrawnShape, RangeSettings, VisionMeta } from "../src/api/types.ts";
-import { positionOnPath } from "../src/domain/plan.ts";
+import { positionOnPath, VERTICAL_FOV } from "../src/domain/plan.ts";
 
 type Color = readonly [number, number, number];
 
@@ -15,7 +15,6 @@ const DARK: Color = [44, 48, 58];
 const SKIN: Color = [203, 160, 130];
 
 const EYE = 1.62;
-export const VERTICAL_FOV = 75;
 
 const mix = (a: Color, b: Color, share: number): Color => [a[0] + (b[0] - a[0]) * share, a[1] + (b[1] - a[1]) * share, a[2] + (b[2] - a[2]) * share];
 

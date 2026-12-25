@@ -22,8 +22,8 @@ gltf = { version = "1.4", default-features = false, features = ["names", "utils"
 image-webp = "0.2"
 rayon = "1"
 thiserror.workspace = true
-# La même version que Bevy : on dessine avec sa carte graphique.
-wgpu = { version = "30.0.2", default-features = false, features = ["wgsl", "vulkan", "metal", "dx12"] }
+# La même version que Bevy : on dessine avec sa carte graphique. Sans `std`, les erreurs d'un fil s'attrapent dans un autre.
+wgpu = { version = "30.0.2", default-features = false, features = ["std", "wgsl", "vulkan", "metal", "dx12"] }
 
 [dev-dependencies]
 image = { version = "0.25", default-features = false, features = ["png"] }

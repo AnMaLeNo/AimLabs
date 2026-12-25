@@ -9,11 +9,11 @@ use crate::model::mesh::Mesh;
 use crate::model::rig::{Local, Node, Rig};
 use crate::model::{Model, Nature};
 use crate::render::{Layouts, material};
-use crate::upload::Uploader;
+use crate::upload::{Full, Uploader};
 
 const TINT: Vec3 = Vec3::new(0.45, 0.47, 0.5);
 
-pub(crate) fn build(uploader: &Uploader, layouts: &Layouts) -> Model {
+pub(crate) fn build(uploader: &Uploader, layouts: &Layouts) -> Result<Model, Full> {
     let shape = Shape::mannequin();
     let (corners, zones): (Vec<[Vec3; 3]>, Vec<Zone>) = shape.triangles().unzip();
     let positions: Vec<Vec3> = corners.iter().flatten().copied().collect();
@@ -41,7 +41,7 @@ pub(crate) fn build(uploader: &Uploader, layouts: &Layouts) -> Model {
     let local = Local { translation: Vec3::ZERO, rotation: Quat::IDENTITY, scale: Vec3::ONE };
     let node = Node { name: "mannequin", above: None, local, animated: false };
     let rig = Rig::new(&[node], &piece.carriers, &[]);
-    let skin = material::plain(uploader, layouts, TINT);
+    let skin = material::plain(uploader, layouts, TINT)?;
     let parts = vec![(Nature::Solid, 0..mesh.indices.len() as u32, skin.into())];
     Model::new(uploader, rig, &mesh, parts)
 }

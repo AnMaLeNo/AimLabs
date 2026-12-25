@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { BOT, fakeLive, GAME, run } from "../test/world";
+import { BOT, fakeLive, GAME, LAB, run, session } from "../test/world";
 import { DEFAULTS } from "../domain/bench";
 import { RequestError } from "./http";
 import { armed, botParam, sections } from "./sections";
@@ -14,8 +14,10 @@ const settle = () => vi.advanceTimersByTimeAsync(0);
 describe("la connexion", () => {
   it("se refait toute seule, de moins en moins souvent, et repart vite une fois revenue", async () => {
     const { live, sockets } = fakeLive();
+    const speak = (index: number) => sockets[index]?.onmessage?.({ data: JSON.stringify({ kind: "lab", info: LAB }) });
     live.start();
-    sockets[0]?.onopen?.();
+    expect(live.getState().connection).toBe("connecting");
+    speak(0);
     expect(live.getState().connection).toBe("open");
 
     sockets[0]?.onclose?.();
@@ -31,7 +33,7 @@ describe("la connexion", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(sockets).toHaveLength(3);
 
-    sockets[2]?.onopen?.();
+    speak(2);
     expect(live.getState().connection).toBe("open");
     sockets[2]?.onclose?.();
     await vi.advanceTimersByTimeAsync(500);
@@ -64,6 +66,25 @@ describe("le direct", () => {
     const after = live.getState().snapshot;
     expect(after?.fps).toBe(380);
     expect(after?.settings).toBe(before?.settings);
+  });
+
+  it("suit les adresses du labo, qui changent quand on l'ouvre au réseau", () => {
+    const { live } = fakeLive();
+    live.receive({ kind: "lab", info: LAB });
+    live.receive({ kind: "lab", info: { ...LAB, remoteUrls: ["http://192.168.1.10:4646/?code=x"] } });
+    expect(live.getState().lab).toEqual({ ...LAB, remoteUrls: ["http://192.168.1.10:4646/?code=x"] });
+  });
+
+  it("annonce chaque nouvelle, même quand elles se suivent de près", () => {
+    const { live } = fakeLive();
+    const heard: string[] = [];
+    const stop = live.onNews((news) => heard.push(news.kind === "runSaved" ? news.run.id : news.session.id));
+    live.receive({ kind: "sessionSaved", session: session({ id: "a" }) });
+    live.receive({ kind: "sessionSaved", session: session({ id: "b" }) });
+    live.receive({ kind: "runSaved", run: run({ id: "c" }) });
+    stop();
+    live.receive({ kind: "sessionSaved", session: session({ id: "d" }) });
+    expect(heard).toEqual(["a", "b", "c"]);
   });
 
   it("apprend de la liste un résultat enregistré pendant qu'il se taisait", () => {

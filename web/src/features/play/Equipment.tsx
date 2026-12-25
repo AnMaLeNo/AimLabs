@@ -20,7 +20,7 @@ export function weaponGroups(weapons: readonly WeaponInfo[]): PickerGroup[] {
 
 /** Ce que le joueur a en main. */
 export function Equipment() {
-  const lab = useLab().data;
+  const lab = useLab();
   const { value: loadout, set } = useSection(sections.loadout);
   if (!lab || !loadout) return null;
   return (

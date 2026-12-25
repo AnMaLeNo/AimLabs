@@ -75,8 +75,8 @@ export function TerrainPanel() {
 type Emphasis = (what: "distance" | "size" | null) => void;
 
 function RangeControls({ onEmphasis }: { onEmphasis: Emphasis }) {
-  const lab = useLab().data;
-  const { value: range, set, refusal } = useRange();
+  const lab = useLab();
+  const { value: range, set, refusal, rough } = useRange();
   if (!range) return null;
   const show = (what: "distance" | "size") => (editing: boolean) => onEmphasis(editing ? what : null);
   return (
@@ -84,7 +84,7 @@ function RangeControls({ onEmphasis }: { onEmphasis: Emphasis }) {
       <Segmented label="Trajet de la cible" value={range.path} options={PATHS} onChange={(path) => set({ ...range, path })} fill />
       <div className="grid grid-cols-4 gap-2 max-sm:grid-cols-2">
         <NumberField label="Distance" value={range.distance} {...RANGE_LIMITS.distance} unit="m" onChange={(distance) => set({ ...range, distance })} onEditing={show("distance")} />
-        <NumberField label={SIZE_NAMES[range.path]} value={range.size} {...RANGE_LIMITS.size} unit="m" disabled={range.path === "still"} onChange={(size) => set({ ...range, size })} onEditing={show("size")} />
+        <NumberField label={`${SIZE_NAMES[range.path]}${rough ? " ≈" : ""}`} value={range.size} {...RANGE_LIMITS.size} unit="m" disabled={range.path === "still"} onChange={(size) => set({ ...range, size })} onEditing={show("size")} />
         <NumberField label="Vitesse" value={range.speed} {...RANGE_LIMITS.speed} unit="m/s" disabled={range.path === "still"} onChange={(speed) => set({ ...range, speed })} />
         <Picker label="Cible" value={range.target} groups={agentGroups(lab?.agents ?? [])} columns={5} onChange={(target) => set({ ...range, target })} />
       </div>
@@ -94,7 +94,7 @@ function RangeControls({ onEmphasis }: { onEmphasis: Emphasis }) {
 }
 
 function ArenaControls({ onEmphasis }: { onEmphasis: Emphasis }) {
-  const lab = useLab().data;
+  const lab = useLab();
   const { value: arena, set, refusal } = useArena();
   if (!arena) return null;
   const acts = activeActs(arena.acts);

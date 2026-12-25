@@ -3,7 +3,7 @@ import { Link, useLocation } from "react-router";
 
 import { useCommand, useLive } from "../api/hooks";
 import { BENCH_TEXTS, describeStep, headlineName, headlineText, playerName } from "../domain/bench";
-import { percent } from "../domain/format";
+import { percent, plural } from "../domain/format";
 import { Button, buttonClass } from "../ui/Button";
 
 /** Sous le ciel, ce qui se passe en ce moment et qui vaut pour toutes les pages : une coupure, une épreuve, un résultat. */
@@ -41,7 +41,7 @@ function RunningBench() {
     <div className="relative flex items-center gap-2 border-b border-line bg-raised px-4 py-1.5 text-sm">
       <div aria-hidden="true" className="absolute inset-x-0 top-0 h-[2px] origin-left bg-tracer transition-transform duration-200" style={{ transform: `scaleX(${progress})` }} />
       <p className="tabular min-w-0 flex-1 truncate">
-        <strong className="font-[620]">{BENCH_TEXTS[kind].name}</strong>, {percent(progress)}. {step}. {succeeded} réussis sur {done}.
+        <strong className="font-[620]">{BENCH_TEXTS[kind].name}</strong>, {percent(progress)}. {step}. {plural(succeeded, "réussi")} sur {done}.
       </p>
       <Link to="/epreuves" className={buttonClass("plain", true)}>
         Suivre

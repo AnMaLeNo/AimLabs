@@ -7,7 +7,7 @@ import { vi } from "vitest";
 import { LiveContext } from "../api/hooks";
 import { RequestError } from "../api/http";
 import { Live } from "../api/live";
-import type { BotSnapshot, GameCommand, GameSnapshot, LabInfo, RunSummary } from "../api/types";
+import type { BotSnapshot, GameCommand, GameSnapshot, LabInfo, RunSummary, SessionSummary } from "../api/types";
 import { DEFAULTS } from "../domain/bench";
 
 export const LAB: LabInfo = {
@@ -74,7 +74,7 @@ export function run(change: Partial<RunSummary> = {}): RunSummary {
     id: "a",
     startedAt: 1_000_000,
     seconds: 200,
-    player: { kind: "bot", name: "Tireur", version: "0.3.0", params: {}, remote: false },
+    player: { kind: "bot", name: "Tireur", version: "0.3.0", remote: false },
     rules: GAME.settings.rules,
     bench: DEFAULTS.crossing,
     headline: { value: 40, unit: "metresPerSecond" },
@@ -83,9 +83,12 @@ export function run(change: Partial<RunSummary> = {}): RunSummary {
   };
 }
 
+export function session(change: Partial<SessionSummary> = {}): SessionSummary {
+  return { id: "p", startedAt: 1_000_000, seconds: 300, stage: "arena", weapon: "vandal", bot: null, shots: 40, hits: 30, score: 90, inReference: false, ...change };
+}
+
 /** Un WebSocket que le test ouvre, coupe et fait parler lui-même. */
 export class FakeSocket {
-  onopen: (() => void) | null = null;
   onmessage: ((event: { data: string }) => void) | null = null;
   onclose: (() => void) | null = null;
   close = vi.fn(() => this.onclose?.());
@@ -107,14 +110,16 @@ export function fakeLive(command: (command: GameCommand) => Promise<void> = () =
   return { live, sockets, sent, say: (snapshot: GameSnapshot | null) => live.receive({ kind: "game", snapshot }) };
 }
 
-/** Répond aux demandes de la page par adresse ; tout le reste est refusé. */
+/** Répond aux demandes de la page par adresse ; tout le reste est refusé. Une fonction répond à chaque demande, quand elle veut. */
 export function serve(answers: Record<string, unknown>) {
   const asked: { method: string; path: string; body: unknown }[] = [];
-  vi.stubGlobal("fetch", (path: string, { method = "GET", body }: { method?: string; body?: string } = {}) => {
-    asked.push({ method, path, body: body === undefined ? undefined : JSON.parse(body) });
-    const answer = answers[`${method} ${path}`];
-    if (answer instanceof RequestError) return Promise.resolve(new Response(JSON.stringify({ message: answer.message }), { status: answer.status ?? 500 }));
-    return Promise.resolve(answer === undefined ? new Response(JSON.stringify({ message: "inconnu" }), { status: 404 }) : new Response(JSON.stringify(answer)));
+  vi.stubGlobal("fetch", async (path: string, { method = "GET", body }: { method?: string; body?: string } = {}) => {
+    const sent: unknown = body === undefined ? undefined : JSON.parse(body);
+    asked.push({ method, path, body: sent });
+    const found = answers[`${method} ${path}`];
+    const answer: unknown = await (typeof found === "function" ? found(sent) : found);
+    if (answer instanceof RequestError) return new Response(JSON.stringify({ message: answer.message }), { status: answer.status ?? 500 });
+    return answer === undefined ? new Response(JSON.stringify({ message: "inconnu" }), { status: 404 }) : new Response(JSON.stringify(answer));
   });
   return asked;
 }

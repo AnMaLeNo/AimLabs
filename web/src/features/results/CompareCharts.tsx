@@ -1,16 +1,17 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import type { AimHeight, AimResult, CrossingResult, CrossingSpeeds, SituationsResult } from "../../api/types";
 import { Figure } from "../../charts/Figure";
 import { LimitChart } from "../../charts/LimitChart";
 import { linear, type Scale, ticks } from "../../charts/scale";
 import { Sheet, SheetLegend } from "../../charts/Sheet";
-import { acquisitionDomain, acquisitionRows, sortedTracking, summarizeAim } from "../../domain/aim";
+import { acquisitionDomain, acquisitionRows, edgeOfSight, lostSentence, sortedTracking, summarizeAim } from "../../domain/aim";
 import { CASE_TEXTS, DEFAULTS, HEIGHT_NAMES, HEIGHTS, playerName } from "../../domain/bench";
 import { DOUBTFUL_MS } from "../../domain/behavior";
 import { fixed, metres, ms, percent, plain, signed, withUnit } from "../../domain/format";
 import { passDomain, type PassView } from "../../domain/passes";
-import { caseDomain, type CaseSummary, isPassing, summarizeCases } from "../../domain/situations";
+import { sightOf } from "../../domain/plan";
+import { axisShots, type CaseSummary, isPassing, missedText, seenDomain, sheetDomain, summarizeCases } from "../../domain/situations";
 import { known } from "../../domain/stats";
 import { cx } from "../../ui/classes";
 import { Segmented } from "../../ui/Segmented";
@@ -135,13 +136,18 @@ function CompareSituations({ contenders }: { contenders: readonly With<Situation
     <>
       <CaseRows
         title="Quand la cible se montre"
-        note={`La première balle qui atteint la cible, comptée depuis l’instant où celle-ci devient visible. Sous ${DOUBTFUL_MS} ms, zone teintée : plus vite qu’une personne.`}
+        note={
+          <>
+            La première balle qui atteint la cible, comptée depuis l’instant où celle-ci devient visible. Sous {DOUBTFUL_MS} ms, zone teintée : plus vite qu’une personne.
+            <span className="max-md:hidden"> Balles à côté : combien, et quand part la première, depuis l’arrivée du réticule ; négatif, trop tôt.</span>
+          </>
+        }
         contenders={summaries}
         passing={false}
       />
       <CaseRows
         title="Quand le réticule passe sur une cible déjà là"
-        note="L’écart entre la balle et l’instant où le réticule croise l’axe du corps ; à droite, elle est en retard."
+        note="L’écart entre chaque balle et l’instant où le réticule croise l’axe du corps ; à droite, elle est en retard. En creux, une balle perdue."
         contenders={summaries}
         passing
       />
@@ -149,13 +155,14 @@ function CompareSituations({ contenders }: { contenders: readonly With<Situation
   );
 }
 
-function CaseRows({ title, note, contenders, passing }: { title: string; note: string; contenders: readonly (Contender & { cases: CaseSummary[] })[]; passing: boolean }) {
+function CaseRows({ title, note, contenders, passing }: { title: string; note: ReactNode; contenders: readonly (Contender & { cases: CaseSummary[] })[]; passing: boolean }) {
   const [ref, { width }] = useSize<HTMLDivElement>();
   const names = [...new Set(contenders.flatMap(({ cases }) => cases.map(({ name }) => name)))].filter((name) => isPassing(name) === passing);
-  const domain = caseDomain(contenders.flatMap(({ cases }) => cases), passing);
+  const all = contenders.flatMap(({ cases }) => cases).filter(({ name }) => isPassing(name) === passing);
+  const domain = passing ? sheetDomain(all, true) : seenDomain(all);
   const x = linear(domain, [6, Math.max(7, width - 8)]);
   if (names.length === 0) return null;
-  const GRID = "grid grid-cols-[13rem_1.6rem_minmax(0,1fr)_5rem_4rem] items-center gap-x-3 max-md:grid-cols-[1.6rem_minmax(0,1fr)_4.4rem_3rem]";
+  const GRID = "grid grid-cols-[13rem_1.6rem_minmax(0,1fr)_5rem_8.4rem_4rem] items-center gap-x-3 max-md:grid-cols-[1.6rem_minmax(0,1fr)_4.4rem_3rem]";
   return (
     <section className="mt-7">
       <h2 className="text-lg">{title}</h2>
@@ -175,6 +182,7 @@ function CaseRows({ title, note, contenders, passing }: { title: string; note: s
           )}
         </div>
         <span className="text-right">médiane</span>
+        <span className="text-right max-md:hidden">balles à côté</span>
         <span className="text-right">réussis</span>
       </div>
       {names.map((name) => (
@@ -182,14 +190,15 @@ function CaseRows({ title, note, contenders, passing }: { title: string; note: s
           <p className="font-[540] md:hidden">{CASE_TEXTS[name].name}</p>
           {contenders.map(({ letter, color, cases }, index) => {
             const own = cases.find((one) => one.name === name);
-            const values = own ? (passing ? own.errors : own.seenToHit) : [];
+            const shots = own ? (passing ? axisShots(own) : own.seenToHit.map((at) => ({ at, hit: true }))) : [];
             const middle = own ? (passing ? own.medianError : own.medianSeen) : null;
             return (
               <div key={letter} className={cx(GRID, "tabular text-sm")}>
                 <span className="truncate font-[540] max-md:hidden">{index === 0 && CASE_TEXTS[name].name}</span>
                 <Letter letter={letter} color={color} />
-                <Strip width={width} x={x} domain={domain} values={values} middle={middle} color={color} passing={passing} />
+                <Strip width={width} x={x} domain={domain} shots={shots} middle={middle} color={color} passing={passing} />
                 <span className="text-right font-[580]">{middle === null ? "–" : passing ? withUnit(signed(middle, 1), "ms") : ms(middle)}</span>
+                <span className={cx("text-right max-md:hidden", own && own.missed > 0 ? "text-ink" : "text-ink-3")}>{own ? (passing ? own.missed : missedText(own)) : "–"}</span>
                 <span className={cx("text-right", own && own.successes < own.trials.length ? "text-ink" : "text-ink-3")}>{own ? `${own.successes}/${own.trials.length}` : "–"}</span>
               </div>
             );
@@ -200,16 +209,31 @@ function CaseRows({ title, note, contenders, passing }: { title: string; note: s
   );
 }
 
-function Strip({ width, x, domain, values, middle, color, passing }: { width: number; x: Scale; domain: readonly [number, number]; values: readonly number[]; middle: number | null; color: string; passing: boolean }) {
+interface StripProps {
+  width: number;
+  x: Scale;
+  domain: readonly [number, number];
+  /** `hit` faux ou nul : une balle perdue, en creux. */
+  shots: readonly { at: number; hit: unknown }[];
+  middle: number | null;
+  color: string;
+  passing: boolean;
+}
+
+function Strip({ width, x, domain, shots, middle, color, passing }: StripProps) {
   if (width === 0) return <span />;
   const inside = (value: number) => x(Math.min(domain[1], Math.max(domain[0], value)));
   return (
     <Drawing width={width} height={19} aria-hidden="true">
       {passing ? <path d={`M${x(0)} 0v19`} stroke="var(--color-horizon)" /> : <rect x={x(0)} width={x(DOUBTFUL_MS) - x(0)} height="19" fill="var(--color-kill-ink)" fillOpacity="0.09" />}
       <path d={`M${x(domain[0])} 9.5H${x(domain[1])}`} stroke="var(--color-line)" />
-      {values.map((value, index) => (
-        <circle key={index} cx={inside(value)} cy="9.5" r="3.8" fill={color} stroke="var(--color-page)" strokeWidth="1" />
-      ))}
+      {shots.map(({ at, hit }, index) =>
+        hit ? (
+          <circle key={index} cx={inside(at)} cy="9.5" r="3.8" fill={color} stroke="var(--color-page)" strokeWidth="1" />
+        ) : (
+          <circle key={index} cx={inside(at)} cy="9.5" r="3.2" fill="var(--color-page)" stroke={color} strokeWidth="1.5" />
+        ),
+      )}
       {middle !== null && <path d={`M${inside(middle)} 1.5v16`} stroke="var(--color-ink)" strokeWidth="2" />}
     </Drawing>
   );
@@ -224,7 +248,7 @@ function CompareAim({ contenders }: { contenders: readonly With<AimResult>[] }) 
     <>
       <section className="mt-7">
         <h2 className="mb-2 text-lg">Rejoindre la cible</h2>
-        <SheetLegend items={["reach", "hit", "head"]} />
+        <SheetLegend items={["reach", "hit", "head", ...(contenders.some(({ run }) => run.conditions.region) ? ["limit" as const] : [])]} names={{ limit: "bord de ce que le bot regardait" }} />
         <div className={cx("mt-4 grid gap-x-7 gap-y-4", COLUMNS[contenders.length])}>
           {contenders.map((one) => (
             <AcquisitionSheet key={one.letter} contender={one} domain={domain} />
@@ -276,19 +300,22 @@ function CompareAim({ contenders }: { contenders: readonly With<AimResult>[] }) 
 
 function AcquisitionSheet({ contender, domain }: { contender: With<AimResult>; domain: [number, number] }) {
   const [story, setStory] = useState<string | null>(null);
-  const { letter, result } = contender;
-  const { reach, hit, lost, count, denied } = summarizeAim(result);
+  const { letter, result, run } = contender;
+  const sight = sightOf(run.conditions);
+  const summary = summarizeAim(result, sight);
+  const { reach, hit, denied } = summary;
+  const edge = edgeOfSight(result.acquisitions, sight);
   const facts = [
     ...(denied === null ? [] : [`${percent(denied)} du temps retiré`]),
     reach === null ? "jamais rejointe" : `réticule dessus en ${ms(reach)}`,
     hit === null ? "jamais touchée" : `touchée en ${ms(hit)}`,
-    ...(lost > 0 && reach !== null ? [`${lost} sur ${count} jamais rejointes`] : []),
   ];
   return (
-    <Figure title={<Name contender={contender} />} note={facts.join(", ")} readout={story ?? ""}>
+    <Figure title={<Name contender={contender} />} note={`${facts.join(", ")}. ${lostSentence(summary, sight)}`} readout={story ?? ""}>
       <Sheet
         label={`Apparitions de ${letter}`}
-        rows={acquisitionRows(result.acquisitions)}
+        rows={acquisitionRows(result.acquisitions, sight)}
+        limit={edge === undefined ? undefined : { at: edge, low: edge, high: edge }}
         domain={domain}
         marks={ticks(domain[0], domain[1], 4).map((at) => ({ at, text: at === 0 ? "apparaît" : `${plain(at)} ms` }))}
         heads={["où", "touchée à"]}

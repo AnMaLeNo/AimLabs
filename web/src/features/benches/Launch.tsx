@@ -1,10 +1,10 @@
 import { Link } from "react-router";
 
-import { useCommand, useLab, useLive, useRuns, useSection } from "../../api/hooks";
+import { useBenchPlan, useCommand, useLive, useRuns, useSection } from "../../api/hooks";
 import { sections } from "../../api/sections";
 import type { BenchConfig, RunSummary } from "../../api/types";
-import { benchKey, estimateSeconds, headlineText, incomplete, objections, playerName, playerOf } from "../../domain/bench";
-import { duration, plural, roughDuration, when } from "../../domain/format";
+import { benchKey, headlineText, objections, playerName, playerOf } from "../../domain/bench";
+import { duration, plain, plural, roughDuration, when } from "../../domain/format";
 import { type BenchGroup, rankRuns } from "../../domain/ranking";
 import { Button, buttonClass } from "../../ui/Button";
 import { Notice } from "../../ui/Notice";
@@ -22,7 +22,7 @@ export function Launch({ bench, onStarted }: { bench: BenchConfig; onStarted(): 
 }
 
 function Start({ bench, same, onStarted }: { bench: BenchConfig; same: readonly RunSummary[]; onStarted(): void }) {
-  const weapons = useLab().data?.weapons;
+  const { plan, refusal } = useBenchPlan(bench);
   const game = useLive(({ snapshot }) => snapshot !== null);
   const bot = useLive(({ snapshot }) => (snapshot?.bot ? `${snapshot.bot.name} ${snapshot.bot.version}` : null));
   const disarmed = useLive(({ snapshot }) => snapshot?.bot?.armed === false);
@@ -35,11 +35,9 @@ function Start({ bench, same, onStarted }: { bench: BenchConfig; same: readonly 
     command.mutate({ do: "startBench", with: { bench, oracle } });
   };
 
-  const missing = incomplete(bench);
   const player = playerOf(bench, bot !== null);
   const issues = rules ? objections(bench, rules, player) : [];
   const measured = same.find(({ interrupted }) => !interrupted)?.seconds;
-  const rate = weapons?.find(({ slug }) => slug === bench.weapon)?.shotsPerSecond ?? 1;
 
   return (
     <section aria-label="Lancer l’épreuve">
@@ -49,8 +47,12 @@ function Start({ bench, same, onStarted }: { bench: BenchConfig; same: readonly 
           <dd className="text-right font-[620]">{!game ? "–" : (bot ?? (player === "human" ? "Toi, à la souris" : coming ? `${coming}, dès qu’il se connecte` : "Le premier bot qui se connecte"))}</dd>
         </div>
         <div className="flex items-baseline justify-between gap-3">
+          <dt className="text-sm text-ink-2">Essais</dt>
+          <dd className="tabular text-right font-[620]">{plan ? plain(plan.trials) : "–"}</dd>
+        </div>
+        <div className="flex items-baseline justify-between gap-3">
           <dt className="text-sm text-ink-2">Durée</dt>
-          <dd className="tabular text-right font-[620]">{missing ? "–" : measured ? `${duration(measured)} la dernière fois` : roughDuration(estimateSeconds(bench, rate))}</dd>
+          <dd className="tabular text-right font-[620]">{!plan ? "–" : measured ? `${duration(measured)} la dernière fois` : roughDuration(plan.seconds)}</dd>
         </div>
       </dl>
       {bot && disarmed && <p className="mt-2 text-sm text-ink-2">Il est désarmé : le jeu l’arme le temps de l’épreuve.</p>}
@@ -75,17 +77,17 @@ function Start({ bench, same, onStarted }: { bench: BenchConfig; same: readonly 
         ))}
       </div>
       {!game && <p className="mt-3 text-sm text-ink-2">Aucun jeu ouvert. Prépare l’épreuve si tu veux : elle se lancera d’ici dès qu’AimLabs tournera.</p>}
-      {missing && <Notice className="mt-3">{missing}</Notice>}
+      {refusal && <Notice className="mt-3">{refusal}</Notice>}
       <Button
         look="action"
         icon="play"
         className="mt-4 min-h-[2.75rem] w-full text-lg"
-        disabled={!game || missing !== null || command.isPending || issues.some(({ blocking }) => blocking)}
+        disabled={!game || refusal !== null || command.isPending || issues.some(({ blocking }) => blocking)}
         onClick={() => start(false)}
       >
         Lancer l’épreuve
       </Button>
-      <Button className="mt-2 w-full" disabled={!game || missing !== null || command.isPending} onClick={() => start(true)}>
+      <Button className="mt-2 w-full" disabled={!game || refusal !== null || command.isPending} onClick={() => start(true)}>
         Mesurer le plafond
       </Button>
       <p className="mt-1.5 text-xs text-ink-3">Le plafond : le jeu passe l’épreuve lui-même, en sachant tout. On ne peut pas faire mieux avec ces réglages.</p>

@@ -188,7 +188,9 @@ fn who_moves_is_touched_where_he_is_drawn() {
         let neutral = catalog.shape(agent).unwrap();
         let neutral = Shape::new(&neutral.positions, &neutral.triangles, &neutral.zones);
         let start = Instant::now();
-        let shape = camera.app.world().resource::<Scene>().posed_shape(&picture, 0, &neutral).unwrap();
+        let scene = camera.app.world().resource::<Scene>();
+        let shape = scene.posed_shape(&picture, 0, &neutral);
+        let shape = shape.unwrap_or_else(|| panic!("{agent} : {}", scene.take_troubles().join(" ")));
         slowest = slowest.max(start.elapsed().as_secs_f64() * 1e3);
 
         let (eye, pitch, focal) = (picture.view.eye, -0.12, 330.0);
