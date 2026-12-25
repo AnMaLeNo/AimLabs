@@ -3,6 +3,7 @@
 #[path = "../examples/support/mod.rs"]
 mod support;
 
+use std::path::Path;
 use std::time::Instant;
 
 use aimlabs_assets::Catalog;
@@ -119,9 +120,27 @@ fn a_mannequin_stands_in_while_a_model_loads() {
     assert!(difference(&camera.shoot_when_ready(&unknown), &waiting) < 0.001, "un inconnu reste un mannequin");
     let reasons = Readiness::Impossible(vec!["Personnage inconnu : « personne ».".into()]);
     assert_eq!(readiness(&camera), reasons);
+}
+
+#[test]
+#[cfg(unix)]
+#[ignore = "carte graphique"]
+fn a_file_put_back_is_read_again() {
+    use std::os::unix::fs::symlink;
+    let (models, folder) = (Path::new(support::ASSETS).canonicalize().unwrap(), tempfile::tempdir().unwrap());
+    let link = |name: &str| symlink(models.join(name), folder.path().join(name)).unwrap();
+    ["catalog.json", "agents_fp"].map(link);
+    let mut camera = Camera::new(Catalog::open(folder.path()).unwrap(), UVec2::new(64, 64));
+    let hands = Hands { agent: "jett".into(), weapon: "vandal".into(), gesture: Gesture::Idle, since: 0.0 };
+    let picture = Picture { hands: Some(hands), ..Picture::default() };
+    camera.shoot_when_ready(&picture);
+    assert!(matches!(readiness(&camera), Readiness::Impossible(reasons) if reasons[0].contains("weapons")));
+    link("weapons");
+    camera.shoot_when_ready(&picture);
+    assert!(matches!(readiness(&camera), Readiness::Impossible(_)), "personne n'a demandé de réessayer");
     camera.app.world_mut().resource_mut::<Scene>().retry();
-    camera.shoot(&unknown);
-    assert_eq!(readiness(&camera), Readiness::Loading(1), "on réessaie");
+    camera.shoot_when_ready(&picture);
+    assert_eq!(readiness(&camera), Readiness::Ready);
 }
 
 #[test]
