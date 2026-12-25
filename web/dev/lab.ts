@@ -192,7 +192,7 @@ export class FakeLab {
     const wave = Math.sin(this.#ticks / 9) + this.#random.normal(0, 0.4);
     const bot = this.#bot(wave);
     return {
-      settings: this.#settings,
+      settings: this.#inForce(),
       playing: this.#playing,
       view: [1920, 1080],
       gpu: "NVIDIA GeForce RTX 3080",
@@ -204,6 +204,15 @@ export class FakeLab {
       botAddresses: this.#settings.network.remoteBots ? ["192.168.1.10:7777"] : [],
       verticalFov: VERTICAL_FOV,
     };
+  }
+
+  /** Pendant une épreuve, le terrain, la cible et l'arme sont les siens ; ceux de la personne reviennent à la fin. */
+  #inForce(): Settings {
+    if (!this.#bench) return this.#settings;
+    const { kind, target, weapon } = this.#bench.bench;
+    const { range, arena, loadout } = this.#settings;
+    const placed = kind === "situations" ? { stage: "arena" as const, arena: { ...arena, target } } : { stage: "range" as const, range: { ...range, target } };
+    return { ...this.#settings, ...placed, loadout: { ...loadout, weapon } };
   }
 
   #bot(wave: number): BotSnapshot | null {

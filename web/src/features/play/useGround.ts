@@ -6,6 +6,8 @@ import { crossingRange, situationDistance, trackingRange } from "../../domain/pl
 export type GroundSetting<T> = Setting<T> & {
   /** L'épreuve en cours place la cible où elle veut : le plan ne sait pas où, il ne la montre pas. */
   unknown: boolean;
+  /** La longueur du trajet n'est qu'approchée : l'épreuve en cours la tire de la carrure du personnage, ou au hasard. */
+  rough?: boolean;
 };
 
 /** Le stand tel qu'il est en ce moment : celui qu'on a réglé, ou ce que joue l'épreuve en cours. */
@@ -14,8 +16,8 @@ export function useRange(): GroundSetting<RangeSettings> {
   const step = useLive(({ snapshot }) => snapshot?.bench?.step ?? null);
   const { value: own } = setting;
   if (!own || !step) return { ...setting, unknown: false };
-  if (step.kind === "crossing") return { ...setting, value: crossingRange(own, step.distance, step.speed), unknown: false };
-  if (step.kind === "tracking") return { ...setting, value: trackingRange(own, step.distance, step.speed), unknown: false };
+  if (step.kind === "crossing") return { ...setting, value: crossingRange(own, step.distance, step.speed), unknown: false, rough: true };
+  if (step.kind === "tracking") return { ...setting, value: trackingRange(own, step.distance, step.speed), unknown: false, rough: true };
   return { ...setting, unknown: true };
 }
 

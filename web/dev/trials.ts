@@ -72,29 +72,30 @@ export function play(bench: BenchConfig, skill: Skill, sight: number | null, ran
 
 // ------------------------------------------------------------------------------------------------ traversée
 
-const REACH = 1.56;
+/** Mesuré sur le vrai jeu, avec Jett : deux largeurs de cible de chaque côté du réticule. */
+const REACH = 1.744;
 const FRAME_MS = 1000 / 412;
 
-/** Où le corps est sous le réticule, à cette hauteur : un morceau par bras, un pour le torse, un par jambe. */
+/** Où son corps est sous le réticule, à cette hauteur : un morceau par bras, un pour le torse, un par jambe. */
 const BODY: Record<AimHeight, Span[]> = {
-  head: [{ from: -0.11, to: 0.11 }],
+  head: [{ from: -0.09, to: 0.09 }],
   chest: [
-    { from: -0.39, to: -0.29 },
-    { from: -0.17, to: 0.17 },
-    { from: 0.29, to: 0.39 },
+    { from: -0.28, to: -0.18 },
+    { from: -0.16, to: 0.16 },
+    { from: 0.18, to: 0.28 },
   ],
   pelvis: [
-    { from: -0.4, to: -0.33 },
-    { from: -0.18, to: 0.18 },
-    { from: 0.33, to: 0.4 },
+    { from: -0.39, to: -0.32 },
+    { from: -0.21, to: 0.19 },
+    { from: 0.32, to: 0.39 },
   ],
   knees: [
-    { from: -0.2, to: -0.06 },
-    { from: 0.06, to: 0.2 },
+    { from: -0.26, to: -0.11 },
+    { from: 0.11, to: 0.26 },
   ],
   feet: [
-    { from: -0.24, to: -0.08 },
-    { from: 0.08, to: 0.24 },
+    { from: -0.26, to: -0.16 },
+    { from: 0.16, to: 0.26 },
   ],
 };
 
@@ -156,7 +157,8 @@ function cross(bench: CrossingConfig, height: AimHeight, distance: number, speed
   if (bench.success !== "seen" && first !== null) {
     for (let bullet = 0; bullet < (random.chance(0.04) ? 2 : 1); bullet++) {
       const at = Math.max(first, widest.from) + (speed * Math.max(1, random.normal(skill.delay, skill.jitter))) / 1000 + bullet * 0.12;
-      const hit: Zone | null = under(at) ? (height === "head" ? "head" : Math.abs(at) > 0.25 ? "arm" : "body") : null;
+      const beside = body.length === 3 && (at < widest.from || at > widest.to);
+      const hit: Zone | null = under(at) ? (height === "head" ? "head" : beside ? "arm" : "body") : null;
       shots.push({ at, delayMs: ((at - start) / speed) * 1000, hit });
     }
   }
