@@ -2,7 +2,6 @@
 
 pub(crate) mod assembly;
 pub(crate) mod clip;
-pub(crate) mod glb;
 pub(crate) mod mesh;
 pub(crate) mod rig;
 pub(crate) mod texture;

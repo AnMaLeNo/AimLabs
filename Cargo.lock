@@ -274,10 +274,10 @@ dependencies = [
  "blake3",
  "bytemuck",
  "glam",
- "gltf",
  "image",
  "image-webp",
  "rayon",
+ "tempfile",
  "thiserror 2.0.24",
  "wgpu",
 ]

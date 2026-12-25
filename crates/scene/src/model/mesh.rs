@@ -1,10 +1,9 @@
 //! Les sommets d'un modèle, prêts pour la carte graphique.
 
+use aimlabs_assets::glb::Piece;
 use aimlabs_core::hit::Zone;
 use bytemuck::{Pod, Zeroable};
 use glam::{Vec2, Vec3};
-
-use super::glb::Piece;
 
 /// Ce qu'il faut pour savoir où est un sommet : seul lu pour les ombres et les zones.
 #[repr(C)]

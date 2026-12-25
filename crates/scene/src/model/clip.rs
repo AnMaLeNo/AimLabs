@@ -1,5 +1,6 @@
 //! Une animation : des images à cadence fixe, os par os. Elle peut venir d'un autre fichier que celui du squelette.
 
+use aimlabs_assets::glb::{BoneKeys, Keys};
 use glam::{Quat, Vec3};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -26,23 +27,6 @@ pub(crate) struct Track<T> {
     values: Vec<T>,
     /// Passe d'une valeur à la suivante sans transition.
     jumps: bool,
-}
-
-/// Une piste telle que la donne un fichier : des valeurs à des instants quelconques.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Keys<T> {
-    pub times: Vec<f32>,
-    pub values: Vec<T>,
-    pub jumps: bool,
-}
-
-/// Ce qu'un fichier dit d'un os.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub(crate) struct BoneKeys {
-    pub name: String,
-    pub translation: Keys<Vec3>,
-    pub rotation: Keys<Quat>,
-    pub scale: Keys<Vec3>,
 }
 
 /// Un instant d'un clip : une image, et le chemin fait vers la suivante, de 0 à 1.
@@ -75,13 +59,20 @@ impl<T> Default for Track<T> {
     }
 }
 
-impl<T> Default for Keys<T> {
-    fn default() -> Self {
-        Self { times: Vec::new(), values: Vec::new(), jumps: false }
-    }
-}
-
 impl<T: Blend> Track<T> {
+    /// Une valeur pour chacune des `images` d'un clip.
+    fn new(keys: Keys<T>, images: usize, rate: f32) -> Self {
+        let still = keys.values.windows(2).all(|pair| pair[0] == pair[1]);
+        let count = if still { keys.values.len().min(1) } else { images };
+        let on_time = |(image, time): (usize, &f32)| (time * rate - image as f32).abs() < 0.01;
+        let values = if keys.values.len() == count && keys.times.iter().enumerate().all(on_time) {
+            keys.values
+        } else {
+            (0..count).map(|image| value_at(&keys, image as f32 / rate)).collect()
+        };
+        Self { values, jumps: keys.jumps }
+    }
+
     pub fn moves(&self) -> bool {
         self.values.len() > 1
     }
@@ -105,29 +96,14 @@ impl<T: Blend> Track<T> {
     }
 }
 
-impl<T: Blend> Keys<T> {
-    fn at(&self, seconds: f32) -> T {
-        let next = self.times.partition_point(|&time| time <= seconds).min(self.values.len() - 1);
-        let last = next.saturating_sub(1);
-        let (from, to) = (self.times[last], self.times[next]);
-        if self.jumps || to <= from || seconds >= to {
-            return self.values[if seconds >= to { next } else { last }];
-        }
-        self.values[last].blend(self.values[next], ((seconds - from) / (to - from)).max(0.0))
+fn value_at<T: Blend>(keys: &Keys<T>, seconds: f32) -> T {
+    let next = keys.times.partition_point(|&time| time <= seconds).min(keys.values.len() - 1);
+    let last = next.saturating_sub(1);
+    let (from, to) = (keys.times[last], keys.times[next]);
+    if keys.jumps || to <= from || seconds >= to {
+        return keys.values[if seconds >= to { next } else { last }];
     }
-
-    /// Une valeur pour chacune des `images` d'un clip.
-    fn into_track(self, images: usize, rate: f32) -> Track<T> {
-        let still = self.values.windows(2).all(|pair| pair[0] == pair[1]);
-        let count = if still { self.values.len().min(1) } else { images };
-        let on_time = |(image, time): (usize, &f32)| (time * rate - image as f32).abs() < 0.01;
-        let values = if self.values.len() == count && self.times.iter().enumerate().all(on_time) {
-            self.values
-        } else {
-            (0..count).map(|image| self.at(image as f32 / rate)).collect()
-        };
-        Track { values, jumps: self.jumps }
-    }
+    keys.values[last].blend(keys.values[next], ((seconds - from) / (to - from)).max(0.0))
 }
 
 impl Clip {
@@ -141,9 +117,9 @@ impl Clip {
         let images = (seconds * rate).round() as usize + 1;
         let bones = bones.into_iter().map(|bone| Bone {
             name: bone.name,
-            translation: bone.translation.into_track(images, rate),
-            rotation: bone.rotation.into_track(images, rate),
-            scale: bone.scale.into_track(images, rate),
+            translation: Track::new(bone.translation, images, rate),
+            rotation: Track::new(bone.rotation, images, rate),
+            scale: Track::new(bone.scale, images, rate),
         });
         Self { seconds, rate, bones: bones.collect() }
     }
