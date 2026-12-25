@@ -9,6 +9,8 @@ use aimlabs_tracking::{Part, People, Person, Sighting};
 const PATIENCE: f64 = 0.030;
 /// On ne vise que ce que le détecteur reconnaît à ce point.
 const SURE: f32 = 0.5;
+/// Images qu'il faut pour tourner la vue vers quelqu'un : le détecteur se trompe parfois, rarement plusieurs fois de suite.
+const CONFIRMED: u32 = 3;
 /// On tire à moins de cette part du chemin qui va du milieu de la zone à son bord.
 const SAFE: f32 = 0.7;
 /// Le retard supposé tant qu'on ne l'a pas mesuré, en secondes.
@@ -103,8 +105,7 @@ impl Aimer {
             let [right, up] = heading.turn_to(person.body(time).top);
             right.hypot(up)
         };
-        // Une image ne suffit pas pour tourner la vue : le détecteur se trompe parfois, rarement deux fois de suite.
-        let confirmed = sure().filter(|person| person.speed().is_some());
+        let confirmed = sure().filter(|person| person.images >= CONFIRMED);
         confirmed.map(|person| (far(person), person)).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, person)| person)
     }
 

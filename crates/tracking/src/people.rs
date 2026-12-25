@@ -17,10 +17,11 @@ const SAME_SIZE: Range<f32> = 0.75..1.33;
 const MEMORY: f64 = 0.05;
 /// Ce qui est à moins de tant de pixels du bord de l'image est coupé par lui.
 const BORDER: f32 = 1.5;
-/// Tout le monde marche sur le même sol que le joueur. Ce qui n'arrive pas à cette hauteur, en degrés, c'est sa propre main
-/// ou son arme, que le détecteur prend parfois pour quelqu'un : avec l'Operator et le modèle « petit », une image sur dix.
-/// Elle tourne avec la vue, et la poursuivre ne finirait pas.
-const LOWEST: f32 = -15.0;
+/// Tout le monde est debout sur le même sol que le joueur, dont les yeux sont à hauteur de menton : on voit les gens plus bas
+/// sous l'horizon qu'au-dessus et, même quand il saute, leur tête plus haut que cela, en degrés. Le reste est sa main ou son
+/// arme. Le détecteur les prend pour quelqu'un sur une image sur deux cents quand elles bougent : à mille images par seconde,
+/// plusieurs fois par geste. Elles tournent avec la vue, et les poursuivre ne finirait pas.
+const LOWEST_HEAD: f32 = -15.0;
 
 // Des proportions, mesurées sur les 29 personnages du jeu. Leur taille est la même à 3 % près ; leur tête, coiffure comprise,
 // varie du simple au double.
@@ -88,6 +89,8 @@ pub struct People {
 pub struct Person {
     /// Le sien tant qu'on ne le perd pas de vue.
     pub id: u32,
+    /// Combien d'images l'ont montré.
+    pub images: u32,
     seen_at: f64,
     last: Outline,
     /// Comment bougent ses repères.
@@ -115,8 +118,8 @@ impl People {
     pub fn see(&mut self, time: f64, view: &Viewpoint, sightings: &[Sighting]) {
         self.now = time;
         self.known.retain(|person| time - person.seen_at < MEMORY);
-        let others = sightings.iter().filter(|sighting| !sighting.is_our_own_hand(view));
-        let outlines: Vec<Outline> = others.map(|sighting| sighting.outline(view)).collect();
+        let standing = sightings.iter().filter(|sighting| sighting.is_standing(view));
+        let outlines: Vec<Outline> = standing.map(|sighting| sighting.outline(view)).collect();
 
         // Les paires les plus proches d'abord : chacun est cherché là où il devrait être. Ceux que montrait l'image d'avant
         // passent en premier : quelqu'un qu'on a perdu de vue ne prend pas la place d'un autre.
@@ -151,9 +154,12 @@ impl People {
 }
 
 impl Sighting {
-    fn is_our_own_hand(&self, view: &Viewpoint) -> bool {
-        let [left, top, width, _] = self.body;
-        top > BORDER && view.direction(left + width / 2.0, top).pitch < LOWEST
+    /// Ce qui est coupé par le bord de l'image continue peut-être au-delà.
+    fn is_standing(&self, view: &Viewpoint) -> bool {
+        let [left, top, width, height] = self.body;
+        let bottom = top + height;
+        let [above, below] = [top, bottom].map(|y| view.direction(left + width / 2.0, y).pitch);
+        (top < BORDER || above > LOWEST_HEAD) && (bottom > view.image.height as f32 - BORDER || above + below < 0.0)
     }
 
     fn outline(&self, view: &Viewpoint) -> Outline {
@@ -178,7 +184,7 @@ impl Sighting {
 
 impl Person {
     fn new(id: u32, outline: Outline) -> Self {
-        Self { id, seen_at: f64::MIN, last: outline, paths: [Law::Steady; 3].map(Path::new) }
+        Self { id, images: 0, seen_at: f64::MIN, last: outline, paths: [Law::Steady; 3].map(Path::new) }
     }
 
     fn see(&mut self, time: f64, outline: Outline, degrees_per_pixel: f32) {
@@ -191,6 +197,7 @@ impl Person {
         }
         self.last = outline;
         self.seen_at = time;
+        self.images += 1;
     }
 
     /// De combien ces repères sont loin de là où on attendait les siens. À l'infini si ce ne peut pas être lui.
@@ -435,14 +442,19 @@ mod tests {
     }
 
     #[test]
-    fn our_own_hand_is_nobody() {
-        let hand = Sighting { body: [320.0, 330.0, 20.0, 40.0], head: None, confidence: 0.97 };
-        let mut people = People::default();
-        people.see(0.0, &VIEW, &[hand]);
-        assert_eq!(people.seen().count(), 0);
-        // De tout près, les pieds de quelqu'un sont aussi bas, mais son corps monte jusqu'au bord de l'image.
-        people.see(0.1, &VIEW, &[Sighting { body: [150.0, 0.0, 90.0, 384.0], ..hand }]);
-        assert_eq!(people.seen().count(), 1);
+    fn our_own_hand_and_our_weapon_are_nobody() {
+        let seen = |body: [f32; 4]| {
+            let mut people = People::default();
+            people.see(0.0, &VIEW, &[Sighting { body, head: None, confidence: 0.97 }]);
+            people.seen().count()
+        };
+        assert_eq!(seen([320.0, 330.0, 20.0, 40.0]), 0, "une main, au bas de l'image");
+        assert_eq!(seen([350.0, 140.0, 20.0, 16.0]), 0, "une lunette, au-dessus de l'horizon");
+        assert_eq!(seen([350.0, 178.0, 20.0, 18.0]), 0, "la même, qui le touche");
+        // De tout près, on ne voit ni les pieds ni la tête de quelqu'un : il remplit l'image.
+        assert_eq!(seen([150.0, 0.0, 90.0, 384.0]), 1);
+        // Au loin, il dépasse à peine l'horizon.
+        assert_eq!(seen([190.0, 189.0, 4.0, 11.0]), 1);
     }
 
     #[test]
