@@ -60,6 +60,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "aimlabs-scene"
+version = "0.1.0"
+dependencies = [
+ "aimlabs-core",
+ "glam",
+]
+
+[[package]]
 name = "autocfg"
 version = "1.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
