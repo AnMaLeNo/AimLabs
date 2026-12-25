@@ -40,6 +40,7 @@ mod plugin;
 mod render;
 mod stage;
 mod studio;
+mod upload;
 
 pub use look::{Ground, Look};
 pub use picture::*;

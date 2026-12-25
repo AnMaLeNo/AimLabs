@@ -4,6 +4,10 @@ use glam::{Affine3A, Quat, Vec3};
 
 use super::clip::Clip;
 
+/// À cette distance de sa place, en mètres, une pièce n'est plus portée. Aucun membre ne s'écarte autant de celui qui le
+/// porte.
+const PUT_AWAY: f32 = 1.2;
+
 /// Un squelette : des nœuds, chacun après celui dont il dépend.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Rig {
@@ -100,6 +104,30 @@ impl Rig {
             }
         }
         binding
+    }
+
+    /// Comme [`Rig::bind`], mais réduit à rien les pièces que le clip garde du début à la fin loin de ce qui les porte dans la
+    /// pose `neutral` : le masque que Yoru vient d'enlever, l'arc que Sova a rangé. Dans l'écran pour lequel il a été fait,
+    /// elles sont hors champ.
+    pub fn bind_without_what_is_put_away(&self, clip: &Clip, neutral: &Binding) -> Binding {
+        let mut binding = self.bind(clip);
+        for bone in &clip.bones {
+            let Some(node) = self.bone(&bone.name).filter(|&node| self.is_worn(node)) else { continue };
+            let home = neutral.still[node].translation;
+            let places = bone.translation.values();
+            if !places.is_empty() && places.iter().all(|place| place.distance(home) > PUT_AWAY) {
+                binding.still[node].scale = Vec3::ZERO;
+                binding.moving.retain(|&(moving, _)| usize::from(moving) != node);
+            }
+        }
+        binding
+    }
+
+    /// Ce nœud tient au corps, qui commence à l'os d'où partent le bassin et la colonne. Ceux du dessus et les cibles des
+    /// pieds se compensent entre eux, et peuvent aller loin.
+    fn is_worn(&self, node: usize) -> bool {
+        let above = |node: &usize| self.above[*node].map(usize::from);
+        std::iter::successors(above(&node), above).any(|node| self.names[node] == "Splitter")
     }
 
     /// Le squelette `seconds` après le début du clip.

@@ -9,7 +9,6 @@ use glam::{Affine3A, Quat, Vec3};
 use rayon::prelude::*;
 use rayon::{ThreadPool, ThreadPoolBuilder};
 
-use crate::gpu::Gpu;
 use crate::model::Model;
 use crate::model::assembly::{self, Assembly, Skin};
 use crate::model::clip::Clip;
@@ -17,6 +16,7 @@ use crate::model::glb::Glb;
 use crate::model::rig::{Binding, Pose as RigPose};
 use crate::picture::{Gesture, Pose};
 use crate::render::{Layouts, material};
+use crate::upload::Uploader;
 
 /// Côté des textures au plus, en pixels : de près dans la main, et partout ailleurs, où l'œil n'en approche pas autant.
 const SHARP: usize = 2048;
@@ -36,7 +36,7 @@ type Slot<T> = Arc<OnceLock<Option<Arc<T>>>>;
 /// Ce que les fils de chargement se partagent.
 struct Shelf {
     catalog: Catalog,
-    gpu: Gpu,
+    uploader: Uploader,
     layouts: Arc<Layouts>,
     /// Plusieurs personnages ont la même matière : elle n'est lue qu'une fois par taille.
     materials: Mutex<HashMap<(String, usize), Arc<OnceLock<Arc<wgpu::BindGroup>>>>>,
@@ -147,13 +147,13 @@ impl Body {
 }
 
 impl Library {
-    pub fn new(catalog: Catalog, gpu: &Gpu, layouts: Arc<Layouts>) -> Self {
+    pub fn new(catalog: Catalog, uploader: Uploader, layouts: Arc<Layouts>) -> Self {
         // Deux fils restent libres : celui du jeu, et celui qui donne ses images au programme de visée.
         let count = std::thread::available_parallelism().map_or(1, |count| count.get().saturating_sub(2).max(1));
         let threads = ThreadPoolBuilder::new().num_threads(count).thread_name(|index| format!("modèles {index}"));
         let shelf = Shelf {
             catalog,
-            gpu: gpu.clone(),
+            uploader,
             layouts,
             materials: Mutex::default(),
             troubles: Mutex::default(),
@@ -256,13 +256,12 @@ impl Shelf {
         let shape = self.catalog.shape(id)?;
         let assembly = assembly::assemble(&self.catalog, &glb, &agent.body, &shape.parts, &[])?;
         let (model, skin) = self.send(assembly, PLAIN)?;
-        let neutral = glb.clip(&agent.neutral)?;
-        let mut idle = glb.clip(&agent.idle.clip)?;
-        idle.hide_what_is_put_away(&neutral);
-        let neutral = Bound::new(&model, neutral).pose(&model, 0.0);
+        let neutral = Bound::new(&model, glb.clip(&agent.neutral)?);
+        let idle = glb.clip(&agent.idle.clip)?;
+        let binding = model.rig.bind_without_what_is_put_away(&idle, &neutral.binding);
         Ok(Body {
-            neutral: model.rig.carry(&neutral),
-            idle: Bound::new(&model, idle),
+            neutral: model.rig.carry(&neutral.pose(&model, 0.0)),
+            idle: Bound { clip: idle, binding },
             idle_from: agent.idle.from,
             model,
             skin,
@@ -331,7 +330,7 @@ impl Shelf {
         let materials = names.into_par_iter().map(|name| Ok((name, self.material(name, limit)?)));
         let materials: HashMap<&str, _> = materials.collect::<Result<_, Error>>()?;
         let parts = parts.into_iter().map(|(nature, indices, name)| (nature, indices, materials[name].clone()));
-        Ok((Arc::new(Model::new(&self.gpu, rig, &mesh, parts.collect())), skin))
+        Ok((Arc::new(Model::new(&self.uploader, rig, &mesh, parts.collect())), skin))
     }
 
     fn material(&self, name: &str, limit: usize) -> Result<Arc<wgpu::BindGroup>, Error> {
@@ -346,7 +345,7 @@ impl Shelf {
             return Ok(material.clone());
         }
         let material = &self.catalog.materials[name];
-        let loaded = Arc::new(material::load(&self.gpu, &self.layouts, &self.catalog, material, limit)?);
+        let loaded = Arc::new(material::load(&self.uploader, &self.layouts, &self.catalog, material, limit)?);
         Ok(slot.get_or_init(|| loaded).clone())
     }
 }

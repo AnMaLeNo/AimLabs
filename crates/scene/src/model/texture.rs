@@ -2,12 +2,10 @@
 //! réduites. Ni Bevy ni wgpu ne fabriquent ces dernières, et sans elles tout scintille de loin.
 
 use std::fs;
-use std::io::Cursor;
 use std::path::Path;
 use std::sync::LazyLock;
 
 use aimlabs_assets::Error;
-use image_webp::{DecodingError, WebPDecoder};
 
 /// Un pixel en cours de travail, de 0 à [`FULL`]. Une couleur y est en lumière linéaire : elle se moyenne sans s'assombrir.
 type Pixel = [u16; 4];
@@ -33,20 +31,21 @@ impl Picture {
     /// Lit un fichier WebP et le réduit de moitié tant qu'un côté dépasse `limit`. `srgb` : ce sont des couleurs.
     pub fn open(path: &Path, srgb: bool, limit: usize) -> Result<Self, Error> {
         let bytes = fs::read(path).map_err(|source| Error::Io { path: path.into(), source })?;
-        let bad = |error: DecodingError| Error::BadModel { path: path.into(), reason: error.to_string() };
-        let mut decoder = WebPDecoder::new(Cursor::new(bytes)).map_err(bad)?;
-        let (width, height) = decoder.dimensions();
-        let channels = if decoder.has_alpha() { 4 } else { 3 };
-        let mut data = vec![0; width as usize * height as usize * channels];
-        decoder.read_image(&mut data).map_err(bad)?;
+        let bad = || Error::BadModel { path: path.into(), reason: "ce n'est pas une image WebP entière".into() };
+        let image = webp::Decoder::new(&bytes).decode().ok_or_else(bad)?;
+        let (width, height) = (image.width() as usize, image.height() as usize);
 
         let light = |value: u8| if srgb { TO_LIGHT[usize::from(value)] } else { u16::from(value) * 257 };
-        let alpha = |pixel: &[u8]| pixel.get(3).map_or(FULL, |&alpha| u16::from(alpha) * 257);
-        let pixel = |p: &[u8]| [light(p[0]), light(p[1]), light(p[2]), alpha(p)];
-        let mut picture = Self {
-            width: width as usize,
-            height: height as usize,
-            pixels: data.chunks_exact(channels).map(pixel).collect(),
+        let opacity = |pixel: &[u8]| pixel.get(3).map_or(FULL, |&opacity| u16::from(opacity) * 257);
+        let channels = if image.is_alpha() { 4 } else { 3 };
+        let pixel = |index: usize| {
+            let p = &image[index * channels..(index + 1) * channels];
+            [light(p[0]), light(p[1]), light(p[2]), opacity(p)]
+        };
+        let mut picture = if width.max(height) > limit {
+            Self::reduced(width, height, pixel)
+        } else {
+            Self { width, height, pixels: (0..width * height).map(pixel).collect() }
         };
         while picture.width.max(picture.height) > limit {
             picture = picture.halved();
@@ -60,20 +59,24 @@ impl Picture {
     }
 
     fn halved(&self) -> Self {
-        let (width, height) = ((self.width / 2).max(1), (self.height / 2).max(1));
-        let (right, below) = (usize::from(self.width > 1), usize::from(self.height > 1) * self.width);
-        let mut pixels = Vec::with_capacity(width * height);
-        for row in 0..height {
-            let row = &self.pixels[row * (self.height / height) * self.width..];
-            for column in 0..width {
-                let at = column * (self.width / width);
-                let four = [row[at], row[at + right], row[at + below], row[at + right + below]];
+        Self::reduced(self.width, self.height, |index| self.pixels[index])
+    }
+
+    /// La moitié d'une image de `width` × `height`, dont `at` donne les pixels.
+    fn reduced(width: usize, height: usize, at: impl Fn(usize) -> Pixel) -> Self {
+        let (step, row) = (width.min(2), height.min(2) * width);
+        let (right, below) = (step - 1, row - width);
+        let mut pixels = Vec::with_capacity(width / step * (height * width / row));
+        for corner in (0..height * width).step_by(row).take(height * width / row) {
+            for corner in (corner..corner + width).step_by(step).take(width / step) {
+                let four = [corner, corner + right, corner + below, corner + right + below].map(&at);
                 pixels.push(std::array::from_fn(|channel| {
-                    (four.iter().map(|pixel| u32::from(pixel[channel])).sum::<u32>().div_ceil(4)) as u16
+                    let sum: u32 = four.iter().map(|pixel| u32::from(pixel[channel])).sum();
+                    ((sum + 2) / 4) as u16
                 }));
             }
         }
-        Self { width, height, pixels }
+        Self { width: width / step, height: height * width / row, pixels }
     }
 
     /// Change chaque pixel d'après celui que `other` a au même endroit.
@@ -101,7 +104,11 @@ impl Picture {
         let mut levels = Vec::new();
         let mut level = self;
         loop {
-            levels.push(level.pixels.iter().flat_map(|&pixel| pack(pixel)).collect());
+            let mut bytes = vec![0; 4 * level.pixels.len()];
+            for (bytes, &pixel) in bytes.as_chunks_mut().0.iter_mut().zip(&level.pixels) {
+                *bytes = pack(pixel);
+            }
+            levels.push(bytes);
             if level.pixels.len() == 1 {
                 return Texture { width, height, srgb, levels };
             }
@@ -175,3 +182,37 @@ static TO_SRGB: LazyLock<Vec<u8>> = LazyLock::new(|| {
     };
     (0..=FULL).map(byte).collect()
 });
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_texture_shrinks_down_to_its_average() {
+        let gray = |light: u16| [light, light, light, FULL];
+        let pixels = [[FULL, 0], [0, FULL]].as_flattened().repeat(2).into_iter().map(gray).collect();
+        let picture = Picture { width: 4, height: 2, pixels };
+        let texture = plain(picture, true);
+        let sizes: Vec<usize> = texture.levels.iter().map(Vec::len).collect();
+        assert_eq!(sizes, [4 * 8, 4 * 2, 4]);
+        // La moitié de la lumière, pas la moitié de l'octet : 188 et non 128.
+        assert_eq!(texture.levels[2], [188, 188, 188, 255]);
+    }
+
+    #[test]
+    fn a_transparent_pixel_does_not_stain_its_neighbours() {
+        let red = [FULL, 0, 0, FULL];
+        let hidden_green = [0, FULL, 0, 0];
+        let texture = layer_color(Picture { width: 2, height: 1, pixels: vec![red, hidden_green] });
+        assert_eq!(texture.levels[1], [255, 0, 0, 128]);
+    }
+
+    #[test]
+    fn the_relief_takes_its_finish_from_another_texture() {
+        let normal = Picture { width: 1, height: 1, pixels: vec![[FULL, FULL, 0, FULL]] };
+        let orm = Picture { width: 2, height: 2, pixels: vec![[1000, 2 * 257, 3 * 257, FULL]; 4] };
+        let texture = relief(Some(normal), Some(&orm));
+        assert_eq!((texture.width, texture.height), (2, 2), "aussi fine que la plus fine des deux");
+        assert_eq!(texture.levels[1], [255, 0, 2, 3], "le vert est retourné");
+    }
+}

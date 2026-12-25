@@ -31,6 +31,7 @@ fn main() {
         catalog.agents.keys().filter(|id| names.is_empty() || names.contains(id)).cloned().collect();
     let image = match kind.as_str() {
         "agents" => figures(catalog, &agents, Pose::Idle, UVec2::new(360, 640), [2.4, 1.15, 1.1]),
+        "hands" => figures(catalog, &agents, Pose::Idle, UVec2::new(720, 720), [1.1, 1.3, 1.2]),
         "neutral" => figures(catalog, &agents, Pose::Neutral, UVec2::new(360, 640), [2.4, 1.15, 1.1]),
         "faces" => figures(catalog, &agents, Pose::Neutral, UVec2::new(480, 480), [0.75, 1.93, 1.93]),
         "backs" => figures(catalog, &agents, Pose::Neutral, UVec2::new(360, 640), [-2.4, 1.6, 1.1]),

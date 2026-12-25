@@ -17,9 +17,10 @@ bevy = { version = "=0.20.1", default-features = false, features = [
 bytemuck = { version = "1", features = ["derive"] }
 glam.workspace = true
 gltf = { version = "1.4", default-features = false, features = ["names", "utils"] }
-image-webp = "0.2"
 rayon = "1"
 thiserror.workspace = true
+# La bibliothèque de Google : trois fois plus rapide que son équivalent en Rust, et il y a des centaines de textures.
+webp = { version = "0.3", default-features = false }
 # La même version que Bevy : on dessine avec sa carte graphique.
 wgpu = { version = "30.0.2", default-features = false, features = ["wgsl", "vulkan", "metal", "dx12"] }
 

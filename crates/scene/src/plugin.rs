@@ -27,8 +27,6 @@ use bevy::window::{ExitCondition, WindowPlugin};
 
 use crate::cast::Cast;
 use crate::gpu::Gpu;
-use crate::library::Library;
-use crate::mannequin;
 use crate::picture::Picture;
 use crate::render::frame::Frame;
 use crate::render::{COLOR, Layouts, OUTPUT, Renderer};
@@ -168,8 +166,7 @@ impl Plugin for ScenePlugin {
         let (device, queue) = (app.world().resource::<RenderDevice>(), app.world().resource::<RenderQueue>());
         let gpu = Gpu { device: device.wgpu_device().clone(), queue: queue.deref().clone() };
         let layouts = Arc::new(Layouts::new(&gpu));
-        let library = Library::new(self.catalog.clone(), &gpu, layouts.clone());
-        let stage = Stage::new(Cast::new(library, mannequin::build(&gpu, &layouts)));
+        let stage = Stage::new(Cast::new(self.catalog.clone(), &gpu, layouts.clone()));
         app.insert_resource(Scene { stage, frame: Frame::default() });
         let renderer = Renderer::new(&gpu, layouts, SHADOW_MAP);
         if let Some(render) = app.get_sub_app_mut(RenderApp) {

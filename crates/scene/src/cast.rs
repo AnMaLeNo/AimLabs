@@ -4,15 +4,20 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
 
+use aimlabs_assets::Catalog;
 use aimlabs_core::sim::Wall;
 use glam::{Affine3A, Quat, Vec3};
 
+use crate::gpu::Gpu;
 use crate::hands::{self, Grip};
 use crate::library::Library;
 use crate::look::Look;
+use crate::mannequin;
 use crate::model::Model;
 use crate::picture::{Figure, Hands};
+use crate::render::Layouts;
 use crate::render::frame::{Ball, Camera, Drawn, Frame, Instance, Placement, Shadows, Tile, View, ViewUniform};
+use crate::upload::Uploader;
 
 /// Durée du rougissement d'un personnage touché, en secondes, et part de rouge à l'instant de la balle.
 const FLASH: f32 = 0.18;
@@ -55,8 +60,10 @@ pub(crate) struct Cast {
 }
 
 impl Cast {
-    pub fn new(library: Library, mannequin: Model) -> Self {
-        Self { library, mannequin: Arc::new(mannequin), grips: HashMap::new() }
+    pub fn new(catalog: Catalog, gpu: &Gpu, layouts: Arc<Layouts>) -> Self {
+        let uploader = Uploader::new(gpu);
+        let mannequin = Arc::new(mannequin::build(&uploader, &layouts));
+        Self { mannequin, library: Library::new(catalog, uploader, layouts), grips: HashMap::new() }
     }
 
     /// Ajoute une vue à l'image, dessinée dans `tile`, avec cette part de la carte des ombres, qui fait `map` cases. Rend la

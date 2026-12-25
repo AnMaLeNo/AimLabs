@@ -10,7 +10,6 @@ mod pipelines;
 
 use std::sync::Arc;
 
-use bytemuck::NoUninit;
 use wgpu::{BufferUsages, LoadOp, Operations, StoreOp, TextureFormat, TextureUsages, TextureView};
 
 use crate::effects::{MOST_SPRITES, Sprite};
@@ -410,11 +409,4 @@ fn bind_content(gpu: &Gpu, layouts: &Layouts, [views, instances, joints, sprites
         sprites.as_entire_binding(),
     ];
     bind(gpu, "contenu", &layouts.view, resources)
-}
-
-/// Les octets d'une liste, pour un tampon créé une fois pour toutes.
-pub(crate) fn constant_buffer<T: NoUninit>(gpu: &Gpu, label: &str, usage: BufferUsages, content: &[T]) -> wgpu::Buffer {
-    use wgpu::util::DeviceExt;
-    let contents = bytemuck::cast_slice(content);
-    gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents, usage })
 }

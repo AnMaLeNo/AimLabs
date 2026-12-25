@@ -2,9 +2,6 @@
 
 use glam::{Quat, Vec3};
 
-/// À cette distance de sa place, en mètres, une pièce n'est plus portée. Aucun membre ne s'en écarte autant.
-const PUT_AWAY: f32 = 1.2;
-
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Clip {
     /// Sa durée à vitesse normale.
@@ -89,6 +86,11 @@ impl<T: Blend> Track<T> {
         self.values.len() > 1
     }
 
+    /// Toutes ses valeurs, image après image.
+    pub fn values(&self) -> &[T] {
+        &self.values
+    }
+
     /// Sa valeur de départ, qui est la seule si elle ne bouge pas.
     pub fn first(&self) -> Option<T> {
         self.values.first().copied()
@@ -151,19 +153,6 @@ impl Clip {
         let place = (seconds.clamp(0.0, self.seconds) * self.rate).max(0.0);
         let image = (place as usize).min(((self.seconds * self.rate).round() as usize).saturating_sub(1));
         Moment { image, part: (place - image as f32).min(1.0) }
-    }
-
-    /// Réduit à rien les pièces que ce clip garde du début à la fin loin de leur place dans `neutral` : le masque que Yoru
-    /// vient d'enlever, l'arc que Sova a rangé. Dans l'écran pour lequel il a été fait, elles sont hors champ.
-    pub fn hide_what_is_put_away(&mut self, neutral: &Clip) {
-        for bone in &mut self.bones {
-            let home = neutral.bones.iter().find(|other| other.name == bone.name);
-            let home = home.and_then(|home| home.translation.first());
-            let away = home.is_some_and(|home| bone.translation.values.iter().all(|at| at.distance(home) > PUT_AWAY));
-            if away {
-                bone.scale = Track { values: vec![Vec3::ZERO], jumps: false };
-            }
-        }
     }
 }
 
