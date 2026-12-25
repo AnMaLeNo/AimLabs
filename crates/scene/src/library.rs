@@ -7,15 +7,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use aimlabs_assets::Error;
-use aimlabs_assets::catalog::{Catalog, Placement, first_person};
+use aimlabs_assets::catalog::{Catalog, Placement, Weapon, first_person};
+use aimlabs_assets::glb::Glb;
 use glam::{Affine3A, Quat, Vec3};
 use rayon::prelude::*;
 
 use crate::gestures::Gestures;
-use crate::loader::{Loader, Slot, Urgency, lock};
+use crate::loader::{Loader, Readiness, Slots, Urgency, forget_failures, lock};
 use crate::model::Model;
 use crate::model::assembly::{self, Assembly, Skin};
-use crate::model::glb::Glb;
+use crate::model::clip::Clip;
 use crate::model::rig::Bound;
 use crate::picture::Pose;
 use crate::render::{Layouts, material};
@@ -27,10 +28,10 @@ const PLAIN: usize = 1024;
 
 pub(crate) struct Library {
     loader: Loader<Shelf>,
-    bodies: HashMap<String, Slot<Body>>,
-    arms: HashMap<String, Slot<Arms>>,
-    held: HashMap<String, Slot<HeldWeapon>>,
-    laid: HashMap<String, Slot<LaidWeapon>>,
+    bodies: Slots<Body>,
+    arms: Slots<Arms>,
+    held: Slots<HeldWeapon>,
+    laid: Slots<LaidWeapon>,
 }
 
 /// Ce que les fils de chargement se partagent.
@@ -51,6 +52,10 @@ pub(crate) enum Trouble {
     File(#[from] Error),
     #[error(transparent)]
     Full(#[from] Full),
+    #[error("Arme inconnue : « {0} ».")]
+    UnknownWeapon(String),
+    #[error("« {0} » ne se tient pas en main.")]
+    NotHeld(String),
 }
 
 /// Un personnage.
@@ -122,10 +127,10 @@ impl Library {
         let threads = std::thread::available_parallelism().map_or(1, |count| count.get().saturating_sub(2).max(1));
         Self {
             loader: Loader::new(shelf, threads),
-            bodies: HashMap::new(),
-            arms: HashMap::new(),
-            held: HashMap::new(),
-            laid: HashMap::new(),
+            bodies: Slots::new(),
+            arms: Slots::new(),
+            held: Slots::new(),
+            laid: Slots::new(),
         }
     }
 
@@ -145,39 +150,51 @@ impl Library {
     }
 
     pub fn body(&mut self, id: &str, urgency: Urgency) -> Option<Arc<Body>> {
-        let known = self.catalog().agents.contains_key(id);
-        known.then(|| self.loader.fetch(&mut self.bodies, id, urgency, Shelf::load_body))?
+        self.loader.fetch(&mut self.bodies, id, urgency, Shelf::load_body)
     }
 
     /// Ce personnage, s'il est déjà là.
     pub fn ready_body(&self, id: &str) -> Option<&Body> {
-        self.bodies.get(id)?.get()?.as_deref()
+        self.bodies.get(id)?.get()?.as_deref().ok()
     }
 
     pub fn arms(&mut self, id: &str) -> Option<Arc<Arms>> {
-        let known = self.catalog().agents.contains_key(id);
-        known.then(|| self.loader.fetch(&mut self.arms, id, Urgency::InHand, Shelf::load_arms))?
+        self.loader.fetch(&mut self.arms, id, Urgency::InHand, Shelf::load_arms)
     }
 
     pub fn held_weapon(&mut self, id: &str) -> Option<Arc<HeldWeapon>> {
-        let known = self.catalog().weapons.get(id).is_some_and(|weapon| weapon.held.is_some());
-        known.then(|| self.loader.fetch(&mut self.held, id, Urgency::InHand, Shelf::load_held))?
+        self.loader.fetch(&mut self.held, id, Urgency::InHand, Shelf::load_held)
     }
 
     pub fn laid_weapon(&mut self, id: &str, urgency: Urgency) -> Option<Arc<LaidWeapon>> {
-        let known = self.catalog().weapons.contains_key(id);
-        known.then(|| self.loader.fetch(&mut self.laid, id, urgency, Shelf::load_laid))?
+        self.loader.fetch(&mut self.laid, id, urgency, Shelf::load_laid)
     }
 
-    /// Combien de modèles l'image en cours attend encore.
-    pub fn loading(&self) -> usize {
+    pub fn readiness(&self) -> Readiness {
         let Self { loader, bodies, arms, held, laid } = self;
-        loader.missing(bodies) + loader.missing(arms) + loader.missing(held) + loader.missing(laid)
+        let (mut loading, mut troubles) = (0, Vec::new());
+        loader.survey(bodies, &mut loading, &mut troubles);
+        loader.survey(arms, &mut loading, &mut troubles);
+        loader.survey(held, &mut loading, &mut troubles);
+        loader.survey(laid, &mut loading, &mut troubles);
+        match (troubles.is_empty(), loading) {
+            (true, 0) => Readiness::Ready,
+            (true, loading) => Readiness::Loading(loading),
+            (false, _) => Readiness::Impossible(troubles),
+        }
+    }
+
+    /// Redemandera ce qui n'a pas pu être chargé.
+    pub fn retry(&mut self) {
+        forget_failures(&mut self.bodies);
+        forget_failures(&mut self.arms);
+        forget_failures(&mut self.held);
+        forget_failures(&mut self.laid);
     }
 
     /// Attend tout ce qui a été demandé.
     pub fn wait(&self) {
-        fn all<T>(slots: &HashMap<String, Slot<T>>) {
+        fn all<T>(slots: &Slots<T>) {
             slots.values().for_each(|slot| {
                 slot.wait();
             });
@@ -195,15 +212,19 @@ impl Library {
 }
 
 impl Shelf {
+    fn weapon(&self, id: &str) -> Result<&Weapon, Trouble> {
+        self.catalog.weapons.get(id).ok_or_else(|| Trouble::UnknownWeapon(id.to_owned()))
+    }
+
     fn load_body(&self, id: &str) -> Result<Body, Trouble> {
         let agent = self.catalog.agent(id)?;
         let glb = Glb::open(self.catalog.path(&agent.body.file))?;
         let shape = self.catalog.shape(id)?;
         let assembly = assembly::assemble(&self.catalog, &glb, &agent.body, &shape.parts, &[])?;
         let (model, skin) = self.send(assembly, PLAIN)?;
-        let neutral = Bound::new(&model.rig, glb.clip(&agent.neutral)?);
-        let idle = glb.clip(&agent.idle.clip)?;
-        let binding = model.rig.bind_without_what_is_put_away(&idle, &neutral.binding);
+        let neutral = Bound::new(&model.rig, Clip::new(glb.keys(&agent.neutral)?));
+        let idle = Clip::new(glb.keys(&agent.idle.clip)?);
+        let binding = model.rig.bind_idle(&idle, &neutral.binding);
         Ok(Body {
             neutral: model.rig.carry(&neutral.pose(&model.rig, 0.0)),
             idle: Bound { clip: idle, binding },
@@ -224,8 +245,8 @@ impl Shelf {
     }
 
     fn load_held(&self, id: &str) -> Result<HeldWeapon, Trouble> {
-        let weapon = &self.catalog.weapons[id];
-        let held = weapon.held.clone().expect("une arme qui se tient");
+        let weapon = self.weapon(id)?;
+        let held = weapon.held.as_ref().ok_or_else(|| Trouble::NotHeld(id.to_owned()))?;
         let glb = Glb::open(self.catalog.path(&weapon.model.file))?;
         let wanted: Vec<&str> = held.muzzle.as_deref().into_iter().collect();
         let assembly = assembly::assemble(&self.catalog, &glb, &weapon.model, &[], &wanted)?;
@@ -233,19 +254,19 @@ impl Shelf {
 
         Ok(HeldWeapon {
             muzzle: held.muzzle.as_ref().and_then(|muzzle| model.rig.node(muzzle)),
-            gestures: Gestures::read(&self.catalog, &held, &model.rig)?,
+            gestures: Gestures::read(&self.catalog, held, &model.rig)?,
             rotation: held.rotation,
             model,
         })
     }
 
     fn load_laid(&self, id: &str) -> Result<LaidWeapon, Trouble> {
-        let weapon = &self.catalog.weapons[id];
+        let weapon = self.weapon(id)?;
         let glb = Glb::open(self.catalog.path(&weapon.model.file))?;
         let assembly = assembly::assemble(&self.catalog, &glb, &weapon.model, &[], &[])?;
         let model = self.send(assembly, PLAIN)?.0;
         let pose = match &weapon.ground.pose {
-            Some(pose) => Bound::new(&model.rig, glb.clip(pose)?).pose(&model.rig, 0.0),
+            Some(pose) => Bound::new(&model.rig, Clip::new(glb.keys(pose)?)).pose(&model.rig, 0.0),
             None => model.rig.rest(),
         };
         let joints = model.rig.carry(&pose);
