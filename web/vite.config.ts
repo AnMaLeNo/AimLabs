@@ -10,6 +10,9 @@ const lab = process.env.AIMLABS_LAB;
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), lab ? [] : fakeLab()],
+  // Un seul morceau, exprès : la page vient de la même machine, et un onglet resté ouvert pendant une mise à jour
+  // d'AimLabs ne va pas chercher des morceaux qui n'existent plus.
+  build: { chunkSizeWarningLimit: 1000 },
   server: lab ? { proxy: { "/api": { target: lab, ws: true } } } : {},
   test: {
     environment: "jsdom",

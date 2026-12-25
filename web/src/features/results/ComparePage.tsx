@@ -57,7 +57,10 @@ export function ComparePage() {
 
 export function Letter({ letter, color }: { letter: string; color: string }) {
   return (
-    <span className="inline-grid size-[1.35em] shrink-0 place-items-center rounded-sm text-[0.92em] leading-none font-[700] text-white" style={{ backgroundColor: color }}>
+    <span
+      className="inline-grid size-[1.45em] shrink-0 place-items-center rounded-sm border-2 text-[0.88em] leading-none font-[700] text-ink"
+      style={{ borderColor: color, backgroundColor: `color-mix(in srgb, ${color} 35%, transparent)` }}
+    >
       {letter}
     </span>
   );
