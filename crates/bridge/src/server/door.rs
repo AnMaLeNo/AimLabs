@@ -12,7 +12,7 @@ use serde::Deserialize;
 use super::client::{self, Client};
 use super::{Shared, State};
 use crate::buffers::lock;
-use crate::wire::{self, ALIVE_PERIOD, Goodbye, Hello, Kind, PROTOCOL, SILENCE, Welcome};
+use crate::wire::{self, ALIVE_PERIOD, Goodbye, Hello, Kind, PROTOCOL, SILENCE, Welcome, is_remote};
 
 /// Le temps qu'a un visiteur pour se présenter.
 const HELLO_TIME: Duration = Duration::from_secs(2);
@@ -197,12 +197,6 @@ fn enter(state: &mut State, stream: &TcpStream, hello: Hello, remote: bool) -> i
     state.commands.clear();
     state.client = Some(Client::new(serial, hello, values, remote, stream.try_clone()?));
     Ok((serial, welcome))
-}
-
-/// Le programme est sur une autre machine : ni par la boucle locale, ni par une adresse de celle-ci.
-fn is_remote(stream: &TcpStream) -> io::Result<bool> {
-    let (peer, here) = (stream.peer_addr()?.ip().to_canonical(), stream.local_addr()?.ip().to_canonical());
-    Ok(!peer.is_loopback() && peer != here)
 }
 
 /// Lit jusqu'à un instant donné, même si les octets arrivent un par un.

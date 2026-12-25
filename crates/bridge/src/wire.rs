@@ -16,6 +16,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, IoSlice, Read, Write};
+use std::net::TcpStream;
 use std::time::Duration;
 
 use aimlabs_core::bot::BotCommand;
@@ -424,6 +425,12 @@ pub fn read_message(input: &mut impl Read, body: &mut Vec<u8>) -> io::Result<Kin
     body.resize(length, 0);
     input.read_exact(body)?;
     Ok(kind)
+}
+
+/// L'autre bout est sur une autre machine : on ne lui parle ni par la boucle locale, ni par une adresse d'ici.
+pub fn is_remote(stream: &TcpStream) -> io::Result<bool> {
+    let (there, here) = (stream.peer_addr()?.ip().to_canonical(), stream.local_addr()?.ip().to_canonical());
+    Ok(!there.is_loopback() && there != here)
 }
 
 /// Lit la suite d'un message en JSON. Un JSON tronqué est un message mal formé, pas une connexion coupée.

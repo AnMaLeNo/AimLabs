@@ -217,6 +217,7 @@ impl Server {
 
     /// Dépose une image. `fill` en écrit les pixels, trois octets chacun, lignes sans remplissage, dans un tampon déjà à
     /// la bonne taille. Elle part dès que le programme a de la place ; si une plus récente arrive avant, elle est oubliée.
+    /// Une image préparée pour un programme parti, ou à une taille qui n'est plus celle qu'on veut voir, l'est aussi.
     pub fn show(&self, picture: Picture, fill: impl FnOnce(&mut [u8])) {
         if !self.is_connected() {
             return;
@@ -225,7 +226,15 @@ impl Server {
         let mut pixels = self.shared.buffers.take(3 * width as usize * height as usize);
         fill(&mut pixels);
         let deposit = Arc::new(Deposit { picture, pixels });
-        let forgotten = lock(&self.shared.state).client.as_mut().and_then(|client| client.waiting.replace(deposit));
+        let mut state = lock(&self.shared.state);
+        let expected = |client: &&mut Client| {
+            client.view.is_some_and(|view| view.image.width == width && view.image.height == height)
+        };
+        let forgotten = match state.client.as_mut().filter(expected) {
+            Some(client) => client.waiting.replace(deposit),
+            None => Some(deposit),
+        };
+        drop(state);
         self.shared.to_send.notify_all();
         drop(forgotten);
     }

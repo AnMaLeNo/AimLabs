@@ -427,6 +427,24 @@ fn a_dismissed_program_stops_even_if_the_game_closes_at_once() {
 }
 
 #[test]
+fn an_image_prepared_for_the_previous_program_does_not_reach_the_next() {
+    let (server, _) = server();
+    let first = bot(&server).connect().unwrap();
+    until("connecté", || server.is_connected());
+    let view = server.view(SCREEN, FOCAL).unwrap();
+    drop(first);
+    until("parti", || !server.is_connected());
+    let mut second = bot(&server).sees(Vision::square(32)).connect().unwrap();
+    until("connecté", || server.is_connected());
+    // Le GPU rend seulement maintenant l'image demandée pour le premier.
+    server.show(picture(1, view.image), |_| {});
+    show(&server, 2);
+    server.show(picture(3, view.image), |_| {});
+    let frame = second.next_frame().unwrap().unwrap();
+    assert_eq!((frame.id(), frame.width()), (2, 32));
+}
+
+#[test]
 fn garbage_is_ignored_and_does_not_disturb_the_game() {
     let (server, _) = server();
     let mut game = bot(&server).connect().unwrap();
