@@ -5,6 +5,8 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use burn_tensor::{DType, Device, FloatDType, Int, Tensor, TensorData};
+use half::f16;
+use half::slice::HalfFloatSliceExt;
 use rand_pcg::Pcg32;
 use rayon::prelude::*;
 use safetensors::tensor::SafeTensors;
@@ -64,7 +66,7 @@ impl Recipe {
             count,
             images: vec![0; count * side * side * 3],
             masks: vec![0; count * MASKS * area],
-            fields: vec![0.0; count * FIELDS * area],
+            fields: vec![f16::ZERO; count * FIELDS * area],
         };
         let images = batch.images.par_chunks_exact_mut(side * side * 3);
         let masks = batch.masks.par_chunks_exact_mut(MASKS * area);
@@ -76,7 +78,9 @@ impl Recipe {
                 let view = draw_view(sample.as_ref(), side, &mut rng);
                 cut(view, image);
                 Look::draw(&mut rng).apply(image, side);
-                targets::write(view, masks, fields);
+                let mut answers = vec![0.0; fields.len()];
+                targets::write(view, masks, &mut answers);
+                fields.convert_from_f32_slice(&answers);
             },
         );
         batch
@@ -91,28 +95,30 @@ impl Recipe {
     }
 }
 
-/// Un lot prêt à être appris : voir [`Recipe::prepare`].
+/// Un lot prêt à être appris : voir [`Recipe::prepare`]. Aussi serré que possible : la carte passerait sinon une bonne part du
+/// temps à l'attendre.
 pub struct Batch {
     count: usize,
     side: usize,
     images: Vec<u8>,
     masks: Vec<u8>,
-    fields: Vec<f32>,
+    fields: Vec<f16>,
 }
 
 impl Batch {
-    /// Les images de 0 à 1, les masques, les autres réponses.
+    /// Les images de 0 à 1, couleurs en dernier ; les masques et les autres réponses, plan par plan.
     pub(super) fn upload(self, device: &Device) -> (Tensor<4>, Tensor<4>, Tensor<4>) {
         let grid = self.side / CELL;
         let masks = bytes(self.masks, [self.count, MASKS, grid, grid], device);
         let fields = TensorData::new(self.fields, [self.count, FIELDS, grid, grid]);
-        (upload(self.images, self.count, self.side, device), masks, Tensor::from_data(fields, device))
+        let fields = Tensor::<4>::from_data(fields, (device, DType::F16)).cast(FloatDType::F32);
+        (upload(self.images, self.count, self.side, device), masks, fields)
     }
 }
 
-/// Des octets rouge, vert, bleu à ce que lit le réseau.
+/// Des octets rouge, vert, bleu à ce que lit le réseau, les trois couleurs en dernier.
 fn upload(images: Vec<u8>, count: usize, side: usize, device: &Device) -> Tensor<4> {
-    bytes(images, [count, side, side, 3], device).div_scalar(255.0).permute([0, 3, 1, 2])
+    bytes(images, [count, side, side, 3], device).div_scalar(255.0)
 }
 
 fn bytes(values: Vec<u8>, shape: [usize; 4], device: &Device) -> Tensor<4> {
@@ -217,7 +223,8 @@ impl Trainer {
             images.par_chunks_exact_mut(side * side * 3).zip(samples).for_each(|(image, sample)| {
                 cut(View::centered(sample, side), image);
             });
-            let answers = net.forward(upload(images, samples.len(), side, &self.device));
+            let images = upload(images, samples.len(), side, &self.device);
+            let answers = net.forward(images);
             let answers = answers.into_data().try_into_vec::<f32>().expect("des f32");
             for (sample, answers) in samples.iter().zip(answers.chunks_exact(PLANES * grid * grid)) {
                 score.add(sample, &decoder.decode(Maps::packed(answers, grid)));

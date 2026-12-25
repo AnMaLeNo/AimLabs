@@ -41,12 +41,14 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut detector = Detector::open(model, engine)?;
     println!("« {} » sur {}, carré de {side}", detector.card().name, detector.engine());
     let mut rows = Vec::new();
+    let mut shots = Shots::default();
     for (place, title) in [(Place::Range, "À découvert"), (Place::Arena, "Derrière un mur")] {
         let samples = workshop.exam(place, count)?;
         let mut whole = Score::default();
         let mut marked = Vec::new();
         for (index, sample) in samples.iter().enumerate() {
             let seen = detector.look(sample.rgb(), side)?;
+            shots.add(sample, &seen);
             whole.add(sample, &seen);
             let mut alone = Score::default();
             alone.add(sample, &seen);
@@ -61,6 +63,11 @@ fn main() -> Result<(), Box<dyn Error>> {
             rows.push(ordinary.chain(worst).map(|(_, index)| samples[*index].clone()).collect::<Vec<Sample>>());
         }
     }
+
+    println!(
+        "Tirer quand la tête est sûre à 80 % : {} balles, dont {} à côté de la tête ; {} têtes sous le réticule laissées",
+        shots.fired, shots.missed, shots.held
+    );
 
     let empty = [workshop.deserted(Place::Range, count)?, workshop.deserted(Place::Arena, count)?].concat();
     let (mut someone, mut person, mut head) = (Vec::new(), 0, 0);
@@ -92,6 +99,27 @@ fn main() -> Result<(), Box<dyn Error>> {
         board.save(path)?;
     }
     Ok(())
+}
+
+/// Ce que ferait un programme qui tire dès que le modèle est sûr, à 80 %, d'avoir une tête sous le réticule.
+#[derive(Default)]
+struct Shots {
+    fired: usize,
+    missed: usize,
+    held: usize,
+}
+
+impl Shots {
+    fn add(&mut self, sample: &Sample, seen: &Seen) {
+        let middle = sample.side() / 2;
+        match (seen.center().head > 0.8, sample.mark(middle, middle).is_head()) {
+            (true, on_head) => {
+                self.fired += 1;
+                self.missed += usize::from(!on_head);
+            }
+            (false, on_head) => self.held += usize::from(on_head),
+        }
+    }
 }
 
 /// À quel point une image a été mal vue.

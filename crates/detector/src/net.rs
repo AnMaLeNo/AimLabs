@@ -24,9 +24,12 @@ impl Net {
         Self { plan: plan.clone(), layers: plan.layers.iter().zip(weights).map(layer).collect() }
     }
 
-    /// `images` : [n, 3, côté, côté], de 0 à 1. Rend [n, [`PLANES`](crate::maps::PLANES), côté / 4, côté / 4].
+    /// `images` : [n, côté, côté, 3], de 0 à 1. Rend [n, [`PLANES`](crate::maps::PLANES), côté / 4, côté / 4].
+    ///
+    /// Entre les deux, les canaux restent en dernier, comme les convolutions de Burn sur une carte graphique les veulent :
+    /// autrement, il recopierait tout avant chacune.
     pub fn forward(&self, images: Tensor<4>) -> Tensor<4> {
-        self.plan.run(&mut &*self, images)
+        channels_first(self.plan.run(&mut &*self, images))
     }
 }
 
@@ -35,7 +38,8 @@ impl Machine for &Net {
 
     fn convolve(&mut self, index: usize, layer: &Layer, from: &Tensor<4>) -> Tensor<4> {
         let (kernel, bias) = &self.layers[index];
-        let sum = conv2d(from.clone(), kernel.clone(), Some(bias.clone()), options(layer));
+        let from = channels_first(from.clone());
+        let sum = channels_last(conv2d(from, kernel.clone(), Some(bias.clone()), options(layer)));
         if layer.activated { relu(sum) } else { sum }
     }
 
@@ -50,7 +54,18 @@ pub(crate) fn options(layer: &Layer) -> ConvOptions<2> {
 
 /// Chaque case en donne quatre.
 pub(crate) fn enlarge(value: &Tensor<4>) -> Tensor<4> {
-    let [_, _, height, width] = value.dims();
+    let [_, height, width, _] = value.dims();
     let options = InterpolateOptions::new(InterpolateMode::Nearest).with_output_size([2 * height, 2 * width]);
-    interpolate(value.clone(), options)
+    channels_last(interpolate(channels_first(value.clone()), options))
+}
+
+/// De images, lignes, colonnes, canaux, à images, canaux, lignes, colonnes : l'ordre où les convolutions se demandent. Rien
+/// n'est recopié.
+pub(crate) fn channels_first(values: Tensor<4>) -> Tensor<4> {
+    values.permute([0, 3, 1, 2])
+}
+
+/// L'inverse.
+pub(crate) fn channels_last(values: Tensor<4>) -> Tensor<4> {
+    values.permute([0, 2, 3, 1])
 }

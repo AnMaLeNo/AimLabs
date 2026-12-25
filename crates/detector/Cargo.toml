@@ -9,7 +9,7 @@ publish.workspace = true
 
 [features]
 # Entraîner et évaluer un modèle. Un programme de visée n'en a pas besoin.
-train = ["burn-tensor/autodiff", "dep:jpeg-encoder", "dep:rand", "dep:rand_pcg", "dep:rayon", "dep:zune-jpeg"]
+train = ["dep:jpeg-encoder", "dep:rand", "dep:rand_pcg", "dep:rayon", "dep:zune-jpeg"]
 
 [dependencies]
 burn-tensor = { version = "=0.22.1", default-features = false, features = ["std", "flex", "simd", "rayon"] }
