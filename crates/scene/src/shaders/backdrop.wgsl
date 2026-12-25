@@ -1,44 +1,42 @@
 // Le décor : le ciel, le sol quadrillé, les murs.
 
-struct SkyVertex {
-    @builtin(position) clip: vec4f,
-    @location(0) ray: vec3f,
+// Les trois coins d'un triangle qui couvre tout l'écran.
+fn screen_corner(index: u32) -> vec2f {
+    return vec2f(f32(index & 1u) * 4.0 - 1.0, f32(index >> 1u) * 4.0 - 1.0);
 }
 
-// Un triangle qui couvre toute l'image, au plus loin.
 @vertex
-fn sky_vertex(@builtin(vertex_index) index: u32) -> SkyVertex {
-    let corner = vec2f(f32(index & 1u) * 4.0 - 1.0, f32(index >> 1u) * 4.0 - 1.0);
-    return SkyVertex(vec4f(corner, 0.0, 1.0), view.forward + corner.x * view.right + corner.y * view.up);
+fn sky_vertex(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
+    return vec4f(screen_corner(index), 0.0, 1.0);
 }
 
 @fragment
-fn sky_fragment(in: SkyVertex) -> @location(0) vec4f {
-    return vec4f(shown(sky(normalize(in.ray)), in.clip.xy), 1.0);
+fn sky_fragment(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
+    return vec4f(shown(sky(normalize(ray_at(pixel.xy))), pixel.xy), 1.0);
 }
 
-struct GroundVertex {
-    @builtin(position) clip: vec4f,
-    // Du pied de l'œil à ce point du sol : près de l'œil, les nombres restent petits, donc précis.
-    @location(0) way: vec2f,
-}
-
-const GROUND_REACH: f32 = 4000.0;
 const TILE: f32 = 2.0;
 const LINE: f32 = 0.03;
 
+// Le même triangle, à la profondeur du sol. Elle est nulle à l'horizon et négative au-dessus : la carte graphique y coupe le
+// triangle, et le sol va jusqu'à l'infini.
 @vertex
-fn ground_vertex(@builtin(vertex_index) index: u32) -> GroundVertex {
-    let way = (vec2f(f32(index & 1u), f32(index >> 1u)) * 2.0 - 1.0) * GROUND_REACH;
-    let world = vec3f(view.eye.x + way.x, 0.0, view.eye.z + way.y);
-    return GroundVertex(view.clip_from_world * vec4f(world, 1.0), way);
+fn ground_vertex(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
+    let corner = screen_corner(index);
+    return vec4f(corner, dot(view.ground_depth, vec3f(corner, 1.0)), 1.0);
 }
 
 @fragment
-fn ground_fragment(in: GroundVertex) -> @location(0) vec4f {
-    let place = (view.eye.xz + in.way) / TILE;
+fn ground_fragment(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
+    let ray = ray_at(pixel.xy);
+    // De l'œil à ce point du sol. L'infini de l'horizon est ramené à mille kilomètres de profondeur : tout y est déjà fondu.
+    let depth = 1.0 / max(-ray.y / view.eye.y, 1e-6);
+    let way = ray.xz * depth;
+    let place = (view.eye.xz + way) / TILE;
     // Le motif est moyenné sur ce que couvre le pixel : au loin il se fond en une teinte, sans moirage.
-    let footprint = max(abs(dpdx(place)), abs(dpdy(place))) + 1e-4;
+    let to_the_right = depth * (view.across.xz + way * view.across.y / view.eye.y);
+    let to_the_bottom = depth * (view.down.xz + way * view.down.y / view.eye.y);
+    let footprint = max(abs(to_the_right), abs(to_the_bottom)) / TILE;
     let phase = 2.0 * (abs(fract((place - 0.5 * footprint) * 0.5) - 0.5) - abs(fract((place + 0.5 * footprint) * 0.5) - 0.5));
     let tiles = phase / footprint;
     let checker = 0.5 - 0.5 * tiles.x * tiles.y;
@@ -46,10 +44,10 @@ fn ground_fragment(in: GroundVertex) -> @location(0) vec4f {
     let on_line = covered.x + covered.y - covered.x * covered.y;
 
     let tint = mix(mix(view.ground_light, view.ground_dark, checker), view.ground_lines, on_line);
-    let world = vec3f(view.eye.x + in.way.x, 0.0, view.eye.z + in.way.y);
+    let world = vec3f(view.eye.x + way.x, 0.0, view.eye.z + way.y);
     let up = vec3f(0.0, 1.0, 0.0);
     let light = view.sun * saturate(view.toward_sun.y) * sunlit(world, up) + view.ambient_above;
-    return vec4f(shown(fogged(tint * light, world), in.clip.xy), 1.0);
+    return vec4f(shown(fogged(tint * light, world), pixel.xy), 1.0);
 }
 
 // Part d'un pixel centré ici, large de `footprint`, que couvrent les lignes posées sur les entiers.

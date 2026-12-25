@@ -8,11 +8,11 @@ use std::time::Instant;
 use aimlabs_assets::Catalog;
 use aimlabs_core::settings::Stage;
 use aimlabs_core::shape::Shape;
-use aimlabs_core::sim::Wall;
+use aimlabs_core::sim::{View, Wall};
 use aimlabs_core::view::focal;
 use aimlabs_scene::{Figure, Gesture, Hands, Look, Picture, Pose, Scene, ShotTrace, Studio, StudioScene};
 use bevy::math::UVec2;
-use glam::{EulerRot, Quat, Vec3};
+use glam::{EulerRot, IVec2, Quat, Vec3, Vec3Swizzles};
 use image::{Rgba, RgbaImage};
 use support::Camera;
 
@@ -45,6 +45,57 @@ fn the_image_has_the_size_asked_for_and_shows_the_sky_over_the_ground() {
     assert!(below[0].abs_diff(below[2]) < 40 && below[0] < 130, "le sol est gris : {below:?}");
     camera.resize(UVec2::new(500, 300));
     assert_eq!(camera.shoot(&Picture::default()).dimensions(), (500, 300));
+}
+
+/// Une carte graphique interpole à sa façon : sur une Radeon, un sol fait d'un seul grand carré était en escalier.
+#[test]
+#[ignore = "carte graphique"]
+fn every_tile_of_the_ground_is_where_a_ray_meets_it() {
+    let size = UVec2::new(1280, 720);
+    let mut picture = Picture::default();
+    picture.view = View { eye: Vec3::new(3.3, 1.65, -7.1), yaw: 0.7, pitch: -0.45, ..picture.view };
+    let image = Camera::new(Catalog::default(), size).shoot(&picture);
+    let half_height = (picture.view.vertical_fov / 2.0).tan();
+    // Où un rayon rencontre le sol, en cases.
+    let tile = |x: f32, y: f32| {
+        let [width, height] = size.as_vec2().to_array();
+        let across = (2.0 * x / width - 1.0) * half_height * width / height;
+        let way = picture.view.rotation() * Vec3::new(across, (1.0 - 2.0 * y / height) * half_height, -1.0);
+        let ground = picture.view.eye - way * (picture.view.eye.y / way.y);
+        (way.y < 0.0).then_some(ground.xz() / 2.0)
+    };
+    // Les clartés vues sur les cases d'une couleur, sur celles de l'autre, et sur les lignes entre elles.
+    let mut seen: [Vec<u8>; 3] = Default::default();
+    for (x, y, pixel) in image.enumerate_pixels() {
+        let (x, y) = (x as f32, y as f32);
+        let corners = [(x, y), (x + 1.0, y), (x, y + 1.0), (x + 1.0, y + 1.0)].map(|(x, y)| {
+            let place = tile(x, y).filter(|place| place.distance(picture.view.eye.xz() / 2.0) < 6.0)?;
+            let gaps = (place - place.round()).abs();
+            let axis = gaps.min_position();
+            // Dans une ligne, ou dans une case ; à un cheveu du bord, on ne se prononce pas.
+            match gaps[axis] {
+                gap if gap < 0.007 => Some((2, axis, place.round()[axis] as i32, 0)),
+                gap if gap > 0.008 => {
+                    let IVec2 { x, y } = place.floor().as_ivec2();
+                    Some(((x + y).rem_euclid(2) as usize, 0, x, y))
+                }
+                _ => None,
+            }
+        });
+        // Le pixel est tout entier dans cette case ou dans cette ligne.
+        if let [Some(first), ..] = corners
+            && corners.iter().all(|corner| *corner == Some(first))
+        {
+            seen[first.0].push(pixel[1]);
+        }
+    }
+    let [dark, light, lines] = seen.map(|mut kind| {
+        kind.sort_unstable();
+        assert!(kind.len() > 1000, "le test ne prouve rien");
+        (kind[0], kind[kind.len() - 1])
+    });
+    let (dark, light) = if dark.0 < light.0 { (dark, light) } else { (light, dark) };
+    assert!(dark.1 < light.0 && light.1 < lines.0, "sombres {dark:?}, claires {light:?}, lignes {lines:?}");
 }
 
 #[test]

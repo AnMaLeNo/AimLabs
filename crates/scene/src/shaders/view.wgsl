@@ -8,14 +8,17 @@ struct View {
     shadow_from_world: mat4x4f,
     // La partie de la carte qui revient à cette vue : un coin, le coin opposé.
     shadow_bounds: vec4f,
-    // Le rayon qui part de l'œil : au milieu de l'image, et jusqu'au bord droit et au bord haut.
-    forward: vec3f,
+    // Le rayon qui part de l'œil par le coin de la texture, et ce qu'il gagne à chaque pixel vers la droite et vers le bas :
+    // voir `ray_at`.
+    first_ray: vec3f,
     // Côté d'une case de la carte des ombres, en mètres.
     shadow_cell: f32,
-    right: vec3f,
+    across: vec3f,
     fog: f32,
-    up: vec3f,
+    down: vec3f,
     exposure: f32,
+    // La profondeur du sol, d'un bord à l'autre de l'écran : ce qu'elle gagne en x, en y, et ce qu'elle vaut au milieu.
+    ground_depth: vec3f,
     eye: vec3f,
     toward_sun: vec3f,
     sun: vec3f,
@@ -50,6 +53,12 @@ struct Instance {
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var<storage, read> instances: array<Instance>;
 @group(0) @binding(2) var<storage, read> joints: array<Placement>;
+
+// Le rayon qui part de l'œil et traverse ce pixel ; sa longueur est celle d'un mètre de profondeur. Il se calcule au lieu
+// de s'interpoler : chaque carte graphique interpole à sa façon.
+fn ray_at(pixel: vec2f) -> vec3f {
+    return view.first_ray + pixel.x * view.across + pixel.y * view.down;
+}
 
 fn place(by: Placement, point: vec4f) -> vec3f {
     return vec3f(dot(by.x, point), dot(by.y, point), dot(by.z, point));
