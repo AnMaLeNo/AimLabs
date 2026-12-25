@@ -13,6 +13,8 @@ pub struct Sitting {
     pub by_person: bool,
     /// Elle a été lancée pendant que l'interface était ouverte : on y reviendra.
     pub from_interface: bool,
+    /// On a dit au joueur que quelque chose a pu la fausser.
+    pub warned: bool,
     /// Secondes depuis 1970.
     started_at: u64,
     /// Le programme qui la passe, tel qu'on l'a vu en dernier : il peut partir avant la fin.
@@ -25,7 +27,16 @@ pub struct Sitting {
 impl Sitting {
     pub fn begin(by_person: bool, from_interface: bool) -> Self {
         let started_at = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
-        Self { by_person, from_interface, started_at, bot: None, latencies: Vec::new(), frames: 0, seconds: 0.0 }
+        Self {
+            by_person,
+            from_interface,
+            warned: false,
+            started_at,
+            bot: None,
+            latencies: Vec::new(),
+            frames: 0,
+            seconds: 0.0,
+        }
     }
 
     /// Une image de plus, `seconds` après la précédente, pendant que l'épreuve se joue.

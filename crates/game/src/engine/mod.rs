@@ -108,9 +108,14 @@ impl Engine {
         self.capture.take_finished()
     }
 
-    /// Combien de modèles de la dernière image se chargent encore.
-    pub fn loading(&self) -> usize {
-        self.app.world().resource::<Scene>().loading()
+    /// Des modèles de la dernière image se chargent encore : des mannequins tiennent leur place.
+    pub fn is_loading(&self) -> bool {
+        self.app.world().resource::<Scene>().loading() > 0
+    }
+
+    /// Les modèles qui n'ont pas pu être chargés depuis le dernier appel : des phrases à montrer telles quelles.
+    pub fn take_troubles(&self) -> Vec<String> {
+        self.app.world().resource::<Scene>().take_troubles()
     }
 
     /// La forme d'un personnage de la dernière image, dans la pose où elle le montre. Une à deux millisecondes de calcul.

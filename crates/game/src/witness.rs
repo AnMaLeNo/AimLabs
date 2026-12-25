@@ -70,7 +70,7 @@ fn keep(name: &str, [width, height]: [u32; 2], rgba: &[u8]) {
     let file = std::fs::File::create(folder.join(format!("{name}.png"))).unwrap();
     let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), width, height);
     encoder.set_color(png::ColorType::Rgb);
-    let rgb: Vec<u8> = rgba.chunks_exact(4).flat_map(|pixel| &pixel[..3]).copied().collect();
+    let rgb: Vec<u8> = rgba.as_chunks::<4>().0.iter().flat_map(|pixel| &pixel[..3]).copied().collect();
     encoder.write_header().unwrap().write_image_data(&rgb).unwrap();
 }
 
@@ -78,21 +78,22 @@ mod tests {
     use std::sync::Arc;
 
     use aimlabs_assets::Catalog;
-    use aimlabs_bridge::Server;
+    use aimlabs_bridge::{Bot, Picture as Label, Server, View, Vision};
     use aimlabs_core::bench::{AimHeight, BenchConfig, CrossingConfig};
     use aimlabs_core::bot::Tone;
     use aimlabs_core::control::{BenchSnapshot, BenchStep, Stats};
     use aimlabs_core::roster::Roster;
     use aimlabs_core::settings::{Crosshair, Loadout, Settings, Stage};
     use aimlabs_core::sim::{Sim, Step};
+    use aimlabs_core::view::focal;
     use aimlabs_scene::{Gesture, Hands, Picture};
     use glam::Vec2;
 
     use super::*;
     use crate::clock::Clock;
     use crate::engine::Engine;
-    use crate::hud::{Bot, Card, Placed, Strike};
-    use crate::play::Shown;
+    use crate::hud::{Bot as Player, Card, Placed, Shape, Strike};
+    use crate::play::{Cut, Shown};
 
     fn busy() -> Hud {
         Hud {
@@ -100,8 +101,9 @@ mod tests {
             marker: Some((Strike::Head, 0.02)),
             fps: 1043.0,
             stats: Stats { shots: 214, hits: 187, headshots: 41, kills: 66 },
-            bot: Some(Bot { name: "Débutant".into(), armed: true, latency: Some(4.31) }),
+            bot: Some(Player { name: "Débutant".into(), armed: true, latency: Some(4.31) }),
             recording: Some(83.0),
+            loading: false,
             drawings: vec![
                 Placed::Box {
                     corner: Vec2::new(700.3, 250.6),
@@ -146,6 +148,12 @@ mod tests {
         Picture { hands: Some(hands), ..crate::play::picture_of(&sim, 2.0) }
     }
 
+    fn open(graphics: &Graphics, size: [u32; 2]) -> (Engine, Arc<Server>) {
+        let server = Arc::new(Server::open(0, false, || 0.0).unwrap());
+        let catalog = Catalog::open(MODELS).unwrap();
+        (Engine::new(graphics.clone(), catalog, server.clone(), Clock::start(), size).unwrap(), server)
+    }
+
     /// Cette image, une fois tous ses modèles chargés.
     fn drawn(engine: &mut Engine, picture: &Picture) -> ScreenTexture {
         loop {
@@ -153,7 +161,7 @@ mod tests {
             if let Some(drawn) = engine.draw(Shown { picture: picture.clone(), cut: None }) {
                 let screen = drawn.screen.clone();
                 engine.await_image(drawn, false);
-                if engine.loading() == 0 {
+                if !engine.is_loading() {
                     return screen;
                 }
             }
@@ -167,9 +175,7 @@ mod tests {
         let (graphics, _) = Graphics::open(None).unwrap();
         println!("{}", graphics.name());
         for (size, density) in [([1280, 720], 1.0), ([2560, 1440], 1.0), ([2560, 1600], 2.0)] {
-            let server = Arc::new(Server::open(0, false, || 0.0).unwrap());
-            let catalog = Catalog::open(MODELS).unwrap();
-            let mut engine = Engine::new(graphics.clone(), catalog, server, Clock::start(), size).unwrap();
+            let (mut engine, _) = open(&graphics, size);
             let game = drawn(&mut engine, &picture(Stage::Range));
             let name = format!("{}x{}@{density}", size[0], size[1]);
             keep(&format!("partie-{name}"), size, &painted(&graphics, &game, density, &busy()));
@@ -184,5 +190,118 @@ mod tests {
             };
             keep(&format!("pause-{name}"), size, &painted(&graphics, &game, density, &paused));
         }
+    }
+
+    /// Ce que reçoit un programme qui demande à voir cela, et la même image lue sur la carte graphique.
+    fn received(graphics: &Graphics, size: [u32; 2], vision: Vision) -> (Vec<u8>, View, Vec<u8>) {
+        let (mut engine, server) = open(graphics, size);
+        let picture = picture(Stage::Range);
+        let screen = drawn(&mut engine, &picture);
+        let address = server.address().to_string();
+        let bot = std::thread::spawn(move || {
+            let mut game = Bot::new("Témoin").sees(vision).game(&address).connect().unwrap();
+            let frame = game.next_frame().unwrap().unwrap();
+            frame.pixels().to_vec()
+        });
+        let cutting = loop {
+            if let Some(cutting) = server.view(size, focal(size[1])) {
+                break cutting;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        };
+        let label = Label {
+            id: 1,
+            time: 0.0,
+            captured_at: 0.0,
+            image: cutting.image,
+            yaw: 0.0,
+            pitch: 0.0,
+            armed: false,
+            truth: None,
+        };
+        engine.wait_for_room().unwrap();
+        let drawn = engine.draw(Shown { picture, cut: Some(Cut { cutting, label }) }).unwrap();
+        engine.await_image(drawn, false);
+        (bot.join().unwrap(), cutting, read(graphics, &screen.texture))
+    }
+
+    #[test]
+    #[ignore = "carte graphique"]
+    fn the_program_sees_the_very_pixels_of_the_screen() {
+        let (graphics, _) = Graphics::open(None).unwrap();
+        // Une largeur dont les lignes ne sont pas alignées, et un écran de taille impaire.
+        for (size, side) in [([1280, 720], 384), ([1281, 721], 251)] {
+            let (pixels, View { origin, region, .. }, screen) = received(&graphics, size, Vision::square(side));
+            let row = |y: u32| {
+                let start = 4 * ((origin[1] + y) * size[0] + origin[0]) as usize;
+                screen[start..][..4 * region[0] as usize].as_chunks::<4>().0
+            };
+            let expected: Vec<u8> = (0..region[1]).flat_map(row).flat_map(|pixel| &pixel[..3]).copied().collect();
+            assert!(expected.iter().any(|byte| *byte != expected[0]), "l'image est vide");
+            assert!(pixels == expected, "les pixels de {size:?} diffèrent");
+        }
+    }
+
+    #[test]
+    #[ignore = "carte graphique"]
+    fn a_coarser_image_is_the_mean_light_of_the_screen() {
+        const LIGHT: fn(u8) -> f64 = |byte| {
+            let value = f64::from(byte) / 255.0;
+            if value <= 0.04045 { value / 12.92 } else { ((value + 0.055) / 1.055).powf(2.4) }
+        };
+        let (graphics, _) = Graphics::open(None).unwrap();
+        // Réduite d'un facteur entier, puis d'un facteur qui coupe des pixels en deux.
+        for (vision, expected) in [(Vision::whole(320, 180), [320, 180]), (Vision::whole(500, 500), [500, 281])] {
+            let size = [1280, 720];
+            let (pixels, View { image, .. }, screen) = received(&graphics, size, vision);
+            let (width, height) = (image.width as usize, image.height as usize);
+            assert_eq!([image.width, image.height], expected);
+            let light: Vec<f64> = screen.iter().map(|byte| LIGHT(*byte)).collect();
+            let (step_x, step_y) = (1280.0 / width as f64, 720.0 / height as f64);
+            for (x, y) in [(0, 0), (width / 2, height / 2), (width * 3 / 4, height * 7 / 8), (width - 1, height - 1)] {
+                for color in 0..3 {
+                    let (left, top) = (x as f64 * step_x, y as f64 * step_y);
+                    let mut sum = 0.0;
+                    for row in top as usize..((top + step_y).ceil() as usize).min(720) {
+                        let tall = (top + step_y).min(row as f64 + 1.0) - top.max(row as f64);
+                        for column in left as usize..((left + step_x).ceil() as usize).min(1280) {
+                            let wide = (left + step_x).min(column as f64 + 1.0) - left.max(column as f64);
+                            sum += light[4 * (row * 1280 + column) + color] * wide * tall;
+                        }
+                    }
+                    let mean = sum / (step_x * step_y);
+                    let byte = if mean <= 0.0031308 { mean * 12.92 } else { 1.055 * mean.powf(1.0 / 2.4) - 0.055 };
+                    let got = f64::from(pixels[3 * (y * width + x) + color]);
+                    assert!((got - byte * 255.0).abs() <= 1.0, "({x}, {y}) : {got} au lieu de {}", byte * 255.0);
+                }
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "carte graphique"]
+    fn the_player_sees_the_same_image_under_the_hud() {
+        let (graphics, _) = Graphics::open(None).unwrap();
+        let size = [1280, 720];
+        let (mut engine, _) = open(&graphics, size);
+        let game = drawn(&mut engine, &picture(Stage::Range));
+        let (before, after) = (read(&graphics, &game.texture), painted(&graphics, &game, 1.0, &busy()));
+        let mut canvas = Canvas::new(hud::scale(size, 1.0));
+        hud::compose(&mut canvas, size, &busy());
+        let covered = |x: f32, y: f32| {
+            canvas.shapes.iter().any(|Shape { frame: [left, top, width, height], .. }| {
+                (*left..left + width).contains(&x) && (*top..top + height).contains(&y)
+            })
+        };
+        let mut changed = 0;
+        for (index, (before, after)) in before.as_chunks::<4>().0.iter().zip(after.as_chunks::<4>().0).enumerate() {
+            let (x, y) = ((index % 1280) as f32 + 0.5, (index / 1280) as f32 + 0.5);
+            if covered(x, y) {
+                changed += u32::from(before != after);
+            } else {
+                assert_eq!(before[..3], after[..3], "le pixel ({x}, {y}) a changé");
+            }
+        }
+        assert!(changed > 5000, "le HUD ne se voit pas : {changed} pixels");
     }
 }

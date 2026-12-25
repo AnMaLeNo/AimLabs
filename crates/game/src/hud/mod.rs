@@ -77,6 +77,8 @@ pub struct Hud {
     pub bot: Option<Bot>,
     /// Durée de la partie qui s'enregistre, en secondes.
     pub recording: Option<f32>,
+    /// Des modèles se chargent encore.
+    pub loading: bool,
     pub drawings: Vec<Placed>,
     pub bench: Option<BenchSnapshot>,
     pub card: Option<Card>,
@@ -271,6 +273,11 @@ fn banner(canvas: &mut Canvas, hud: &Hud) -> f32 {
     }
     game.word(Style::Strong, INK, decimal(hud.fps, 0)).word(Style::Text, INK_ON_SKY, "i/s");
     cells.push(game);
+    if hud.loading {
+        let mut row = Row::new();
+        row.word(Style::Text, INK, "Chargement des modèles");
+        cells.push(row);
+    }
     if let Some(bot) = &hud.bot {
         let mut row = Row::new();
         let (color, state) = if bot.armed { (TRACER, "armé") } else { (INK_ON_SKY, "désarmé") };
@@ -380,5 +387,72 @@ fn tell(canvas: &mut Canvas, center: Vec2, card: &Card) {
             canvas.fill(side, PAGE.faded(0.7));
         }
         canvas.write(Vec2::new(left + edge, baseline), Style::Strong, PAGE, key);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SCREEN: [u32; 2] = [1280, 720];
+
+    fn composed(hud: &Hud) -> Vec<Shape> {
+        let mut canvas = Canvas::new(scale(SCREEN, 1.0));
+        compose(&mut canvas, SCREEN, hud);
+        canvas.shapes
+    }
+
+    fn covers(shapes: &[Shape], [x, y]: [f32; 2]) -> bool {
+        shapes.iter().any(|Shape { frame: [left, top, width, height], .. }| {
+            (*left..left + width).contains(&x) && (*top..top + height).contains(&y)
+        })
+    }
+
+    #[test]
+    fn the_middle_of_the_screen_stays_free() {
+        let center = Vec2::new(640.0, 360.0);
+        let marker = Some((Strike::Kill, 0.0));
+        let shapes = composed(&Hud { marker, ..Hud::default() });
+        let around = shapes.iter().filter(|shape| shape.kind == Shape::STROKE && shape.frame[1] > 300.0);
+        let gaps = around.map(|shape| {
+            let [x, y, ..] = shape.place;
+            Vec2::new(x, y).distance(center) - shape.halo_width
+        });
+        let gaps: Vec<f32> = gaps.collect();
+        // Quatre branches du réticule, quatre de la marque : une cible lointaine tient au milieu.
+        assert_eq!(gaps.len(), 8);
+        assert!(gaps.iter().all(|gap| *gap >= 3.0), "{gaps:?}");
+    }
+
+    #[test]
+    fn a_strike_fades_away() {
+        let color = |hud: &Hud| composed(hud).iter().filter(|shape| shape.kind == Shape::STROKE).count();
+        let still = color(&Hud::default());
+        assert_eq!(color(&Hud { marker: Some((Strike::Body, 0.1)), ..Hud::default() }), still + 4);
+        assert_eq!(color(&Hud { marker: Some((Strike::Body, MARKER_TIME)), ..Hud::default() }), still);
+    }
+
+    #[test]
+    fn a_card_hides_what_only_serves_to_aim() {
+        let card = Card { title: "En pause".into(), lines: Vec::new(), action: None };
+        let shapes = composed(&Hud { card: Some(card), marker: Some((Strike::Head, 0.0)), ..Hud::default() });
+        assert!(shapes.iter().all(|shape| shape.color != RETICLE && shape.color != TRACER));
+        assert!(covers(&shapes, [640.0, 360.0]));
+    }
+
+    #[test]
+    fn the_hud_grows_with_the_window_and_the_density() {
+        assert_eq!((scale([1280, 720], 1.0), scale([2560, 1440], 2.0)), (1.0, 2.0));
+        assert!(scale([2560, 1440], 1.0) > 1.2 && scale([7680, 4320], 1.0) < 1.3);
+    }
+
+    #[test]
+    fn what_is_foreseen_is_dashed_and_a_huge_shape_stays_cheap() {
+        let line = |tone, length: f32| Placed::Line { from: Vec2::ZERO, to: Vec2::new(length, 0.0), tone };
+        let count = |placed| composed(&Hud { drawings: vec![placed], ..Hud::default() }).len();
+        let nothing = composed(&Hud::default()).len();
+        assert_eq!(count(line(Tone::Chosen, 70.0)), nothing + 1);
+        assert_eq!(count(line(Tone::Predicted, 70.0)), nothing + 10);
+        assert!(count(line(Tone::Predicted, 1e9)) < nothing + 500);
     }
 }

@@ -103,6 +103,7 @@ fn next_image(play: &mut Play, engine: &mut Engine) -> Option<Drawn> {
     {
         play.set_shape(figure, shape);
     }
+    play.hear_scene(engine.is_loading(), engine.take_troubles());
     let shown = play.step(engine.size());
     engine.draw(shown)
 }

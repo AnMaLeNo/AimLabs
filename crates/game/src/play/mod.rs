@@ -71,6 +71,8 @@ pub struct Play<'lab> {
     /// Le programme est armé pour de bon, sans compter la touche qu'on tient.
     armed: bool,
     quitting: bool,
+    /// Des mannequins tiennent la place de modèles qui se chargent.
+    loading: bool,
 
     /// Le programme connecté, tel qu'on l'a vu en dernier.
     bot: Option<BotStatus>,
@@ -146,6 +148,7 @@ impl<'lab> Play<'lab> {
             playing: false,
             armed: false,
             quitting: false,
+            loading: false,
             bot: None,
             bench: None,
             sitting: None,
@@ -234,7 +237,12 @@ impl<'lab> Play<'lab> {
         let Some(sitting) = &mut self.sitting else { return };
         match self.sim.bench() {
             Some(bench) if bench.step == BenchStep::WaitingForBot => {}
-            Some(_) => sitting.frame(seconds),
+            Some(bench) => {
+                sitting.frame(seconds);
+                if self.loading && bench.step != BenchStep::Settling && !std::mem::replace(&mut sitting.warned, true) {
+                    self.lab.log(TOO_EARLY);
+                }
+            }
             None => {
                 let back_to_interface = sitting.from_interface;
                 self.sitting = None;
@@ -280,6 +288,14 @@ impl<'lab> Play<'lab> {
         self.next_shape = self.last_step + SHAPE_EVERY;
         let index = nearest(self.sim.view(), self.sim.targets().iter().map(|target| target.position))?;
         Some((index, self.neutral.get(index)?.clone()))
+    }
+
+    /// Où en sont les modèles que montre la scène, et ce qui n'a pas pu l'être.
+    pub fn hear_scene(&mut self, loading: bool, troubles: Vec<String>) {
+        self.loading = loading;
+        for trouble in troubles {
+            self.lab.log(trouble);
+        }
     }
 
     pub fn set_shape(&mut self, target: usize, shape: Shape) {
@@ -529,6 +545,7 @@ impl<'lab> Play<'lab> {
                 latency: bot.latency.map(|latency| latency.total),
             }),
             recording: self.sim.recording_seconds(),
+            loading: self.loading,
             drawings: drawings.unwrap_or_default(),
             bench: self.bench.clone(),
             card,
@@ -612,6 +629,8 @@ pub fn picture_of(sim: &Sim, now: f64) -> Picture {
     }
 }
 
+const TOO_EARLY: &str = "L'épreuve a commencé avant que tous les modèles soient chargés : ses premiers essais ont montré \
+                         un mannequin. Recommence-la.";
 const NOBODY: &str = "Aucun programme de visée n'est connecté.";
 
 /// L'état du jeu avant la première image.
