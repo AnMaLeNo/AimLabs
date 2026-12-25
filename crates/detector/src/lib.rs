@@ -20,7 +20,8 @@
 //! # Ce qu'il dit
 //!
 //! * [`Seen::center`] : ce qu'il y a au point exact du réticule, en deux probabilités. C'est la question qui décide d'un tir,
-//!   et le réseau l'a apprise telle quelle : un programme qui tire au-dessus de 0,8 se trompe une fois sur cinq au pire.
+//!   et le réseau l'a apprise telle quelle. Mesuré autour de têtes de 3 à 90 m : quand il dit « tête » à plus de 80 %, il se
+//!   trompe trois fois sur cent.
 //! * [`Seen::people`] : chaque personne, son corps, sa tête, le point où la viser.
 //! * [`Seen::row`] : de où à où va quelqu'un sur une ligne, à une fraction de pixel. D'une image à la suivante, de quoi
 //!   calculer à quel instant il passera sous le réticule.
