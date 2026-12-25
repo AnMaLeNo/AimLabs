@@ -247,9 +247,10 @@ fn a_result_of_a_program_says_which_one_and_with_what() {
     let _bot = watcher(&play);
     until(&mut play, |play| play.sim.stats().shots > 0 || play.ending.is_some());
     let run = play.take_ending().unwrap().unwrap();
-    let RunPlayer::Bot { name, version, params, remote } = run.player else { panic!("{:?}", run.player) };
+    let RunPlayer::Bot { name, version, params, values, remote } = run.player else { panic!("{:?}", run.player) };
     assert_eq!((name.as_str(), version.as_str(), remote), ("Veilleur", "7", false));
-    assert_eq!(params["margin"], ParamValue::Number(0.5));
+    assert_eq!((params.len(), &values["margin"]), (2, &ParamValue::Number(0.5)));
+    assert_eq!((run.conditions.region, run.conditions.image), (Some([64, 64]), Some([64, 64])));
     assert!(run.conditions.latency.is_some_and(|latency| latency.total > 0.0));
 }
 

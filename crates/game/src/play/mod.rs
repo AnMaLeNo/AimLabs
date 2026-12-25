@@ -359,6 +359,8 @@ impl<'lab> Play<'lab> {
             view: self.screen,
             gpu: self.gpu.clone(),
             fps: self.pace.fps,
+            region: None,
+            image: None,
             latency: None,
         }
     }

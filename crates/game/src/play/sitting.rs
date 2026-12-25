@@ -1,6 +1,7 @@
 //! Une épreuve en train d'être passée : ce qu'il faut en retenir pour que son résultat dise dans quelles conditions il a
 //! été obtenu.
 
+use std::collections::BTreeMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use aimlabs_bridge::BotStatus;
@@ -56,22 +57,36 @@ impl Sitting {
     /// Le résultat, sans nom : c'est le labo qui le donne.
     pub fn conclude(&self, outcome: BenchOutcome, conditions: RunConditions) -> Run {
         let fps = if self.seconds > 0.0 { (self.frames as f64 / self.seconds) as f32 } else { conditions.fps };
-        let player = match (outcome.player, self.bot.clone()) {
+        let mut conditions = RunConditions { fps, ..conditions };
+        let player = match (outcome.player, &self.bot) {
             (BenchPlayer::Human, _) => RunPlayer::Human,
             (BenchPlayer::Oracle, _) => RunPlayer::Oracle,
-            (BenchPlayer::Bot, bot) => {
-                let (name, version, params, remote) =
-                    bot.map(|bot| (bot.name, bot.version, bot.values, bot.remote)).unwrap_or_default();
-                RunPlayer::Bot { name, version, params, remote }
+            (BenchPlayer::Bot, None) => RunPlayer::Bot {
+                name: String::new(),
+                version: String::new(),
+                params: Vec::new(),
+                values: BTreeMap::new(),
+                remote: false,
+            },
+            (BenchPlayer::Bot, Some(bot)) => {
+                conditions.region = bot.view.map(|view| view.region);
+                conditions.image = bot.view.map(|view| [view.image.width, view.image.height]);
+                conditions.latency = median(&self.latencies);
+                RunPlayer::Bot {
+                    name: bot.name.clone(),
+                    version: bot.version.clone(),
+                    params: bot.params.clone(),
+                    values: bot.values.clone(),
+                    remote: bot.remote,
+                }
             }
         };
-        let latency = if outcome.player == BenchPlayer::Bot { median(&self.latencies) } else { None };
         Run {
             id: String::new(),
             started_at: self.started_at,
             seconds: outcome.seconds,
             player,
-            conditions: RunConditions { fps, latency, ..conditions },
+            conditions,
             bench: outcome.bench,
             result: outcome.result,
             headline: outcome.headline,
@@ -98,10 +113,9 @@ fn median(latencies: &[Latency]) -> Option<Latency> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
-
+    use aimlabs_bridge::{ImageGeometry, View};
     use aimlabs_core::bench::{BenchConfig, BenchResult, CrossingConfig, CrossingResult, Headline, HeadlineUnit};
-    use aimlabs_core::params::ParamValue;
+    use aimlabs_core::params::{ParamKind, ParamSpec, ParamValue};
     use aimlabs_core::settings::Rules;
 
     use super::*;
@@ -124,6 +138,8 @@ mod tests {
             view: [2560, 1440],
             gpu: "Une carte".into(),
             fps: 60.0,
+            region: None,
+            image: None,
             latency: None,
         }
     }
@@ -134,9 +150,20 @@ mod tests {
             version: "2".into(),
             host: "ici".into(),
             remote: true,
-            params: Vec::new(),
+            params: vec![ParamSpec {
+                id: "fire".into(),
+                label: "Tirer".into(),
+                help: String::new(),
+                kind: ParamKind::Toggle,
+                default: ParamValue::Toggle(false),
+                key: None,
+            }],
             values: BTreeMap::from([("fire".to_owned(), ParamValue::Toggle(true))]),
-            view: None,
+            view: Some(View {
+                origin: [1088, 528],
+                region: [384, 384],
+                image: ImageGeometry { width: 96, height: 96, focal: 235.0 },
+            }),
             frames_per_second: 400.0,
             latency: Some(Latency { total, ..Latency::default() }),
             commands: 0,
@@ -155,9 +182,10 @@ mod tests {
             sitting.frame(0.002);
         }
         let run = sitting.conclude(outcome(BenchPlayer::Bot), conditions());
-        let RunPlayer::Bot { name, version, params, remote } = run.player else { panic!("{:?}", run.player) };
+        let RunPlayer::Bot { name, version, params, values, remote } = run.player else { panic!("{:?}", run.player) };
         assert_eq!((name.as_str(), version.as_str(), remote), ("Tireur", "2", true));
-        assert_eq!(params["fire"], ParamValue::Toggle(true));
+        assert_eq!((params[0].label.as_str(), &values["fire"]), ("Tirer", &ParamValue::Toggle(true)));
+        assert_eq!((run.conditions.region, run.conditions.image), (Some([384, 384]), Some([96, 96])));
         assert!((run.conditions.fps - 500.0).abs() < 0.1);
         assert_eq!(run.conditions.latency.unwrap().total, 5.0);
         assert_eq!((run.seconds, run.headline.value), (42.0, 12.5));
@@ -170,7 +198,7 @@ mod tests {
             let mut sitting = Sitting::begin(false, false);
             sitting.note(Some(bot(4.0)));
             let run = sitting.conclude(outcome(player), conditions());
-            assert_eq!((run.player, run.conditions.latency), (expected, None));
+            assert_eq!((run.player, run.conditions), (expected, conditions()));
         }
     }
 }
