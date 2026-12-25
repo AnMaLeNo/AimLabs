@@ -12,7 +12,7 @@ use crate::lab;
 
 #[derive(Args)]
 pub struct PlayArgs {
-    /// Lance ce bot avec le jeu (le nom de son dossier dans bots/)
+    /// Lance ce bot avec le jeu (son nom dans bots/)
     #[arg(long, value_name = "BOT")]
     bot: Option<String>,
     /// Port de l'interface ; un autre est pris s'il est occupé [par défaut : 4646]

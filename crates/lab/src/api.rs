@@ -3,24 +3,26 @@
 //! | | |
 //! |---|---|
 //! | `GET /api/lab` | [`LabInfo`] |
-//! | `GET /api/live` (WebSocket) | une suite de [`LiveMessage`] ; à l'ouverture, un de chaque sorte (sauf `runSaved` et `sessionSaved`, qui ne sont pas des états mais des évènements) |
-//! | `GET /api/vision` (WebSocket) | ce que voit le programme : une image JPEG et ses dessins, voir [`VisionMeta`] |
+//! | `POST /api/lab/code` | change le code qui ouvre l'interface aux autres machines : elles sortent toutes, sauf celle qui le demande |
+//! | `GET /api/live` (WebSocket) | une suite de [`LiveMessage`] ; à l'ouverture, un de chaque état, puis ce qui change et ce qui arrive |
+//! | `GET /api/vision` (WebSocket) | ce que voit le bot : une image JPEG et ses dessins, voir [`VisionMeta`] |
 //! | `POST /api/game` | une `GameCommand` ; 409 et [`Refusal`] si le jeu ne peut pas |
 //! | `POST /api/bench/plan` | reçoit une `BenchConfig`, rend son `BenchPlan` ; 422 et [`Refusal`] si elle ne peut pas se jouer. Il n'y a pas besoin de jeu |
-//! | `POST /api/bots/{id}/start`, `POST /api/bots/stop` | lance un programme (un seul à la fois), l'arrête ; répond quand c'est fait |
+//! | `POST /api/bots` | crée un bot à partir de l'exemple ([`NewBot`]) : il est dans `botsDir`, dans le dossier de ce nom ; 422 si le nom ne va pas, 409 s'il est pris |
+//! | `POST /api/bots/{id}/start`, `POST /api/bots/stop` | lance un bot (un seul à la fois), l'arrête ; répond quand c'est fait |
 //! | `GET /api/runs` | `RunSummary[]`, les plus récents d'abord |
 //! | `GET /api/runs/{id}`, `DELETE /api/runs/{id}` | `Run` |
-//! | `GET /api/sessions` | `SessionSummary[]`, les plus récentes d'abord |
-//! | `GET /api/sessions/{id}`, `DELETE /api/sessions/{id}` | `BehaviorReport` ; 409 pour supprimer une partie de la référence |
-//! | `GET /api/reference`, `PUT /api/reference` | `Reference` ; `PUT` reçoit [`ReferenceChoice`] |
+//! | `GET /api/sessions` | `SessionSummary[]`, les plus récentes d'abord, celle qui s'enregistre comprise |
+//! | `GET /api/sessions/{id}`, `DELETE /api/sessions/{id}` | `BehaviorReport` ; 409 pour supprimer une partie de la référence, ou qui s'enregistre encore |
+//! | `GET /api/reference`, `PUT /api/reference` | `Reference` ; `PUT` reçoit [`ReferenceChoice`], 409 si une des parties s'enregistre encore |
 //! | `GET /api/detector` | [`DetectorOverview`] |
-//! | `POST /api/detector/training`, `DELETE /api/detector/training` | lance ([`TrainingRequest`]) ou arrête un entraînement, ou efface l'échec du dernier |
+//! | `POST /api/detector/training`, `DELETE /api/detector/training` | lance ([`TrainingRequest`]) ou arrête un entraînement, ou efface l'échec du dernier. Arrêté puis redemandé à l'identique, il reprend où il en était |
 //! | `DELETE /api/detector/models/{id}` | |
 //! | `GET /?code=…` | depuis une autre machine : pose un témoin et ramène à `/` ; sans lui, tout répond 401 |
 //!
 //! Une demande sans réponse à donner rend 204. Toute erreur est un [`Refusal`] en JSON, avec un code HTTP qui dit de
-//! quelle sorte : 401 il faut le code, 403 la demande vient d'ailleurs que de l'interface, 404 cela n'existe pas, 409 pas
-//! maintenant, 422 la demande n'a pas de sens.
+//! quelle sorte : 401 il faut le code, 403 la demande vient d'ailleurs que de l'interface, 404 cela n'existe pas, 408 la
+//! suite n'est pas arrivée, 409 pas maintenant, 422 la demande n'a pas de sens.
 
 use aimlabs_core::behavior::SessionSummary;
 use aimlabs_core::bot::DrawnShape;
@@ -40,6 +42,8 @@ pub struct LabInfo {
     pub weapons: Vec<WeaponInfo>,
     /// Où sont gardés les résultats, les parties et les modèles.
     pub data_dir: String,
+    /// Où sont les bots : `<id>/`, ou `<id>.toml` pour un programme rangé ailleurs.
+    pub bots_dir: String,
     /// Où ouvrir l'interface depuis une autre machine, code compris. Vide si ce n'est pas permis.
     pub remote_urls: Vec<String>,
 }
@@ -88,20 +92,31 @@ pub enum LiveMessage {
         reset: bool,
         lines: Vec<LogLine>,
     },
-    /// Un résultat vient d'être enregistré.
-    RunSaved {
-        run: RunSummary,
-    },
-    /// Une partie vient d'être gardée, ou ce qu'en dit la liste a changé : sa note, sa place dans la référence.
-    SessionSaved {
-        session: SessionSummary,
-    },
     Detector {
         overview: DetectorOverview,
     },
+    /// De même, pour ce qu'écrivent la compilation de l'entraînement puis l'entraînement.
+    TrainingLog {
+        reset: bool,
+        lines: Vec<LogLine>,
+    },
+    /// Un évènement : une épreuve vient de donner un résultat, qui se lit désormais.
+    RunSaved {
+        run: RunSummary,
+    },
+    /// Un évènement : une partie commence à s'enregistrer, avance ou se finit, ou ce qu'en dit la liste a changé (sa note,
+    /// sa place dans la référence). Elle remplace ce qu'on savait d'elle.
+    SessionSaved {
+        session: SessionSummary,
+    },
+    /// Un évènement : ce que la personne doit savoir, où qu'elle en soit, en quelques phrases à montrer telles quelles
+    /// jusqu'à ce qu'elle les ferme. Dit une seule fois : aux pages ouvertes, sinon à la première qui s'ouvre.
+    Notice {
+        text: String,
+    },
 }
 
-/// Un programme de visée que le labo sait lancer.
+/// Un bot que le labo sait lancer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export_to = "types.ts")]
@@ -155,6 +170,15 @@ pub struct VisionMeta {
     pub shapes: Vec<DrawnShape>,
 }
 
+/// Un bot à créer. Son nom sera aussi celui de son dossier : des minuscules, des chiffres et des tirets, en commençant par
+/// une lettre.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export_to = "types.ts")]
+pub struct NewBot {
+    pub name: String,
+}
+
 /// Les parties qui font la référence humaine.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -169,6 +193,8 @@ pub struct ReferenceChoice {
 pub struct DetectorOverview {
     pub models: Vec<ModelInfo>,
     pub training: Option<TrainingStatus>,
+    /// Pourquoi cette machine ne peut pas entraîner de modèle en ce moment, en une phrase à montrer. `null` : elle le peut.
+    pub obstacle: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -221,12 +247,24 @@ pub struct TrainingRequest {
 #[ts(export_to = "types.ts")]
 pub struct TrainingStatus {
     pub request: TrainingRequest,
+    pub state: TrainingState,
     pub step: u32,
     pub steps_per_second: f32,
     /// L'erreur au fil des pas : `[pas, erreur]`.
     pub loss: Vec<[f32; 2]>,
     pub evaluation: Vec<EvaluationRow>,
-    pub failure: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export_to = "types.ts")]
+pub enum TrainingState {
+    /// Il se compile : plusieurs minutes la première fois.
+    Building,
+    /// Il apprend. Tant que `step` vaut zéro, il se prépare : quelques minutes la première fois sur une carte graphique.
+    Running,
+    /// Il s'est arrêté tout seul. `why` : une phrase, puis s'il y en a les dernières lignes qu'il a écrites.
+    Failed { why: String },
 }
 
 /// Pourquoi une demande est refusée, en une phrase à montrer telle quelle.

@@ -1,11 +1,12 @@
 //! Le labo : l'ouvrir pour le jeu, ou seul.
 
 use std::ffi::OsString;
+use std::path::Path;
 
 use aimlabs_assets::Catalog;
 use aimlabs_detector::Model;
 use aimlabs_lab::api::{AgentInfo, ModelInfo, WeaponInfo};
-use aimlabs_lab::{DEFAULT_PORT, Lab, LabOptions, ModelHeader};
+use aimlabs_lab::{DEFAULT_PORT, Lab, LabOptions, ModelHeader, Trainer};
 use clap::Args;
 
 use crate::french::number;
@@ -55,12 +56,29 @@ fn builtin_models() -> Vec<ModelInfo> {
 
 /// L'entraînement est un programme à part, que cargo compile à la première demande, comme les bots : le jeu n'a pas à
 /// porter de quoi calculer sur une carte NVIDIA.
-fn trainer(home: &Home) -> Vec<OsString> {
+fn trainer(home: &Home) -> Trainer {
     let mut command: Vec<OsString> = ["cargo", "run", "--release", "--quiet"].map(OsString::from).into();
     command.extend(["--manifest-path".into(), home.manifest().into()]);
     command.extend(["-p", "aimlabs-training", "--", "train", "--assets"].map(OsString::from));
     command.push(home.assets().into());
-    command
+    Trainer { command, obstacle: no_nvidia }
+}
+
+/// Le détecteur n'apprend que sur une carte NVIDIA. Ce que son pilote laisse sur le disque dit s'il y en a une, sans le
+/// charger ni réveiller la carte.
+fn no_nvidia() -> Option<String> {
+    let present = if cfg!(target_os = "macos") {
+        false
+    } else if cfg!(windows) {
+        let system = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+        Path::new(&system).join(r"System32\nvcuda.dll").exists()
+    } else {
+        // Une carte prêtée à une machine virtuelle quitte cette liste, puis y revient. WSL a la sienne à travers Windows.
+        let cards = std::fs::read_dir("/proc/driver/nvidia/gpus");
+        cards.is_ok_and(|mut cards| cards.next().is_some()) || Path::new("/usr/lib/wsl/lib/libcuda.so.1").exists()
+    };
+    let why = "L'entraînement a besoin d'une carte graphique NVIDIA et de son pilote, que cette machine n'a pas.";
+    (!present).then(|| why.into())
 }
 
 /// Ce que l'interface propose : tous les personnages, et les armes qu'on peut tenir.

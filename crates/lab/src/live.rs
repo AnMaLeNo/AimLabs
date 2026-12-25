@@ -9,16 +9,21 @@ use std::time::Duration;
 
 use axum::extract::ws::{Message, Utf8Bytes};
 use tokio::sync::watch;
-use tokio::time::{MissedTickBehavior, interval};
+use tokio::time::{Instant, MissedTickBehavior, interval, sleep};
 
 use crate::api::LiveMessage;
+use crate::journal::News;
 use crate::lab::Shared;
 use crate::viewer::Viewer;
 
 /// L'état du jeu : dix fois par seconde.
 const GAME_PACE: Duration = Duration::from_millis(100);
-/// Les dossiers où l'on peut poser un programme ou un modèle à la main.
+/// Les dossiers où l'on peut poser un bot ou un modèle à la main.
 const FOLDERS_PACE: Duration = Duration::from_secs(1);
+/// La partie qui s'enregistre.
+const SESSIONS_PACE: Duration = Duration::from_secs(2);
+/// Elle se relit en entier : plus elle est longue, moins on la relit, pour n'y passer qu'une petite part du temps.
+const SESSIONS_REST: u32 = 50;
 
 impl LiveMessage {
     pub(crate) fn to_text(&self) -> Utf8Bytes {
@@ -37,17 +42,19 @@ pub async fn show(lab: Arc<Shared>, mut viewer: Viewer, embedded: bool) {
     let mut game = lab.game.subscribe();
     let mut bots = lab.bots.subscribe();
     let mut detector = lab.detector.subscribe();
-    let mut log = lab.journal.reader();
+    let mut bot_log = lab.journal.reader();
+    let mut training_log = lab.detector.journal.reader();
     let mut runs = lab.runs.saved();
-    let mut sessions = lab.sessions.saved();
+    let mut sessions = lab.sessions.told();
+    let mut notices = lab.journal.notices().reader();
 
-    let news = log.next().await;
     let opening = [
         LiveMessage::Lab { info: lab.info(embedded) }.to_text(),
         latest(&mut game),
         LiveMessage::Bots { programs: latest(&mut bots) }.to_text(),
         LiveMessage::Detector { overview: latest(&mut detector) }.to_text(),
-        LiveMessage::BotLog { reset: news.reset, lines: news.lines }.to_text(),
+        bot_lines(bot_log.next().await),
+        training_lines(training_log.next().await),
     ];
     for message in opening {
         if viewer.send(Message::Text(message)).await.is_err() {
@@ -61,14 +68,25 @@ pub async fn show(lab: Arc<Shared>, mut viewer: Viewer, embedded: bool) {
             Ok(()) = game.changed() => latest(&mut game),
             Ok(()) = bots.changed() => LiveMessage::Bots { programs: latest(&mut bots) }.to_text(),
             Ok(()) = detector.changed() => LiveMessage::Detector { overview: latest(&mut detector) }.to_text(),
-            news = log.next() => LiveMessage::BotLog { reset: news.reset, lines: news.lines }.to_text(),
+            news = bot_log.next() => bot_lines(news),
+            news = training_log.next() => training_lines(news),
             run = runs.next() => LiveMessage::RunSaved { run }.to_text(),
             session = sessions.next() => LiveMessage::SessionSaved { session }.to_text(),
+            text = notices.next() => LiveMessage::Notice { text }.to_text(),
         };
         if viewer.send(Message::Text(message)).await.is_err() {
             return;
         }
+        lab.journal.notices().confirm(&notices);
     }
+}
+
+fn bot_lines(News { reset, lines }: News) -> Utf8Bytes {
+    LiveMessage::BotLog { reset, lines }.to_text()
+}
+
+fn training_lines(News { reset, lines }: News) -> Utf8Bytes {
+    LiveMessage::TrainingLog { reset, lines }.to_text()
 }
 
 /// La dernière valeur, notée comme vue.
@@ -93,6 +111,18 @@ pub async fn follow_game(lab: Arc<Shared>) {
         lab.audience.present().await;
         pace.tick().await;
         lab.game.refresh().await;
+    }
+}
+
+/// Relit la partie qui s'enregistre tant que quelqu'un regarde, et annonce où elle en est.
+pub async fn follow_sessions(lab: Arc<Shared>) {
+    loop {
+        lab.audience.present().await;
+        let start = Instant::now();
+        if let Err(error) = lab.aside(|lab| _ = lab.sessions.follow()).await {
+            tracing::error!("{}", error.message);
+        }
+        sleep(SESSIONS_PACE.max(start.elapsed() * SESSIONS_REST)).await;
     }
 }
 
