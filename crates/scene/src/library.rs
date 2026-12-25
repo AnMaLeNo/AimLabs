@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, Weak};
 
 use aimlabs_assets::Error;
 use aimlabs_assets::catalog::{Catalog, Placement, Weapon, first_person};
+use aimlabs_assets::glb::Glb;
 use glam::{Affine3A, Quat, Vec3};
 use rayon::prelude::*;
 
@@ -15,7 +16,7 @@ use crate::gestures::Gestures;
 use crate::loader::{Loader, Readiness, Slots, Urgency, forget_failures, lock};
 use crate::model::Model;
 use crate::model::assembly::{self, Assembly, Skin};
-use crate::model::glb::Glb;
+use crate::model::clip::Clip;
 use crate::model::rig::Bound;
 use crate::picture::Pose;
 use crate::render::{Layouts, material};
@@ -221,8 +222,8 @@ impl Shelf {
         let shape = self.catalog.shape(id)?;
         let assembly = assembly::assemble(&self.catalog, &glb, &agent.body, &shape.parts, &[])?;
         let (model, skin) = self.send(assembly, PLAIN)?;
-        let neutral = Bound::new(&model.rig, glb.clip(&agent.neutral)?);
-        let idle = glb.clip(&agent.idle.clip)?;
+        let neutral = Bound::new(&model.rig, Clip::new(glb.keys(&agent.neutral)?));
+        let idle = Clip::new(glb.keys(&agent.idle.clip)?);
         let binding = model.rig.bind_without_what_is_put_away(&idle, &neutral.binding);
         Ok(Body {
             neutral: model.rig.carry(&neutral.pose(&model.rig, 0.0)),
@@ -265,7 +266,7 @@ impl Shelf {
         let assembly = assembly::assemble(&self.catalog, &glb, &weapon.model, &[], &[])?;
         let model = self.send(assembly, PLAIN)?.0;
         let pose = match &weapon.ground.pose {
-            Some(pose) => Bound::new(&model.rig, glb.clip(pose)?).pose(&model.rig, 0.0),
+            Some(pose) => Bound::new(&model.rig, Clip::new(glb.keys(pose)?)).pose(&model.rig, 0.0),
             None => model.rig.rest(),
         };
         let joints = model.rig.carry(&pose);
