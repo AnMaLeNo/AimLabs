@@ -20,8 +20,10 @@ pub struct Settings {
     pub display: Display,
     pub network: Network,
     pub recording: bool,
-    /// Les valeurs choisies pour chaque programme de visée, par nom de programme puis par paramètre.
+    /// Les valeurs choisies pour chaque bot, par nom de bot puis par paramètre.
     pub bot_params: BTreeMap<String, BTreeMap<String, ParamValue>>,
+    /// Où était la fenêtre du jeu quand il s'est fermé. Le jeu seul s'en sert.
+    pub window: Option<WindowPlace>,
 }
 
 /// Les terrains.
@@ -249,6 +251,17 @@ pub struct Display {
     /// Images par seconde au plus. Absent : aucune limite.
     pub max_fps: Option<u32>,
     pub crosshair: Crosshair,
+}
+
+/// La place d'une fenêtre sur le bureau, dans l'unité du système : des points sous macOS, des pixels ailleurs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export_to = "types.ts")]
+pub struct WindowPlace {
+    /// Son coin en haut à gauche. Absent quand le système ne le dit pas, comme Wayland.
+    pub corner: Option<[i32; 2]>,
+    /// Largeur et hauteur de ce qu'elle montre, sans sa barre de titre.
+    pub size: [u32; 2],
 }
 
 /// Le réticule du joueur. Il n'est jamais dans l'image donnée aux programmes.

@@ -46,7 +46,7 @@ use crate::frames::Frames;
 use crate::params::ParamValue;
 use crate::player::{Stance, counts_to_turn};
 use crate::roster::Roster;
-use crate::settings::{Settings, Stage};
+use crate::settings::{Settings, Stage, WindowPlace};
 use crate::shape::Shape;
 use crate::stage;
 use crate::world::World;
@@ -303,6 +303,11 @@ impl Sim {
         self.change(|settings| {
             settings.bot_params.insert(bot.to_owned(), values.clone());
         });
+    }
+
+    /// Retient où est la fenêtre du jeu : elle s'y rouvrira.
+    pub fn keep_window(&mut self, window: WindowPlace) {
+        self.change(|settings| settings.window = Some(window));
     }
 
     /// Ce que l'enregistreur a écrit depuis le dernier appel, à ajouter au fichier de la partie. À appeler de temps en
