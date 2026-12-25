@@ -7,7 +7,7 @@ use aimlabs_bridge::{Bot, Vision};
 use aimlabs_core::bench::{AimConfig, CrossingConfig, CrossingSpeeds, HeadlineUnit};
 use aimlabs_core::run::RunPlayer;
 use aimlabs_core::settings::{Network, RangeSettings, Rules, VisionLimit};
-use aimlabs_lab::{Game, LabOptions};
+use aimlabs_lab::{Game, LabOptions, Trainer};
 use tempfile::TempDir;
 
 use super::*;
@@ -28,7 +28,7 @@ impl Place {
             port: 0,
             catalog: Default::default(),
             builtin_models: Vec::new(),
-            trainer: Vec::new(),
+            trainer: Trainer { command: Vec::new(), obstacle: || None },
         };
         Self { lab: Lab::open(options).unwrap(), folder }
     }

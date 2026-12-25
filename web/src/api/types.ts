@@ -142,7 +142,7 @@ trial: number, } | { "kind": "tracking", speed: number, distance: number, };
 export type Bindings = { [key in Action]?: Array<string> };
 
 /**
- * Un programme de visée que le labo sait lancer.
+ * Un bot que le labo sait lancer.
  */
 export type BotProgram = { id: string, name: string, description: string, state: BotProgramState, };
 
@@ -260,7 +260,11 @@ export type CrossingSpeeds = { "kind": "limit", passes: number, slowest: number,
  */
 export type CrossingSuccess = "seen" | "hit" | "oneBullet";
 
-export type DetectorOverview = { models: Array<ModelInfo>, training: TrainingStatus | null, };
+export type DetectorOverview = { models: Array<ModelInfo>, training: TrainingStatus | null, 
+/**
+ * Pourquoi cette machine ne peut pas entraîner de modèle en ce moment, en une phrase à montrer. `null` : elle le peut.
+ */
+obstacle: string | null, };
 
 export type Display = { fullscreen: boolean, vsync: boolean, 
 /**
@@ -346,6 +350,10 @@ embedded: boolean, agents: Array<AgentInfo>, weapons: Array<WeaponInfo>,
  */
 dataDir: string, 
 /**
+ * Où sont les bots : `<id>/`, ou `<id>.toml` pour un programme rangé ailleurs.
+ */
+botsDir: string, 
+/**
  * Où ouvrir l'interface depuis une autre machine, code compris. Vide si ce n'est pas permis.
  */
 remoteUrls: Array<string>, };
@@ -375,7 +383,7 @@ total: number,
  */
 totalP90: number, };
 
-export type LiveMessage = { "kind": "lab", info: LabInfo, } | { "kind": "game", snapshot: GameSnapshot | null, } | { "kind": "bots", programs: Array<BotProgram>, } | { "kind": "botLog", reset: boolean, lines: Array<LogLine>, } | { "kind": "runSaved", run: RunSummary, } | { "kind": "sessionSaved", session: SessionSummary, } | { "kind": "detector", overview: DetectorOverview, };
+export type LiveMessage = { "kind": "lab", info: LabInfo, } | { "kind": "game", snapshot: GameSnapshot | null, } | { "kind": "bots", programs: Array<BotProgram>, } | { "kind": "botLog", reset: boolean, lines: Array<LogLine>, } | { "kind": "detector", overview: DetectorOverview, } | { "kind": "trainingLog", reset: boolean, lines: Array<LogLine>, } | { "kind": "runSaved", run: RunSummary, } | { "kind": "sessionSaved", session: SessionSummary, } | { "kind": "notice", text: string, };
 
 export type Loadout = { 
 /**
@@ -419,6 +427,12 @@ remoteBots: boolean,
  * L'interface peut être ouverte depuis une autre machine, avec le code affiché par le jeu.
  */
 remoteLab: boolean, };
+
+/**
+ * Un bot à créer. Son nom sera aussi celui de son dossier : des minuscules, des chiffres et des tirets, en commençant par
+ * une lettre.
+ */
+export type NewBot = { name: string, };
 
 export type ParamKind = { "type": "toggle" } | { "type": "slider", min: number, max: number, step: number, unit: string, } | { "type": "choice", options: Array<ParamOption>, };
 
@@ -587,7 +601,11 @@ score: number | null,
 /**
  * Cette partie sert de référence humaine.
  */
-inReference: boolean, };
+inReference: boolean, 
+/**
+ * Elle s'enregistre encore : tout ce qui en est dit ne vaut que pour l'instant.
+ */
+ongoing: boolean, };
 
 export type Settings = { stage: Stage, range: RangeSettings, arena: ArenaSettings, loadout: Loadout, rules: Rules, controls: Controls, display: Display, network: Network, recording: boolean, 
 /**
@@ -688,11 +706,13 @@ export type TrainingRequest = { name: string, steps: number,
  */
 from: string | null, };
 
-export type TrainingStatus = { request: TrainingRequest, step: number, stepsPerSecond: number, 
+export type TrainingState = { "kind": "building" } | { "kind": "running" } | { "kind": "failed", why: string, };
+
+export type TrainingStatus = { request: TrainingRequest, state: TrainingState, step: number, stepsPerSecond: number, 
 /**
  * L'erreur au fil des pas : `[pas, erreur]`.
  */
-loss: Array<[number, number]>, evaluation: Array<EvaluationRow>, failure: string | null, };
+loss: Array<[number, number]>, evaluation: Array<EvaluationRow>, };
 
 /**
  * Ce qui change d'un essai à l'autre dans une même situation.

@@ -16,7 +16,6 @@ use aimlabs_lab::BotWatch;
 use aimlabs_lab::api::BotProgramState;
 use anyhow::{Context, bail};
 use clap::{Args, Subcommand};
-use serde::Deserialize;
 
 use crate::french::{named, number};
 use crate::home::Home;
@@ -133,7 +132,10 @@ pub fn run(home: &Home, args: BenchArgs) -> anyhow::Result<()> {
     let mut settings = lab.settings();
     settings.network.remote_bots = remote;
     if let Some(bot) = &bot {
-        let chosen = settings.bot_params.entry(program_name(home, bot)?).or_default();
+        // Le nom sous lequel le jeu garde ses réglages.
+        let known = lab.bots().into_iter().find(|known| known.id == *bot);
+        let name = known.with_context(|| format!("aucun bot ne s'appelle {bot}"))?.name;
+        let chosen = settings.bot_params.entry(name).or_default();
         chosen.extend(param.into_iter().map(|Param { id, value }| (id, value)));
     }
     let surface = if window { Surface::Window } else { Surface::Offscreen { size: view.0 } };
@@ -235,18 +237,6 @@ fn or<T>(given: Vec<T>, usual: Vec<T>) -> Vec<T> {
 
 fn join(names: &[&String]) -> String {
     names.iter().map(|name| name.as_str()).collect::<Vec<_>>().join(", ")
-}
-
-/// Le nom sous lequel le jeu garde les réglages d'un bot : celui de son `bot.toml`.
-fn program_name(home: &Home, id: &str) -> anyhow::Result<String> {
-    #[derive(Deserialize)]
-    struct Manifest {
-        name: String,
-    }
-    let path = home.bots().join(id).join("bot.toml");
-    let text = std::fs::read_to_string(&path).with_context(|| format!("aucun bot ne s'appelle {id}"))?;
-    let manifest: Manifest = toml::from_str(&text).with_context(|| format!("{} est illisible", path.display()))?;
-    Ok(manifest.name)
 }
 
 #[derive(Debug, Clone, PartialEq)]

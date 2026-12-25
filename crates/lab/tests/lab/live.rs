@@ -4,12 +4,12 @@ use std::sync::atomic::Ordering;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use aimlabs_core::behavior::{Reference, SessionSummary};
+use aimlabs_core::behavior::{RecordingChunk, Reference, SessionSummary};
 use aimlabs_core::run::RunSummary;
 use aimlabs_lab::api::{LabInfo, LiveMessage, ReferenceChoice};
 
 use crate::client::Page;
-use crate::world::{World, eventually, run, whole};
+use crate::world::{World, eventually, recording, run, whole, write_bot};
 
 /// Le faux jeu compte ses images : le numéro de la prochaine que la page montrera.
 fn next_state(page: &mut Page) -> u32 {
@@ -24,7 +24,7 @@ fn a_page_learns_everything_when_it_opens() {
     let world = World::new();
     world.lab.log("dit avant que la page ne s'ouvre");
     let mut live = world.client.socket("/api/live").unwrap();
-    let opening: Vec<LiveMessage> = (0..5).map(|_| live.next().unwrap()).collect();
+    let opening: Vec<LiveMessage> = (0..6).map(|_| live.next().unwrap()).collect();
     let info: LabInfo = world.client.get("/api/lab").json();
     assert!(matches!(&opening[0], LiveMessage::Lab { info: told } if *told == info && !info.embedded));
     assert!(matches!(&opening[1], LiveMessage::Game { snapshot: None }));
@@ -34,6 +34,28 @@ fn a_page_learns_everything_when_it_opens() {
         LiveMessage::BotLog { reset: true, lines } => assert_eq!(lines[0].text, "dit avant que la page ne s'ouvre"),
         other => panic!("{other:?}"),
     }
+    assert!(matches!(&opening[5], LiveMessage::TrainingLog { reset: true, lines } if lines.is_empty()));
+}
+
+/// Un avis attend quelqu'un, puis ne se répète pas : la page se rebranche à chaque fois qu'on la revoit.
+#[test]
+fn a_notice_is_told_once_to_whoever_is_there() {
+    let world = World::new();
+    let scratch = world.scratch.path();
+    // Personne ne regarde.
+    write_bot(scratch, "un", &[]);
+    let mut page = world.client.page();
+    page.told("bots/un/bot.toml");
+    // Une ligne de plus lui est arrivée : le labo sait donc qu'elle a reçu ce qui précède.
+    world.lab.log("la suite");
+    page.until("la suite", |page| page.text().contains("la suite"));
+    let mut other = world.client.page();
+    write_bot(scratch, "deux", &[]);
+    page.told("bots/deux/bot.toml");
+    other.told("bots/deux/bot.toml");
+    assert_eq!((page.notices.len(), other.notices.len()), (2, 1));
+    // Le journal, lui, les garde tous.
+    assert!(["un", "deux"].iter().all(|id| world.client.page().text().contains(&format!("bots/{id}/bot.toml"))));
 }
 
 /// Deux pages ouvertes sur le même labo n'apprennent pas la même chose de lui : l'une est dans la fenêtre du jeu.
@@ -105,6 +127,31 @@ fn a_game_that_closes_says_so_once() {
         Some(LiveMessage::BotLog { lines, .. }) => assert_eq!(lines[0].text, "la suite"),
         other => panic!("{other:?}"),
     }
+}
+
+#[test]
+fn a_session_is_announced_while_it_is_being_recorded() {
+    let world = World::new();
+    let mut page = world.client.page();
+    let bytes = recording(12);
+    let (start, rest) = bytes.split_at(bytes.len() / 2);
+    world.lab.record(RecordingChunk { session: 1, bytes: start.to_vec(), last: false });
+    page.until("elle commence", |page| !page.sessions.is_empty());
+    let begun = page.sessions[0].clone();
+    assert!(begun.ongoing && (1..12).contains(&begun.shots), "{begun:?}");
+    world.lab.record(RecordingChunk { session: 1, bytes: rest.to_vec(), last: false });
+    page.until("elle avance", |page| page.sessions.last().unwrap().shots == 12);
+    assert!(page.sessions.last().unwrap().ongoing);
+    world.lab.record(RecordingChunk { session: 1, bytes: Vec::new(), last: true });
+    page.until("elle est finie", |page| !page.sessions.last().unwrap().ongoing);
+    // Toujours la même, et rien ne la redit en cours ensuite.
+    assert!(page.sessions.iter().all(|session| session.id == begun.id));
+    sleep(Duration::from_millis(2500));
+    let last = page.sessions.last().unwrap().clone();
+    world.lab.record(whole(2, 1));
+    page.until("la suivante", |page| page.sessions.last().unwrap().id != begun.id);
+    let told: Vec<_> = page.sessions.iter().filter(|session| session.id == begun.id).collect();
+    assert_eq!(told.last(), Some(&&last));
 }
 
 #[test]

@@ -7,7 +7,9 @@ use aimlabs_core::behavior::{BehaviorReport, Reference, SessionSummary};
 use aimlabs_core::bench::BenchPlan;
 use aimlabs_core::control::GameCommand;
 use aimlabs_core::run::Run;
-use aimlabs_lab::api::{DetectorOverview, LabInfo, LiveMessage, ReferenceChoice, Refusal, TrainingRequest, VisionMeta};
+use aimlabs_lab::api::{
+    DetectorOverview, LabInfo, LiveMessage, NewBot, ReferenceChoice, Refusal, TrainingRequest, VisionMeta,
+};
 use ts_rs::{Config, TS};
 
 #[test]
@@ -22,6 +24,7 @@ fn the_front_has_the_current_types() {
         LiveMessage,
         VisionMeta,
         GameCommand,
+        NewBot,
         BenchPlan,
         Run,
         SessionSummary,

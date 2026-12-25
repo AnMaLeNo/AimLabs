@@ -16,7 +16,7 @@ use aimlabs_core::run::{Run, RunConditions, RunPlayer};
 use aimlabs_core::settings::{Rules, Settings, Stage};
 use aimlabs_core::sim::Shooter;
 use aimlabs_lab::api::{AgentInfo, ModelInfo, WeaponInfo};
-use aimlabs_lab::{Catalog, Game, Lab, LabOptions, Reply, VisionFrame};
+use aimlabs_lab::{Catalog, Game, Lab, LabOptions, Reply, Trainer, VisionFrame};
 use tempfile::TempDir;
 
 use crate::client::Client;
@@ -48,7 +48,13 @@ impl World {
     }
 
     fn open(scratch: Arc<TempDir>) -> Self {
-        let lab = Lab::open(options(scratch.path())).unwrap();
+        let options = options(scratch.path());
+        Self::opened(scratch, options)
+    }
+
+    /// `options` : un labo qui n'est pas celui de tous les essais.
+    pub fn opened(scratch: Arc<TempDir>, options: LabOptions) -> Self {
+        let lab = Lab::open(options).unwrap();
         let served = lab.serve().unwrap();
         Self { lab: Arc::new(lab), client: Client::local(served.port), scratch }
     }
@@ -61,7 +67,7 @@ impl World {
         self.scratch.path().join("data").join(name)
     }
 
-    /// Décrit un programme de visée dont la commande est un script.
+    /// Décrit un bot dont la commande est un script.
     #[cfg(unix)]
     pub fn bot(&self, id: &str, script: &str) {
         write_bot(self.scratch.path(), id, &["sh", "-c", script]);
@@ -85,7 +91,7 @@ pub fn options(scratch: &Path) -> LabOptions {
             steps: 100_000,
             evaluation: Vec::new(),
         }],
-        trainer: vec!["sh".into(), scratch.join("train.sh").into()],
+        trainer: Trainer { command: vec!["sh".into(), scratch.join("train.sh").into()], obstacle: || None },
     }
 }
 
@@ -94,11 +100,14 @@ fn weapon(slug: &str, shots_per_second: f32) -> WeaponInfo {
 }
 
 pub fn write_bot(scratch: &Path, id: &str, run: &[&str]) {
-    let dir = scratch.join("bots").join(id);
-    std::fs::create_dir_all(&dir).unwrap();
+    write_bot_file(&scratch.join("bots").join(id).join("bot.toml"), id, run);
+}
+
+/// La description d'un bot, dans ce fichier-là.
+pub fn write_bot_file(file: &Path, id: &str, run: &[&str]) {
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     let run = serde_json::to_string(run).unwrap();
-    std::fs::write(dir.join("bot.toml"), format!("name = 'Le {id}'\ndescription = 'Pour essayer.'\nrun = {run}\n"))
-        .unwrap();
+    std::fs::write(file, format!("name = 'Le {id}'\ndescription = 'Pour essayer.'\nrun = {run}\n")).unwrap();
 }
 
 /// Attend que `condition` soit vraie, ou échoue.

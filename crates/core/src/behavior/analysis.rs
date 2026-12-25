@@ -81,6 +81,7 @@ pub fn report(id: &str, started_at: u64, recording: &Recording, reference: &Refe
             hits: play.hits.len() as u32,
             score: score.map(|score| score as f32),
             in_reference: reference.sessions.iter().any(|session| session == id),
+            ongoing: false,
         },
         reactions,
         measures: measures.to_vec(),

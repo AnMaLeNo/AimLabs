@@ -127,7 +127,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
- "toml",
  "tracing",
  "tracing-subscriber",
 ]
@@ -247,6 +246,8 @@ dependencies = [
  "anstream",
  "axum",
  "getrandom 0.4.4",
+ "hyper",
+ "hyper-util",
  "if-addrs",
  "jpeg-encoder",
  "process-wrap",

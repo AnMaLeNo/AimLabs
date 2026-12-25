@@ -33,7 +33,7 @@ use aimlabs_core::control::GameCommand;
 use aimlabs_core::params::ParamValue;
 use aimlabs_core::settings::Stage;
 use aimlabs_game::{FrameTimes, GameOptions, Surface, Trial, run};
-use aimlabs_lab::{Catalog, DEFAULT_PORT, Lab, LabOptions};
+use aimlabs_lab::{Catalog, DEFAULT_PORT, Lab, LabOptions, Trainer};
 
 struct Arguments(Vec<String>);
 
@@ -80,7 +80,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         port: arguments.number("--lab-port", DEFAULT_PORT.into()) as u16,
         catalog: Catalog::default(),
         builtin_models: Vec::new(),
-        trainer: Vec::new(),
+        trainer: Trainer { command: Vec::new(), obstacle: || None },
     })?;
     let catalog = Models::open(arguments.get("--models").unwrap_or("assets/ka"))?;
     let interface = lab.serve()?;

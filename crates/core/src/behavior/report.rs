@@ -24,6 +24,8 @@ pub struct SessionSummary {
     pub score: Option<f32>,
     /// Cette partie sert de référence humaine.
     pub in_reference: bool,
+    /// Elle s'enregistre encore : tout ce qui en est dit ne vaut que pour l'instant.
+    pub ongoing: bool,
 }
 
 /// L'analyse complète d'une partie.

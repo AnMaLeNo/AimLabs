@@ -1,4 +1,4 @@
-//! Les programmes de visée : lancés, écoutés, arrêtés avec toute leur descendance.
+//! Les bots : créés, trouvés, lancés, écoutés, arrêtés avec toute leur descendance.
 
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -6,10 +6,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use aimlabs_lab::Lab;
-use aimlabs_lab::api::{BotProgram, BotProgramState, LogSource};
+use aimlabs_lab::api::{BotProgram, BotProgramState, LogSource, NewBot};
 use rustix::process::{Pid, test_kill_process};
 
-use crate::world::{FakeGame, World, eventually, options, write_bot};
+use crate::world::{FakeGame, World, eventually, options, write_bot, write_bot_file};
 
 /// Le programme écrit son numéro de processus dans ce fichier, puis ceux de ses enfants.
 const PIDS: &str = "echo $$ >> pids";
@@ -45,8 +45,87 @@ fn programs_are_found_as_they_come_and_go() {
     page.until("le nouveau est dans la liste", |page| page.programs == [expected("autre"), expected("tireur")]);
     std::fs::write(world.scratch.path().join("bots/autre/bot.toml"), "name = 'Autre'").unwrap();
     page.until("abîmé, il n'y est plus", |page| page.programs == [expected("tireur")]);
-    let told = world.client.page().text();
-    assert!(told.contains("bots/autre/bot.toml") && told.contains("run"), "{told}");
+    let told = page.told("bots/autre/bot.toml");
+    assert!(told.contains("run"), "{told}");
+}
+
+/// Un programme rangé où l'on veut, dans n'importe quel langage : un seul fichier le décrit.
+#[test]
+fn a_single_file_describes_a_program_kept_elsewhere() {
+    let world = World::new();
+    let _game = world.attach();
+    let scratch = world.scratch.path();
+    std::fs::create_dir(scratch.join("ailleurs")).unwrap();
+    std::fs::write(scratch.join("ailleurs/programme"), r#"echo "je viens d'ailleurs"; exec sleep 100"#).unwrap();
+    write_bot_file(&scratch.join("bots/python.toml"), "python", &["sh", "ailleurs/programme"]);
+    let mut page = world.client.page();
+    assert_eq!(page.programs.iter().map(|program| program.id.as_str()).collect::<Vec<_>>(), ["python"]);
+    start(&world, "python");
+    page.until("il parle", |page| page.has_line(LogSource::Output, "je viens d'ailleurs"));
+
+    // Un dossier du même nom passe devant, et on le dit : sinon, on modifierait longtemps le mauvais fichier.
+    world.bot("python", "echo du dossier; exec sleep 100");
+    let told = page.told("bots/python.toml");
+    assert!(told.contains("ignoré") && told.contains("bots/python/bot.toml"), "{told}");
+    start(&world, "python");
+    page.until("celui du dossier", |page| page.has_line(LogSource::Output, "du dossier"));
+}
+
+/// Un dossier sans `Cargo.toml` empêche de compiler tous les bots en Rust, et le jeu : on le dit avant que cargo ne le dise.
+#[test]
+fn a_folder_that_breaks_cargo_is_told_and_only_stops_what_needs_cargo() {
+    let world = World::with(|scratch| {
+        std::fs::write(scratch.join("Cargo.toml"), "[workspace]\nmembers = ['bots/*']\n").unwrap();
+        write_bot(scratch, "rouille", &["cargo", "run", "-p", "rouille"]);
+        std::fs::write(scratch.join("bots/rouille/Cargo.toml"), "").unwrap();
+    });
+    let _game = world.attach();
+    let mut page = world.client.page();
+    world.bot("python", "exec sleep 100");
+    let told = page.told("bots/python");
+    assert!(told.contains("Cargo.toml") && told.contains("bots/README.md"), "{told}");
+    assert_eq!(world.client.post("/api/bots/rouille/start").refusal(409), told);
+    start(&world, "python");
+    page.until("l'entraînement ne se compilerait pas non plus", |page| page.detector.obstacle.as_ref() == Some(&told));
+
+    // Dit une fois, il ne se répète pas ; revenu, si.
+    std::fs::rename(world.scratch.path().join("bots/python"), world.scratch.path().join("python")).unwrap();
+    page.until("tout est en ordre", |page| page.detector.obstacle.is_none());
+    assert_eq!(page.notices, std::slice::from_ref(&told));
+    std::fs::rename(world.scratch.path().join("python"), world.scratch.path().join("bots/python")).unwrap();
+    page.until("il est revenu", |page| page.notices == [told.clone(), told.clone()]);
+}
+
+#[test]
+fn a_bot_is_created_from_the_interface() {
+    // L'exemple du dépôt, à la place qu'il y a.
+    let real = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bots/debutant");
+    let world = World::with(|scratch| {
+        std::fs::create_dir_all(scratch.join("bots/debutant/src")).unwrap();
+        for file in ["Cargo.toml", "bot.toml", "src/main.rs", "src/tests.rs"] {
+            std::fs::copy(real.join(file), scratch.join("bots/debutant").join(file)).unwrap();
+        }
+    });
+    let mut page = world.client.page();
+    let create = |name: &str| world.client.send("POST", "/api/bots", &NewBot { name: name.into() });
+    create("mon-bot").done();
+    page.until("il est dans la liste", |page| page.state("mon-bot") == Some(&BotProgramState::Stopped));
+    let program = page.programs.iter().find(|program| program.id == "mon-bot").unwrap();
+    assert_eq!(program.name, "mon-bot");
+    // La page sait où le trouver, et sa description dit où la changer.
+    let place = Path::new(&page.lab.bots_dir).join("mon-bot");
+    assert!(place.join("src/main.rs").exists() && !place.join("src/tests.rs").exists());
+    assert!(program.description.contains("bots/mon-bot/bot.toml"), "{}", program.description);
+    assert_eq!(std::fs::read_dir(world.scratch.path()).unwrap().count(), 2, "rien d'autre que bots/ et data/");
+
+    assert!(create("mon-bot").refusal(409).contains("déjà"));
+    write_bot_file(&world.scratch.path().join("bots/python.toml"), "python", &["true"]);
+    assert!(create("python").refusal(409).contains("déjà"));
+    for name in ["", "Mon Bot", "../ailleurs", "2pas"] {
+        assert!(create(name).refusal(422).contains("minuscules"), "{name}");
+    }
+    std::fs::remove_dir_all(world.scratch.path().join("bots/debutant")).unwrap();
+    assert!(create("un-autre").refusal(409).contains("debutant"));
 }
 
 #[test]
@@ -168,7 +247,7 @@ fn a_program_that_cannot_start_says_why() {
     world.bot("tireur", "true");
     assert!(world.client.post("/api/bots/tireur/start").refusal(409).contains("Aucun jeu"));
     let _game = world.attach();
-    world.client.post("/api/bots/inconnu/start").refusal(404);
+    assert!(world.client.post("/api/bots/inconnu/start").refusal(404).contains("Aucun bot"));
     write_bot(world.scratch.path(), "absent", &["ce-programme-n-existe-pas"]);
     assert!(world.client.post("/api/bots/absent/start").refusal(409).contains("introuvable"));
     write_bot(world.scratch.path(), "fichier", &["bots/fichier/bot.toml"]);
@@ -213,6 +292,74 @@ fn cargo_compiles_before_the_program_runs() {
         page.state("rouille") == Some(&BotProgramState::Failed { code: Some(101) })
     });
     page.until("pourquoi", |page| page.text().contains("format argument must be a string literal"));
+}
+
+/// Refait cet essai dans un processus à lui, où ces variables d'environnement sont celles de tous ses fils.
+fn with_environment(essay: &str, variables: &[(&str, &Path)], body: impl FnOnce()) {
+    const INSIDE: &str = "AIMLABS_ESSAI_DEDANS";
+    if std::env::var_os(INSIDE).is_some() {
+        return body();
+    }
+    let mut again = Command::new(std::env::current_exe().unwrap());
+    let status = again.args(["--exact", essay, "--nocapture"]).env(INSIDE, "1").envs(variables.iter().copied());
+    assert!(status.status().unwrap().success());
+}
+
+/// Un `cargo` qui dit d'où il vient. Il « compile » sans rien faire, ou refuse.
+fn fake_cargo(folder: &Path, says: &str, refuses: bool) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(folder).unwrap();
+    let refusal = if refuses { "echo '  aimlabs-lab@0.1.0 requires rustc 1.97.1' >&2; exit 101" } else { "" };
+    std::fs::write(folder.join("cargo"), format!("#!/bin/sh\necho {says}\n{refusal}\n")).unwrap();
+    std::fs::set_permissions(folder.join("cargo"), std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// Un Mac ne met pas le dossier de rustup dans le `PATH`, et un Linux y met parfois un vieux cargo.
+#[test]
+fn the_cargo_of_rustup_comes_first() {
+    let scratch = tempfile::tempdir().unwrap();
+    let (home, system) = (scratch.path().join("rustup"), scratch.path().join("systeme"));
+    fake_cargo(&home.join("bin"), "celui de rustup", false);
+    fake_cargo(&system, "celui du système", true);
+    // `sh` et ce qu'il appelle.
+    std::os::unix::fs::symlink("/bin/sh", system.join("sh")).unwrap();
+    let environment: &[(&str, &Path)] = &[("CARGO_HOME", &home), ("PATH", &system)];
+    with_environment("bots::the_cargo_of_rustup_comes_first", environment, || {
+        let world = World::new();
+        let _game = world.attach();
+        write_bot(world.scratch.path(), "rouille", &["cargo", "run"]);
+        world.bot("script", "cargo build");
+        for bot in ["rouille", "script"] {
+            start(&world, bot);
+            world.client.page().until("le bon cargo", |page| page.has_line(LogSource::Output, "celui de rustup"));
+        }
+        assert!(!world.client.page().text().contains("celui du système"));
+    });
+}
+
+#[test]
+fn a_cargo_too_old_or_missing_says_what_to_install() {
+    let scratch = tempfile::tempdir().unwrap();
+    let (home, system) = (scratch.path().join("rustup"), scratch.path().join("systeme"));
+    fake_cargo(&system, "celui du système", true);
+    let environment: &[(&str, &Path)] = &[("CARGO_HOME", &home), ("PATH", &system)];
+    with_environment("bots::a_cargo_too_old_or_missing_says_what_to_install", environment, || {
+        let world = World::new();
+        let _game = world.attach();
+        write_bot(world.scratch.path(), "rouille", &["cargo", "run"]);
+        start(&world, "rouille");
+        let mut page = world.client.page();
+        page.until("il faut rustup", |page| page.text().contains("installe rustup"));
+        let system = std::env::var_os("PATH").unwrap();
+        std::fs::remove_file(Path::new(&system).join("cargo")).unwrap();
+        let refused = world.client.post("/api/bots/rouille/start").refusal(409);
+        assert!(refused.contains("Rust n'est pas installé") && refused.contains("https://rustup.rs"), "{refused}");
+        // Avec rustup, c'est lui qu'il faut mettre à jour.
+        let rustup = std::env::var_os("CARGO_HOME").unwrap();
+        fake_cargo(&Path::new(&rustup).join("bin"), "celui de rustup", true);
+        start(&world, "rouille");
+        page.until("il faut le mettre à jour", |page| page.text().contains("rustup update"));
+    });
 }
 
 #[test]
