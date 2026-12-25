@@ -1,36 +1,4 @@
-# Godot
-game/.godot/
-game/export/
-*.import.tmp
+/target/
+node_modules/
+/web/dist/
 .DS_Store
-
-# GDExtension build
-bridge/src/*.o
-bridge/src/*.os
-bridge/.sconsign.dblite
-bridge/.sconf_temp/
-__pycache__/
-*.egg-info/
-
-# raw downloads of tools/fetch_assets.py
-.ka_cache/
-
-# Poids YOLO téléchargés par algos/yolo_aim.py
-*.pt
-*.engine
-
-# Résultats de benchmark (TriggerBench)
-bench_results/
-sdk/rust/aimlabs/target/
-algos/rust/sniper-rs/target/
-
-# sniper-rs : modèles dérivés par algos/rust/sniper-rs/tools/make_gpu_model.py
-algos/*_u8.onnx
-algos/*_dec.onnx
-algos/*_u8_dec.onnx
-
-# enregistrements de la chaîne distante (agent_a.py --record) : gros, régénérables
-remote/recordings/
-
-# enregistrements de comportement du jeu (BehaviorLog)
-behavior_logs/

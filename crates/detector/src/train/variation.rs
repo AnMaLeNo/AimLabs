@@ -1,0 +1,90 @@
+//! Les variations d'une image : ce qui change d'une partie à l'autre sans changer ce qu'on y voit.
+//!
+//! Le modèle ne sert qu'à ce jeu : rien ici ne cherche à le faire marcher ailleurs.
+
+use rand::{RngExt, SeedableRng};
+use rand_pcg::Pcg32;
+
+use super::sample::Sample;
+use super::view::View;
+
+/// Un échantillon, retourné une fois sur deux.
+pub(super) fn draw_view<'a>(sample: &'a Sample, rng: &mut Pcg32) -> View<'a> {
+    View { sample, mirrored: rng.random_bool(0.5) }
+}
+
+/// Ce qu'une autre carte graphique, ou un autre jour, font à une image.
+#[derive(Debug, Clone)]
+pub(super) struct Look {
+    contrast: f32,
+    /// Ajouté à chaque couleur, sur 255.
+    brightness: f32,
+    /// La part de chaque voisin dans un pixel.
+    blur: f32,
+    /// L'écart type du bruit, sur 255.
+    noise: f32,
+    grain: u64,
+}
+
+/// Écrit dans `image` les pixels de cette vue.
+pub(super) fn paint(view: View, image: &mut [u8]) {
+    let rgb = view.sample.rgb();
+    if !view.mirrored {
+        return image.copy_from_slice(rgb);
+    }
+    let row = 3 * view.side();
+    for (to, from) in image.chunks_exact_mut(row).zip(rgb.chunks_exact(row)) {
+        let pixels = to.as_chunks_mut::<3>().0.iter_mut();
+        pixels.zip(from.as_chunks::<3>().0.iter().rev()).for_each(|(to, from)| *to = *from);
+    }
+}
+
+impl Look {
+    pub fn draw(rng: &mut Pcg32) -> Self {
+        let mut sometimes = |chance: f64, from: f32, to: f32| {
+            let drawn = rng.random_range(from..to);
+            if rng.random_bool(chance) { drawn } else { 0.0 }
+        };
+        Self {
+            contrast: 1.0 + sometimes(0.7, -0.2, 0.2),
+            brightness: sometimes(0.7, -25.0, 25.0),
+            blur: sometimes(0.25, 0.0, 0.15),
+            noise: sometimes(0.4, 0.0, 5.0),
+            grain: rng.random(),
+        }
+    }
+
+    pub fn apply(&self, image: &mut [u8], side: usize) {
+        // Le contraste s'écarte du gris moyen.
+        let shade = |value: u8| (f32::from(value) - 128.0) * self.contrast + 128.0 + self.brightness;
+        let shades: [f32; 256] = std::array::from_fn(|value| shade(value as u8));
+        let mut colors: Vec<f32> = image.iter().map(|value| shades[usize::from(*value)]).collect();
+        if self.blur > 0.0 {
+            colors = blurred(&colors, side, self.blur);
+        }
+        if self.noise > 0.0 {
+            let mut rng = Pcg32::seed_from_u64(self.grain);
+            // La somme de deux tirages uniformes ressemble assez à une gaussienne ; son écart type est 1 / √6.
+            let reach = self.noise * 6.0_f32.sqrt();
+            colors.iter_mut().for_each(|color| {
+                let drawn: u32 = rng.random();
+                let sum = (drawn & 0xFFFF) as f32 + (drawn >> 16) as f32;
+                *color += reach * (sum / 65536.0 - 1.0);
+            });
+        }
+        image.iter_mut().zip(&colors).for_each(|(to, color)| *to = (color + 0.5) as u8);
+    }
+}
+
+/// Chaque pixel reçoit la part `share` de chacun de ses quatre voisins.
+fn blurred(colors: &[f32], side: usize, share: f32) -> Vec<f32> {
+    let row = 3 * side;
+    let mut mixed = colors.to_vec();
+    for y in 1..side - 1 {
+        for index in y * row + 3..(y + 1) * row - 3 {
+            let around = colors[index - 3] + colors[index + 3] + colors[index - row] + colors[index + row];
+            mixed[index] = colors[index] + share * (around - 4.0 * colors[index]);
+        }
+    }
+    mixed
+}

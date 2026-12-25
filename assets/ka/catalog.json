@@ -1,0 +1,3178 @@
+{
+  "agents": {
+    "astra": {
+      "name": "Astra",
+      "body": {
+        "file": "agents/astra/astra_cs.glb",
+        "skeleton": "CS_Rift_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"TP_Rift_S0_MI"},
+          {"mesh":0,"primitive":1,"material":"TP_Core_Eye_MI"},
+          {"mesh":0,"primitive":2,"material":"TP_Rift_S0_Hair_MI"},
+          {"mesh":0,"primitive":3,"material":"TP_Rift_S0_MI"},
+          {"mesh":0,"primitive":4,"material":"TP_Rift_MorphTest_L_Arm_MI"},
+          {"mesh":0,"primitive":5,"material":"TP_Rift_S0_MI"}
+        ]
+      },
+      "neutral": "Idle_Hood_Off",
+      "idle": {"clip":"CS_Rift_S0_Idle"},
+      "arms": {
+        "file": "agents_fp/astra_fp/astra_fp.glb",
+        "skeleton": "FP_Rift_S0_Skelmesh.ao",
+        "parts": [{"mesh":0,"primitive":0,"material":"FP_Rift_SO_R_Arm_MI"},{"mesh":0,"primitive":1,"material":"FP_Rift_S0_MI"}]
+      }
+    },
+    "breach": {
+      "name": "Breach",
+      "body": {
+        "file": "agents/breach/breach_cs.glb",
+        "skeleton": "CS_Breach_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"CS_Breach_S0_MI"},
+          {"mesh":0,"primitive":1,"material":"CS_Breach_S0_Hair_MI"},
+          {"mesh":0,"primitive":2,"material":"TP_Core_Eye_MI"},
+          {"mesh":0,"primitive":3,"material":"CS_Breach_S0_MI"},
+          {"mesh":0,"primitive":4,"material":"CS_Breach_S0_MI"}
+        ]
+      },
+      "neutral": "Idle",
+      "idle": {"clip":"CS_Breach_S0_CharSelect","from":6.25},
+      "arms": {
+        "file": "agents_fp/breach_fp/breach_fp.glb",
+        "skeleton": "FP_Breach_New_S0_Skelmesh.ao",
+        "parts": [{"mesh":0,"primitive":0,"material":"FP_Breach_S0_MI"}]
+      }
+    },
+    "brimstone": {
+      "name": "Brimstone",
+      "body": {
+        "file": "agents/brimstone/brimstone_cs.glb",
+        "skeleton": "CS_Sarge_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"CS_Sarge_S0_MI"},
+          {"mesh":0,"primitive":1,"material":"TP_Core_Eye_MI"},
+          {"mesh":0,"primitive":2,"material":"AB_Sarge_S0_E_StimPack_MI1"}
+        ]
+      },
+      "neutral": "Idle",
+      "idle": {"clip":"CS_Sarge_S0_Idle"},
+      "arms": {
+        "file": "agents_fp/brimstone_fp/brimstone_fp.glb",
+        "skeleton": "FP_Sarge_S0_Skelmesh.ao",
+        "parts": [{"mesh":0,"primitive":0,"material":"FP_Sarge_S0_MI"}]
+      }
+    },
+    "chamber": {
+      "name": "Chamber",
+      "body": {
+        "file": "agents/chamber/chamber_cs.glb",
+        "skeleton": "CS_Deadeye_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"CS_Deadeye_S0_MI"},
+          {"mesh":0,"primitive":1,"material":"CS_Deadeye_S0_Glass_clear_MI"},
+          {"mesh":0,"primitive":2,"material":"CS_Deadeye_S0_Hair_MI"},
+          {"mesh":0,"primitive":3,"material":"TP_Core_Eye_MI"},
+          {"mesh":0,"primitive":4,"material":"CS_Deadeye_S0_MI"},
+          {"mesh":0,"primitive":5,"material":"CS_Deadeye_S0_MI"}
+        ]
+      },
+      "neutral": "Idle",
+      "idle": {"clip":"CS_Deadeye_S0_Idle"},
+      "arms": {
+        "file": "agents_fp/chamber_fp/chamber_fp.glb",
+        "skeleton": "FP_Deadeye_S0_Skelmesh.ao",
+        "parts": [{"mesh":0,"primitive":0,"material":"FP_Deadeye_S0_MI"},{"mesh":0,"primitive":1,"material":"TP_Deadeye_S0_Glass_clear_MI"}]
+      }
+    },
+    "clove": {
+      "name": "Clove",
+      "body": {
+        "file": "agents/clove/clove_cs.glb",
+        "skeleton": "CS_Smonk_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"CS_Smonk_S0_Hair_MI"},
+          {"mesh":0,"primitive":1,"material":"CS_Smonk_S0_MI"},
+          {"mesh":0,"primitive":2,"material":"TP_Core_Eye_MI"},
+          {"mesh":0,"primitive":3,"material":"CS_Smonk_S0_MI"},
+          {"mesh":0,"primitive":4,"material":"CS_Smonk_S0_MI"},
+          {"mesh":0,"primitive":5,"material":"CS_Smonk_S0_MI"}
+        ]
+      },
+      "neutral": "Idle",
+      "idle": {"clip":"CS_Smonk_S0_IdleLoop"},
+      "arms": {
+        "file": "agents_fp/clove_fp/clove_fp.glb",
+        "skeleton": "FP_Smonk_S0_Skelmesh.ao",
+        "parts": [{"mesh":0,"primitive":0,"material":"FP_Smonk_S0_MI"}]
+      }
+    },
+    "cypher": {
+      "name": "Cypher",
+      "body": {
+        "file": "agents/cypher/cypher_cs.glb",
+        "skeleton": "CS_Gumshoe_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"CS_Gumshoe_S0_MI"},
+          {"mesh":0,"primitive":1,"material":"CS_Gumshoe_S0_MI"},
+          {"mesh":0,"primitive":2,"material":"CS_Gumshoe_S0_MI"}
+        ]
+      },
+      "neutral": "Idle",
+      "idle": {"clip":"CS_Gumshoe_S0_Idle"},
+      "arms": {
+        "file": "agents_fp/cypher_fp/cypher_fp.glb",
+        "skeleton": "FP_Gumshoe_S0_Skelmesh.ao",
+        "parts": [{"mesh":0,"primitive":0,"material":"FP_Gumshoe_S0_MI"}]
+      }
+    },
+    "deadlock": {
+      "name": "Deadlock",
+      "body": {
+        "file": "agents/deadlock/deadlock_cs.glb",
+        "skeleton": "CS_Cable_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"CS_Cable_S0_MI"},
+          {"mesh":0,"primitive":1,"material":"FP_Cable_S0_Grenade_MI"},
+          {"mesh":0,"primitive":2,"material":"CS_Cable_S0_Hair_MI"},
+          {"mesh":0,"primitive":3,"material":"CS_Cable_S0_MI"},
+          {"mesh":0,"primitive":4,"material":"CS_Cable_Core_Eye_MI"},
+          {"mesh":0,"primitive":5,"material":"FP_Cable_S0_CableJam_MI"}
+        ]
+      },
+      "neutral": "Idle",
+      "idle": {"clip":"CS_Cable_S0_Idle"},
+      "arms": {
+        "file": "agents_fp/deadlock_fp/deadlock_fp.glb",
+        "skeleton": "FP_Cable_S0_Skelmesh.ao",
+        "parts": [{"mesh":0,"primitive":0,"material":"FP_Cable_S0_MI"},{"mesh":0,"primitive":1,"material":"1P_Cable_GloveScreen_MI"}]
+      }
+    },
+    "fade": {
+      "name": "Fade",
+      "body": {
+        "file": "agents/fade/fade_cs.glb",
+        "skeleton": "CS_BountyHunter_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"CS_BountyHunter_S0_MI"},
+          {"mesh":0,"primitive":1,"material":"CS_BountyHunter_S0_MI"},
+          {"mesh":0,"primitive":2,"material":"CS_BountyHunter_S0_Hair_MI"},
+          {"mesh":0,"primitive":3,"material":"TP_Core_Eye_MI"},
+          {"mesh":0,"primitive":4,"material":"CS_BountyHunter_S0_MI"},
+          {"mesh":0,"primitive":5,"material":"CS_BountyHunter_S0_MI"}
+        ]
+      },
+      "neutral": "Idle",
+      "idle": {"clip":"CS_BountyHunter_S0_Idle"},
+      "arms": {
+        "file": "agents_fp/fade_fp/fade_fp.glb",
+        "skeleton": "FP_BountyHunter_S0_Skelmesh.ao",
+        "parts": [{"mesh":0,"primitive":0,"material":"FP_BountyHunter_S0_MI"}]
+      }
+    },
+    "gekko": {
+      "name": "Gekko",
+      "body": {
+        "file": "agents/gekko/gekko_cs.glb",
+        "skeleton": "CS_AggroBot_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"CS_AggroBot_S0_MI"},
+          {"mesh":0,"primitive":1,"material":"CS_AggroBot_S0_MI"},
+          {"mesh":0,"primitive":2,"material":"TP_Core_Eye_MI"},
+          {"mesh":0,"primitive":3,"material":"CS_AggroBot_S0_MI"},
+          {"mesh":0,"primitive":4,"material":"TP_AggroBot_S0_Glass_MI"},
+          {"mesh":0,"primitive":5,"material":"CS_AggroBot_S0_MI"},
+          {"mesh":0,"primitive":6,"material":"CS_AggroBot_S0_MI"},
+          {"mesh":0,"primitive":7,"material":"CS_AggroBot_S0_MI (motif)"},
+          {"mesh":1,"primitive":0,"material":"CS_AggroBot_S0_MI"},
+          {"mesh":1,"primitive":1,"material":"CS_AggroBot_S0_MI"}
+        ]
+      },
+      "neutral": "Idle",
+      "idle": {"clip":"CS_AggroBot_S0_Idle"},
+      "arms": {
+        "file": "agents_fp/gekko_fp/gekko_fp.glb",
+        "skeleton": "FP_AggroBot_S0_Skelmesh.ao",
+        "parts": [{"mesh":0,"primitive":0,"material":"FP_AggroBot_S0_MI"},{"mesh":1,"primitive":0,"material":"FP_AggroBot_S0_MI (motif)"}]
+      }
+    },
+    "harbor": {
+      "name": "Harbor",
+      "body": {
+        "file": "agents/harbor/harbor_cs.glb",
+        "skeleton": "CS_Mage_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"CS_Mage_S0_Hair_MI"},
+          {"mesh":0,"primitive":1,"material":"TP_Core_Eye_MI"},
+          {"mesh":0,"primitive":2,"material":"CS_Mage_S0_MI"},
+          {"mesh":0,"primitive":3,"material":"CS_Mage_S0_MI"},
+          {"mesh":0,"primitive":4,"material":"CS_Mage_S0_MI"},
+          {"mesh":0,"primitive":5,"material":"CS_Mage_S0_MI"},
+          {"mesh":0,"primitive":6,"material":"CS_Mage_S0_MI"},
+          {"mesh":0,"primitive":7,"material":"CS_Mage_S0_MI (motif)"}
+        ]
+      },
+      "neutral": "Idle",
+      "idle": {"clip":"CS_Mage_S0_Idle"},
+      "arms": {
+        "file": "agents_fp/harbor_fp/harbor_fp.glb",
+        "skeleton": "FP_Mage_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"FP_Mage_Orbe_S0_MI_Orbe"},
+          {"mesh":0,"primitive":1,"material":"FP_Mage_S0_MI"},
+          {"mesh":1,"primitive":0,"material":"FP_Mage_S0_MI (motif)"}
+        ]
+      }
+    },
+    "iso": {
+      "name": "Iso",
+      "body": {
+        "file": "agents/iso/iso_cs.glb",
+        "skeleton": "CS_Sequoia_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"CS_Sequoia_S0_MI"},
+          {"mesh":0,"primitive":1,"material":"CS_Sequoia_S0_Hair_MI"},
+          {"mesh":0,"primitive":2,"material":"TP_Core_Eye_MI"},
+          {"mesh":0,"primitive":3,"material":"CS_Sequoia_S0_MI"},
+          {"mesh":0,"primitive":4,"material":"CS_Sequoia_S0_MI"}
+        ]
+      },
+      "neutral": "Idle",
+      "idle": {"clip":"CS_Sequoia_S0_Shot_11_Idle"},
+      "arms": {
+        "file": "agents_fp/iso_fp/iso_fp.glb",
+        "skeleton": "FP_Sequoia_S0_Skelmesh.ao",
+        "parts": [{"mesh":0,"primitive":0,"material":"1P_SequoiaVFX_MI"}]
+      }
+    },
+    "jett": {
+      "name": "Jett",
+      "body": {
+        "file": "agents/jett/jett_cs.glb",
+        "skeleton": "CS_Wushu_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"CS_Wushu_S0_TattooMI"},
+          {"mesh":0,"primitive":1,"material":"CS_Wushu_S0_Hair_MI"},
+          {"mesh":0,"primitive":2,"material":"TP_Core_Eye_MI"},
+          {"mesh":0,"primitive":3,"material":"CS_Wushu_S0_TattooMI"}
+        ]
+      },
+      "neutral": "Idle",
+      "idle": {"clip":"CS_Wushu_S0_Idle_Loop"},
+      "arms": {
+        "file": "agents_fp/jett_fp/jett_fp.glb",
+        "skeleton": "FP_Wushu_S0_Skelmesh.ao",
+        "parts": [{"mesh":0,"primitive":0,"material":"OverlayMaterialInstance_FP_Wushu_S0_MI"}]
+      }
+    },
+    "kayo": {
+      "name": "Kay/O",
+      "body": {
+        "file": "agents/kayo/kayo_cs.glb",
+        "skeleton": "CS_Grenadier_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"TP_Grenadier_S0_MI"},
+          {"mesh":0,"primitive":1,"material":"TP_Grenadier_S0_MI"},
+          {"mesh":0,"primitive":2,"material":"TP_Grenadier_S0_MI"},
+          {"mesh":1,"primitive":0,"material":"TP_Grenadier_S0_Face_MI"}
+        ],
+        "attachments": [{"node":"geo_faceExpressionMesh_03.mo","bone":"Head","translation":[0.0,0.047109,0.108445]}]
+      },
+      "neutral": "Idle",
+      "idle": {"clip":"CS_Grenadier_S0_Idle"},
+      "arms": {
+        "file": "agents_fp/kayo_fp/kayo_fp.glb",
+        "skeleton": "FP_Grenadier_S0_Skelmesh.ao",
+        "parts": [{"mesh":0,"primitive":0,"material":"FP_Grenadier_S0_MI"}]
+      }
+    },
+    "killjoy": {
+      "name": "Killjoy",
+      "body": {
+        "file": "agents/killjoy/killjoy_cs.glb",
+        "skeleton": "CS_Killjoy_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"CS_Killjoy_S0_Hair_MI"},
+          {"mesh":0,"primitive":1,"material":"TP_Killjoy_S0_Glass_MI"},
+          {"mesh":0,"primitive":2,"material":"CS_Killjoy_S0_Head_MI"},
+          {"mesh":0,"primitive":3,"material":"TP_Core_Eye_MI"},
+          {"mesh":0,"primitive":4,"material":"CS_Killjoy_S0_MI"}
+        ]
+      },
+      "neutral": "Idle",
+      "idle": {"clip":"CS_Killjoy_S0_Idle"},
+      "arms": {
+        "file": "agents_fp/killjoy_fp/killjoy_fp.glb",
+        "skeleton": "FP_Killjoy_S0_Skelmesh.ao",
+        "parts": [{"mesh":0,"primitive":0,"material":"FP_Killjoy_S0_MI"}]
+      }
+    },
+    "miks": {
+      "name": "Miks",
+      "body": {
+        "file": "agents/miks/miks.glb",
+        "skeleton": "CS_Iris_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"CS_Iris_S0_MI"},
+          {"mesh":0,"primitive":1,"material":"CS_Iris_S0_MI"},
+          {"mesh":0,"primitive":2,"material":"CS_Iris_S0_MI"},
+          {"mesh":0,"primitive":3,"material":"TP_Core_Eye_MI"},
+          {"mesh":0,"primitive":4,"material":"CS_Iris_S0_Hair_MI"}
+        ]
+      },
+      "neutral": "Idle",
+      "idle": {"clip":"CS_Iris_S0_Idle"},
+      "arms": {
+        "file": "agents_fp/miks_fp/miks_fp.glb",
+        "skeleton": "FP_Iris_S0_Skelmesh.ao",
+        "parts": [{"mesh":0,"primitive":0,"material":"FP_Iris_S0_MI"}]
+      }
+    },
+    "neon": {
+      "name": "Neon",
+      "body": {
+        "file": "agents/neon/neon_cs.glb",
+        "skeleton": "CS_Sprinter_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"TP_Core_Eye_MI"},
+          {"mesh":0,"primitive":1,"material":"CS_Sprinter_S0_MI"},
+          {"mesh":0,"primitive":2,"material":"CS_Sprinter_S0_MI"},
+          {"mesh":0,"primitive":3,"material":"CS_Sprinter_S0_Hair_MI"}
+        ]
+      },
+      "neutral": "Idle",
+      "idle": {"clip":"CS_Sprinter_S0_CharSelect_Idle"},
+      "arms": {
+        "file": "agents_fp/neon_fp/neon_fp.glb",
+        "skeleton": "FP_Sprinter_S0_Skelmesh.ao",
+        "parts": [{"mesh":0,"primitive":0,"material":"FP_Sprinter_S0_MI"}]
+      }
+    },
+    "omen": {
+      "name": "Omen",
+      "body": {
+        "file": "agents/omen/omen_cs.glb",
+        "skeleton": "CS_Wraith_S0_Skelmesh.ao",
+        "parts": [{"mesh":0,"primitive":0,"material":"OmenOverlayCS_MI"},{"mesh":0,"primitive":1,"material":"OmenOverlayCS_MI"}]
+      },
+      "neutral": "Idle",
+      "idle": {"clip":"CS_Wraith_S0_IdleLoop"},
+      "arms": {
+        "file": "agents_fp/omen_fp/omen_fp.glb",
+        "skeleton": "FP_Wraith_S0_Skelmesh.ao",
+        "parts": [{"mesh":0,"primitive":0,"material":"FP_Wraith_S0_MI_V5"}]
+      }
+    },
+    "phoenix": {
+      "name": "Phoenix",
+      "body": {
+        "file": "agents/phoenix/phoenix_cs.glb",
+        "skeleton": "CS_Phoenix_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"CS_Phoenix_S0_Body_MI"},
+          {"mesh":0,"primitive":1,"material":"CS_Phoenix_S0_Hair_MI"},
+          {"mesh":0,"primitive":2,"material":"TP_Core_Eye_MI"},
+          {"mesh":0,"primitive":3,"material":"CS_Phoenix_S0_Body_MI"},
+          {"mesh":0,"primitive":4,"material":"CS_Phoenix_S0_Body_MI"}
+        ]
+      },
+      "neutral": "Idle",
+      "idle": {"clip":"CS_Phoenix_S0_Idle"},
+      "arms": {
+        "file": "agents_fp/phoenix_fp/phoenix_fp.glb",
+        "skeleton": "FP_Phoenix_S0_Skelmesh.ao",
+        "parts": [{"mesh":0,"primitive":0,"material":"FP_Phoenix_S0_01_MI"}]
+      }
+    },
+    "raze": {
+      "name": "Raze",
+      "body": {
+        "file": "agents/raze/raze_cs.glb",
+        "skeleton": "CS_Clay_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"Clay_S0_Granade_MI"},
+          {"mesh":0,"primitive":1,"material":"AB_Clay_S0_X_MI"},
+          {"mesh":0,"primitive":2,"material":"TP_Core_Eye_MI"},
+          {"mesh":0,"primitive":3,"material":"CS_Clay_S0_MI"},
+          {"mesh":0,"primitive":4,"material":"CS_Clay_S0_MI"}
+        ]
+      },
+      "neutral": "Idle",
+      "idle": {"clip":"CS_Clay_S0_CharSelect_Idle"},
+      "arms": {
+        "file": "agents_fp/raze_fp/raze_fp.glb",
+        "skeleton": "FP_Clay_S0_Skelmesh.ao",
+        "parts": [{"mesh":0,"primitive":0,"material":"FP_Clay_S0_MI"}]
+      }
+    },
+    "reyna": {
+      "name": "Reyna",
+      "body": {
+        "file": "agents/reyna/reyna_cs.glb",
+        "skeleton": "CS_Vampire_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"TP_Core_Eye_MI"},
+          {"mesh":0,"primitive":1,"material":"3P_Vampire_CS_FX_Hair_Inst"},
+          {"mesh":0,"primitive":2,"material":"3P_Vampire_CS_FX_Inst"},
+          {"mesh":0,"primitive":3,"material":"3P_Vampire_CS_FX_Inst"},
+          {"mesh":0,"primitive":4,"material":"3P_Vampire_CS_FX_Inst"},
+          {"mesh":0,"primitive":5,"material":"3P_Vampire_CS_FX_Hair_Inst"},
+          {"mesh":0,"primitive":6,"material":"3P_Vampire_CS_FX_Hair_Inst"},
+          {"mesh":0,"primitive":7,"material":"3P_Vampire_CS_FX_Inst"}
+        ]
+      },
+      "neutral": "Idle",
+      "idle": {"clip":"CS_Vampire_S0_Idle"},
+      "arms": {
+        "file": "agents_fp/reyna_fp/reyna_fp.glb",
+        "skeleton": "FP_Vampire_S0_Skelmesh.ao",
+        "parts": [{"mesh":0,"primitive":0,"material":"FP_Vampire_S0_MI"}]
+      }
+    },
+    "sage": {
+      "name": "Sage",
+      "body": {
+        "file": "agents/sage/sage_cs.glb",
+        "skeleton": "CS_Thorne_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"CS_Thorne_S0_Hair_MI"},
+          {"mesh":0,"primitive":1,"material":"TP_Thorne_S0_Orb_MI"},
+          {"mesh":0,"primitive":2,"material":"CS_Thorne_S0_MI"},
+          {"mesh":0,"primitive":3,"material":"TP_Core_Eye_MI"},
+          {"mesh":0,"primitive":4,"material":"CS_Thorne_S0_MI"},
+          {"mesh":0,"primitive":5,"material":"CS_Thorne_S0_MI"}
+        ]
+      },
+      "neutral": "Idle",
+      "idle": {"clip":"CS_Thorne_S0_Idle"},
+      "arms": {
+        "file": "agents_fp/sage_fp/sage_fp.glb",
+        "skeleton": "FP_Thorne_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"TP_Thorne_S0_MI"},
+          {"mesh":0,"primitive":1,"material":"FP_Thorne_S0_MI"},
+          {"mesh":0,"primitive":2,"material":"TP_Thorne_S0_MI"}
+        ]
+      }
+    },
+    "skye": {
+      "name": "Skye",
+      "body": {
+        "file": "agents/skye/skye_cs.glb",
+        "skeleton": "CS_Guide_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"NewOverlayMaterialInstance_CS_Guide_S0_MI"},
+          {"mesh":0,"primitive":1,"material":"NewOverlayMaterialInstance_CS_Guide_S0_MI"},
+          {"mesh":0,"primitive":2,"material":"NewOverlayMaterialInstance_CS_Guide_S0_Hair_MI"},
+          {"mesh":0,"primitive":3,"material":"TP_Core_Eye_MI"}
+        ]
+      },
+      "neutral": "Idle",
+      "idle": {"clip":"CS_Guide_S0_Idle"},
+      "arms": {
+        "file": "agents_fp/skye_fp/skye_fp.glb",
+        "skeleton": "FP_Guide_S0_Skelmesh.ao",
+        "parts": [{"mesh":0,"primitive":0,"material":"FP_Guide_S0_MI"}]
+      }
+    },
+    "sova": {
+      "name": "Sova",
+      "body": {
+        "file": "agents/sova/sova_cs.glb",
+        "skeleton": "CS_Hunter_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"Hunter_Bow_Emissive_S0_MI"},
+          {"mesh":0,"primitive":1,"material":"Hunter_Bow_S0_MI"},
+          {"mesh":0,"primitive":2,"material":"CS_Hunter_E_GauntletMode_S0_MI"},
+          {"mesh":0,"primitive":3,"material":"CS_Hunter_S0_Body_MI"},
+          {"mesh":0,"primitive":4,"material":"TP_Core_Eye_MI"},
+          {"mesh":0,"primitive":5,"material":"CS_Hunter_S0_Hair_MI"},
+          {"mesh":0,"primitive":6,"material":"CS_Hunter_S0_Body_MI"},
+          {"mesh":0,"primitive":7,"material":"CS_Hunter_S0_Body_MI"}
+        ]
+      },
+      "neutral": "Idle",
+      "idle": {"clip":"CS_Hunter_S0_Idle"},
+      "arms": {
+        "file": "agents_fp/sova_fp/sova_fp.glb",
+        "skeleton": "FP_Hunter_S0_Skelmesh.ao",
+        "parts": [{"mesh":0,"primitive":0,"material":"CS_Hunter_E_GauntletMode_S0_MI"},{"mesh":0,"primitive":1,"material":"FP_Hunter_S0_MI"}]
+      }
+    },
+    "tejo": {
+      "name": "Tejo",
+      "body": {
+        "file": "agents/tejo/tejo_cs.glb",
+        "skeleton": "CS_Cashew_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"TP_Cashew_S0_Drone_MI"},
+          {"mesh":0,"primitive":1,"material":"ABTP_Cashew_S0_Semtex_MI"},
+          {"mesh":0,"primitive":2,"material":"AB_Cashew_S0_E_Rocket_MI"},
+          {"mesh":0,"primitive":3,"material":"CS_Cashew_S0_MI"},
+          {"mesh":0,"primitive":4,"material":"TP_Cashew_S0_Drone_GlassMat_MI"},
+          {"mesh":0,"primitive":5,"material":"CS_Cashew_S0_Hair_MI"},
+          {"mesh":0,"primitive":6,"material":"CS_Cashew_S0_Glass_MI"},
+          {"mesh":0,"primitive":7,"material":"CS_Cashew_S0_MI"}
+        ]
+      },
+      "neutral": "Idle",
+      "idle": {"clip":"CS_Cashew_S0_Idle"},
+      "arms": {
+        "file": "agents_fp/tejo_fp/tejo_fp.glb",
+        "skeleton": "FP_Cashew_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"FP_Cashew_S0_MI"},
+          {"mesh":0,"primitive":1,"material":"ABTP_Cashew_S0_Semtex_MI"},
+          {"mesh":0,"primitive":2,"material":"FP_Cashew_S0_Glass_MI"},
+          {"mesh":0,"primitive":3,"material":"TP_Cashew_S0_Drone_MI"},
+          {"mesh":0,"primitive":4,"material":"AB_Cashew_S0_E_Rocket_MI"}
+        ]
+      }
+    },
+    "veto": {
+      "name": "Veto",
+      "body": {
+        "file": "agents/veto/veto.glb",
+        "skeleton": "CS_Pine_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"CS_Pine_S0_Sym_MI"},
+          {"mesh":0,"primitive":1,"material":"CS_Pine_S0_Hair_MI"},
+          {"mesh":0,"primitive":2,"material":"TP_Core_Eye_MI"},
+          {"mesh":0,"primitive":3,"material":"CS_Pine_S0_MI"}
+        ]
+      },
+      "neutral": "Idle",
+      "idle": {"clip":"CS_Pine_S0_Idle_Loop"},
+      "arms": {
+        "file": "agents_fp/veto_fp/veto_fp.glb",
+        "skeleton": "FP_Pine_S0_Skelmesh.ao",
+        "parts": [{"mesh":0,"primitive":0,"material":"FP_Pine_S0_MI"},{"mesh":0,"primitive":1,"material":"FP_Pine_S0_Sym_MI"}]
+      }
+    },
+    "viper": {
+      "name": "Viper",
+      "body": {
+        "file": "agents/viper/viper_cs.glb",
+        "skeleton": "CS_Pandemic_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"CS_Pandemic_S0_Hair_MI"},
+          {"mesh":0,"primitive":1,"material":"TP_Core_Eye_MI"},
+          {"mesh":0,"primitive":2,"material":"CS_Pandemic_S0_MI"},
+          {"mesh":0,"primitive":3,"material":"Pandemic_S0_TP_Props_MI"},
+          {"mesh":0,"primitive":4,"material":"CS_Pandemic_S0_MI"}
+        ]
+      },
+      "neutral": "Idle",
+      "idle": {"clip":"CS_Pandemic_S0_CharSelect_Idle"},
+      "arms": {
+        "file": "agents_fp/viper_fp/viper_fp.glb",
+        "skeleton": "FP_Pandemic_S0_Skelmesh.ao",
+        "parts": [{"mesh":0,"primitive":0,"material":"FP_Pandemic_S0_MI"},{"mesh":0,"primitive":1,"material":"AB_Pandemic_S0_E_MI"}]
+      }
+    },
+    "vyse": {
+      "name": "Vyse",
+      "body": {
+        "file": "agents/vyse/vyse_cs.glb",
+        "skeleton": "CS_Nox_S0_Skelmesh.ao",
+        "parts": [{"mesh":0,"primitive":0,"material":"CS_Nox_S0_MI"},{"mesh":0,"primitive":1,"material":"CS_Nox_S0_MI"}]
+      },
+      "neutral": "Idle",
+      "idle": {"clip":"CS_Nox_S0_Idle"},
+      "arms": {
+        "file": "agents_fp/vyse_fp/vyse_fp.glb",
+        "skeleton": "FP_Nox_S0_Skelmesh.ao",
+        "parts": [{"mesh":0,"primitive":0,"material":"FP_Nox_S0_MI"}]
+      }
+    },
+    "waylay": {
+      "name": "Waylay",
+      "body": {
+        "file": "agents/waylay/waylay_cs.glb",
+        "skeleton": "CS_Terra_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"CS_Terra_S0_MI"},
+          {"mesh":0,"primitive":1,"material":"TP_Core_Eye_MI"},
+          {"mesh":0,"primitive":2,"material":"CS_Terra_S0_Hair_MI"},
+          {"mesh":0,"primitive":3,"material":"CS_Terra_S0_MI"},
+          {"mesh":0,"primitive":4,"material":"FP_Terra_S0_Floaters_MI"}
+        ]
+      },
+      "neutral": "Idle",
+      "idle": {"clip":"CS_Terra_S0_Scene_06_Idle"},
+      "arms": {
+        "file": "agents_fp/waylay_fp/waylay_fp.glb",
+        "skeleton": "FP_Terra_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"FP_Terra_S0_Arm_Base_MI"},
+          {"mesh":0,"primitive":1,"material":"FP_Terra_S0_Floaters_MI"},
+          {"mesh":0,"primitive":2,"material":"TP_Terra_S0_MI"}
+        ]
+      }
+    },
+    "yoru": {
+      "name": "Yoru",
+      "body": {
+        "file": "agents/yoru/yoru_cs.glb",
+        "skeleton": "CS_Stealth_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"CS_Stealth_S0_Acc_MI"},
+          {"mesh":0,"primitive":1,"material":"CS_Stealth_S0_MI"},
+          {"mesh":0,"primitive":2,"material":"TP_Core_Eye_MI"},
+          {"mesh":0,"primitive":3,"material":"CS_Stealth_S0_Hair_MI"},
+          {"mesh":0,"primitive":4,"material":"CS_Stealth_S0_MI"}
+        ]
+      },
+      "neutral": "Idle",
+      "idle": {"clip":"CS_Stealth_S0_Idle"},
+      "arms": {
+        "file": "agents_fp/yoru_fp/yoru_fp.glb",
+        "skeleton": "FP_Stealth_S0_Skelmesh.ao",
+        "parts": [{"mesh":0,"primitive":0,"material":"FP_Stealth_S0_MI"}]
+      }
+    }
+  },
+  "weapons": {
+    "ares": {
+      "name": "Ares",
+      "model": {
+        "file": "weapons/ares/standard/ares.glb",
+        "skeleton": "GN_LMG_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"LMG_S0_MI"},
+          {"mesh":0,"primitive":1,"material":"Tritium_MI"},
+          {"mesh":1,"primitive":0,"material":"Bullets_S0_MI"},
+          {"mesh":2,"primitive":0,"material":"Reddot_S0_MI"},
+          {"mesh":2,"primitive":1,"material":"Tritium_MI"},
+          {"mesh":3,"primitive":0,"material":"LMG_S0_MI"}
+        ],
+        "attachments": [
+          {
+            "node": "GN_LMG_Magazine_S0_Staticmesh.ao",
+            "bone": "Magazine",
+            "translation": [-0.208503,0.0,0.008734],
+            "rotation": [0.0,0.707107,0.707107,0.0]
+          },
+          {"node":"GN_RedDot_S0_Skelmesh.ao","bone":"Reflex","rotation":[0.707107,0.0,0.0,0.707107]},
+          {"node":"Bullet_556_StaticMesh.mo","bone":"Bullet1","rotation":[0.707107,0.0,0.0,0.707107]}
+        ]
+      },
+      "ground": {"pose":"Idle","translation":[0.0,0.1232893,0.0],"rotation":[-0.5,-0.5,-0.5,0.5]},
+      "held": {
+        "rotation": [0.0,0.707107,0.0,0.707107],
+        "muzzle": "MuzzlePoint",
+        "fireRate": 13.0,
+        "automatic": true,
+        "equipSeconds": 1.25,
+        "reloadSeconds": 3.25,
+        "idle": {
+          "seconds": 2.7333333,
+          "arms": {"file":"agents_fp/animations/weapons/ares/FP_Ares.glb","name":"FP_Core_LMG_S0_IdleAdd","speed":2.5},
+          "weapon": {"file":"weapons/ares/standard/ares.glb","name":"Idle","speed":1.25}
+        },
+        "equip": {
+          "seconds": 1.8333334,
+          "arms": {"file":"agents_fp/animations/weapons/ares/FP_Ares.glb","name":"FP_Core_LMG_S0_Equip","speed":2.5},
+          "weapon": {"file":"agents_fp/animations/weapons/ares/GN_Ares.glb","name":"GN_Core_LMG_S0_Equip","speed":2.5}
+        },
+        "fire": [
+          {
+            "seconds": 0.31666666,
+            "arms": {"file":"agents_fp/animations/weapons/ares/FP_Ares.glb","name":"FP_Core_LMG_S0_Fire","speed":2.5},
+            "weapon": {"file":"agents_fp/animations/weapons/ares/GN_Ares.glb","name":"GN_Core_LMG_S0_Fire","speed":2.5}
+          }
+        ],
+        "reload": {
+          "seconds": 4.1666665,
+          "arms": {"file":"agents_fp/animations/weapons/ares/FP_Ares.glb","name":"FP_Core_LMG_S0_Reload","speed":2.5},
+          "weapon": {"file":"agents_fp/animations/weapons/ares/GN_Ares.glb","name":"GN_Core_LMG_S0_Reload","speed":2.5}
+        },
+        "inspect": {
+          "seconds": 4.4166665,
+          "arms": {"file":"agents_fp/animations/weapons/ares/FP_Ares.glb","name":"FP_Core_LMG_S0_Inspect","speed":2.5},
+          "weapon": {"file":"weapons/ares/standard/ares.glb","name":"Idle","speed":1.25}
+        }
+      }
+    },
+    "bandit": {
+      "name": "Bandit",
+      "model": {
+        "file": "weapons/bandit/standard/bandit.glb",
+        "skeleton": "GN_Compact_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"Compact_S0_MI"},
+          {"mesh":1,"primitive":0,"material":"Compact_S0_MI"},
+          {"mesh":1,"primitive":1,"material":"Tritium_MI"},
+          {"mesh":2,"primitive":0,"material":"Bullets_S0_MI"}
+        ],
+        "attachments": [
+          {
+            "node": "GN_Compact_Magazine_S0_Staticmesh.ao",
+            "bone": "Magazine_Main",
+            "translation": [-0.007575,0.0,0.04337],
+            "rotation": [0.707107,0.0,0.0,0.707107]
+          },
+          {"node":"Bullet_45acp_StaticMesh.mo","bone":"Bullet1","rotation":[0.707107,0.0,0.0,0.707107]}
+        ]
+      },
+      "ground": {"pose":"Idle","translation":[0.0,0.053325243,0.0],"rotation":[-0.5,-0.5,-0.5,0.5]},
+      "held": {
+        "rotation": [0.0,0.707107,0.0,0.707107],
+        "muzzle": "MuzzlePoint",
+        "fireRate": 5.1,
+        "automatic": false,
+        "equipSeconds": 0.75,
+        "reloadSeconds": 1.5,
+        "idle": {
+          "seconds": 2.7333333,
+          "arms": {"file":"agents_fp/animations/weapons/bandit/FP_Bandit.glb","name":"FP_Core_Compact_S0_IdleAdd","speed":2.5},
+          "weapon": {"file":"weapons/bandit/standard/bandit.glb","name":"Idle","speed":1.0}
+        },
+        "equip": {
+          "seconds": 1.3833333,
+          "arms": {"file":"agents_fp/animations/weapons/bandit/FP_Bandit.glb","name":"FP_Core_Compact_S0_Equip","speed":2.5},
+          "weapon": {"file":"agents_fp/animations/weapons/bandit/GN_Bandit.glb","name":"GN_Core_Compact_S0_Equip","speed":2.5}
+        },
+        "fire": [
+          {
+            "seconds": 0.35,
+            "arms": {"file":"agents_fp/animations/weapons/bandit/FP_Bandit.glb","name":"FP_Core_Compact_S0_Fire","speed":2.5},
+            "weapon": {"file":"agents_fp/animations/weapons/bandit/GN_Bandit.glb","name":"GN_Core_Compact_S0_Fire","speed":2.5}
+          }
+        ],
+        "reload": {
+          "seconds": 2.5333333,
+          "arms": {"file":"agents_fp/animations/weapons/bandit/FP_Bandit.glb","name":"FP_Core_Compact_S0_Reload","speed":2.5},
+          "weapon": {"file":"agents_fp/animations/weapons/bandit/GN_Bandit.glb","name":"GN_Core_Compact_S0_Reload","speed":2.5}
+        },
+        "inspect": {
+          "seconds": 3.2,
+          "arms": {"file":"agents_fp/animations/weapons/bandit/FP_Bandit.glb","name":"FP_Core_Compact_S0_Inspect","speed":2.5},
+          "weapon": {"file":"agents_fp/animations/weapons/bandit/GN_Bandit.glb","name":"GN_Core_Compact_S0_Inspect","speed":2.5}
+        }
+      }
+    },
+    "bucky": {
+      "name": "Bucky",
+      "model": {
+        "file": "weapons/bucky/standard/bucky.glb",
+        "skeleton": "GN_PumpShotgun_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"PumpShotgun_S0_MI"},
+          {"mesh":0,"primitive":1,"material":"Tritium_MI"},
+          {"mesh":1,"primitive":0,"material":"Bullets_S0_MI"},
+          {"mesh":2,"primitive":0,"material":"Bullets_S0_MI"},
+          {"mesh":3,"primitive":0,"material":"Bullets_S0_MI"},
+          {"mesh":4,"primitive":0,"material":"Bullets_S0_MI"},
+          {"mesh":5,"primitive":0,"material":"Bullets_S0_MI"}
+        ],
+        "attachments": [{"node":"Shell_12g2_75i_StaticMesh.mo","bone":"Bullet","rotation":[0.707107,0.0,0.0,0.707107]}]
+      },
+      "ground": {"pose":"Idle","translation":[0.0,0.05127241,0.0],"rotation":[-0.5,-0.5,-0.5,0.5]},
+      "held": {
+        "rotation": [0.0,0.707107,0.0,0.707107],
+        "muzzle": "MuzzlePoint",
+        "fireRate": 1.1,
+        "automatic": false,
+        "equipSeconds": 0.75,
+        "reloadSeconds": 1.75,
+        "idle": {
+          "seconds": 2.7333333,
+          "arms": {"file":"agents_fp/animations/weapons/bucky/FP_Bucky.glb","name":"FP_Core_PumpShotgun_S0_IdleAdd","speed":2.5},
+          "weapon": {"file":"weapons/bucky/standard/bucky.glb","name":"Idle","speed":1.0}
+        },
+        "equip": {
+          "seconds": 1.3333334,
+          "arms": {"file":"agents_fp/animations/weapons/bucky/FP_Bucky.glb","name":"FP_Core_PumpShotgun_S0_Equip","speed":2.5},
+          "weapon": {"file":"agents_fp/animations/weapons/bucky/GN_Bucky.glb","name":"GN_Core_PumpShotgun_S0_Equip","speed":1.0}
+        },
+        "fire": [
+          {
+            "seconds": 1.3333334,
+            "arms": {"file":"agents_fp/animations/weapons/bucky/FP_Bucky.glb","name":"FP_Core_PumpShotgun_S0_Fire","speed":2.5},
+            "weapon": {"file":"agents_fp/animations/weapons/bucky/GN_Bucky.glb","name":"GN_Core_PumpShotgun_S0_Fire","speed":2.5}
+          }
+        ],
+        "reload": {
+          "seconds": 2.1666667,
+          "arms": {"file":"agents_fp/animations/weapons/bucky/FP_Bucky.glb","name":"FP_Core_PumpShotgun_S0_Reload","speed":2.5},
+          "weapon": {"file":"agents_fp/animations/weapons/bucky/GN_Bucky.glb","name":"GN_Core_PumpShotgun_S0_Reload","speed":2.5}
+        },
+        "inspect": {
+          "seconds": 4.25,
+          "arms": {"file":"agents_fp/animations/weapons/bucky/FP_Bucky.glb","name":"FP_Core_PumpShotgun_S0_Inspect","speed":2.5},
+          "weapon": {"file":"agents_fp/animations/weapons/bucky/GN_Bucky.glb","name":"GN_Core_PumpShotgun_S0_Inspect","speed":2.5}
+        }
+      }
+    },
+    "bulldog": {
+      "name": "Bulldog",
+      "model": {
+        "file": "weapons/bulldog/standard/bulldog.glb",
+        "skeleton": "GN_Burst_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"Burst_S0_MI"},
+          {"mesh":1,"primitive":0,"material":"Burst_S0_MI"},
+          {"mesh":2,"primitive":0,"material":"Reddot_S0_MI"},
+          {"mesh":2,"primitive":1,"material":"Tritium_MI"},
+          {"mesh":3,"primitive":0,"material":"Bullets_S0_MI"},
+          {"mesh":4,"primitive":0,"material":"Bullets_S0_MI"}
+        ],
+        "attachments": [
+          {
+            "node": "GN_Burst_Magazine_S0_Staticmesh.ao",
+            "bone": "Magazine",
+            "translation": [0.170245,0.0,0.012449],
+            "rotation": [0.0,0.707107,0.707107,0.0]
+          },
+          {"node":"GN_RedDot_S0_Skelmesh.ao","bone":"Reflex","rotation":[0.707107,0.0,0.0,0.707107]},
+          {"node":"Bullet_556_StaticMesh.mo","bone":"Bullet1","rotation":[0.707107,0.0,0.0,0.707107]},
+          {"node":"Bullet_556_StaticMesh.mo.001","bone":"Bullet2","rotation":[0.707107,0.0,0.0,0.707107]}
+        ]
+      },
+      "ground": {"pose":"Idle","translation":[0.0,0.031137705,0.0],"rotation":[-0.5,-0.5,-0.5,0.5]},
+      "held": {
+        "rotation": [0.0,0.707107,0.0,0.707107],
+        "muzzle": "MuzzlePoint",
+        "fireRate": 10.0,
+        "automatic": true,
+        "equipSeconds": 1.0,
+        "reloadSeconds": 2.5,
+        "idle": {
+          "seconds": 2.7333333,
+          "arms": {"file":"agents_fp/animations/weapons/bulldog/FP_Bulldog.glb","name":"FP_Core_Burst_S0_IdleAdd","speed":2.5},
+          "weapon": {"file":"weapons/bulldog/standard/bulldog.glb","name":"Idle","speed":1.0}
+        },
+        "equip": {
+          "seconds": 1.4166666,
+          "arms": {"file":"agents_fp/animations/weapons/bulldog/FP_Bulldog.glb","name":"FP_Core_Burst_S0_Equip","speed":2.5},
+          "weapon": {"file":"agents_fp/animations/weapons/bulldog/GN_Bulldog.glb","name":"GN_Core_Burst_S0_Equip","speed":2.5}
+        },
+        "fire": [
+          {
+            "seconds": 0.16666667,
+            "arms": {"file":"agents_fp/animations/weapons/bulldog/FP_Bulldog.glb","name":"FP_Core_Burst_S0_FireAdd","speed":2.5},
+            "weapon": {"file":"agents_fp/animations/weapons/bulldog/GN_Bulldog.glb","name":"GN_Core_Burst_S0_Fire","speed":2.5}
+          }
+        ],
+        "reload": {
+          "seconds": 3.0,
+          "arms": {"file":"agents_fp/animations/weapons/bulldog/FP_Bulldog.glb","name":"FP_Core_Burst_S0_Reload","speed":2.5},
+          "weapon": {"file":"agents_fp/animations/weapons/bulldog/GN_Bulldog.glb","name":"GN_Core_Burst_S0_Reload","speed":2.5}
+        },
+        "inspect": {
+          "seconds": 4.1666665,
+          "arms": {"file":"agents_fp/animations/weapons/bulldog/FP_Bulldog.glb","name":"FP_Core_Burst_S0_Inspect","speed":2.5},
+          "weapon": {"file":"weapons/bulldog/standard/bulldog.glb","name":"Idle","speed":1.0}
+        }
+      }
+    },
+    "classic": {
+      "name": "Classic",
+      "model": {
+        "file": "weapons/classic/standard/classic.glb",
+        "skeleton": "GN_BasePistol_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"BasePistol_S0_MI"},
+          {"mesh":0,"primitive":1,"material":"Tritium_MI"},
+          {"mesh":1,"primitive":0,"material":"BasePistol_S0_MI"},
+          {"mesh":2,"primitive":0,"material":"Bullets_S0_MI"}
+        ],
+        "attachments": [
+          {
+            "node": "GN_BasePistol_Magazine_S0_Staticmesh.ao",
+            "bone": "Magazine",
+            "translation": [-0.013005,0.0,0.022151],
+            "rotation": [-0.13795,0.69352,0.69352,0.13795]
+          },
+          {"node":"Bullet_9mm_StaticMesh.mo","bone":"Bullet1","rotation":[0.707107,0.0,0.0,0.707107]}
+        ]
+      },
+      "ground": {"pose":"Idle","translation":[0.0,0.025695603,0.0],"rotation":[-0.5,-0.5,-0.5,0.5]},
+      "held": {
+        "rotation": [0.0,0.707107,0.0,0.707107],
+        "muzzle": "MuzzlePoint",
+        "fireRate": 6.75,
+        "automatic": false,
+        "equipSeconds": 0.75,
+        "reloadSeconds": 1.75,
+        "idle": {
+          "seconds": 2.7333333,
+          "arms": {"file":"agents_fp/animations/weapons/classic/FP_Classic.glb","name":"FP_Core_BasePistol_S0_IdleAdd","speed":2.5},
+          "weapon": {"file":"weapons/classic/standard/classic.glb","name":"Idle","speed":1.0}
+        },
+        "equip": {
+          "seconds": 1.0,
+          "arms": {"file":"agents_fp/animations/weapons/classic/FP_Classic.glb","name":"FP_Core_BasePistol_S0_Equip","speed":2.5},
+          "weapon": {"file":"agents_fp/animations/weapons/classic/GN_Classic.glb","name":"GN_Core_BasePistol_S0_Equip","speed":2.5}
+        },
+        "fire": [
+          {
+            "seconds": 0.33333334,
+            "arms": {"file":"agents_fp/animations/weapons/classic/FP_Classic.glb","name":"FP_Core_BasePistol_S0_Fire","speed":2.875},
+            "weapon": {"file":"agents_fp/animations/weapons/classic/GN_Classic.glb","name":"GN_Core_BasePistol_S0_Fire","speed":2.875}
+          }
+        ],
+        "reload": {
+          "seconds": 2.1166666,
+          "arms": {"file":"agents_fp/animations/weapons/classic/FP_Classic.glb","name":"FP_Core_BasePistol_S0_Reload","speed":2.5},
+          "weapon": {"file":"agents_fp/animations/weapons/classic/GN_Classic.glb","name":"GN_Core_BasePistol_S0_Reload","speed":2.5}
+        },
+        "inspect": {
+          "seconds": 3.2,
+          "arms": {"file":"agents_fp/animations/weapons/classic/FP_Classic.glb","name":"FP_Core_BasePistol_S0_Inspect","speed":2.5},
+          "weapon": {"file":"weapons/classic/standard/classic.glb","name":"Idle","speed":1.0}
+        }
+      }
+    },
+    "frenzy": {
+      "name": "Frenzy",
+      "model": {
+        "file": "weapons/frenzy/standard/frenzy.glb",
+        "skeleton": "GN_AutoPistol_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"AutoPistol_S0_MI"},
+          {"mesh":0,"primitive":1,"material":"Tritium_MI"},
+          {"mesh":1,"primitive":0,"material":"AutoPistol_S0_MI"},
+          {"mesh":2,"primitive":0,"material":"Bullets_S0_MI"}
+        ],
+        "attachments": [
+          {
+            "node": "GN_AutoPistol_Magazine_S0_Staticmesh.ao",
+            "bone": "Magazine",
+            "translation": [-0.149784,0.0,0.026023],
+            "rotation": [-0.122788,0.696364,0.696364,0.122788]
+          },
+          {"node":"Bullet_9mm_StaticMesh.mo","bone":"Bullet1","rotation":[0.707107,0.0,0.0,0.707107]}
+        ]
+      },
+      "ground": {"pose":"Idle","translation":[0.0,0.0260325,0.0],"rotation":[-0.5,-0.5,-0.5,0.5]},
+      "held": {
+        "rotation": [0.0,0.707107,0.0,0.707107],
+        "muzzle": "MuzzlePoint",
+        "fireRate": 10.0,
+        "automatic": true,
+        "equipSeconds": 1.0,
+        "reloadSeconds": 1.5,
+        "idle": {
+          "seconds": 2.7333333,
+          "arms": {"file":"agents_fp/animations/weapons/frenzy/FP_Frenzy.glb","name":"FP_Core_AutoPistol_S0_IdleAdd","speed":2.5},
+          "weapon": {"file":"weapons/frenzy/standard/frenzy.glb","name":"Idle","speed":1.0}
+        },
+        "equip": {
+          "seconds": 1.3333334,
+          "arms": {"file":"agents_fp/animations/weapons/frenzy/FP_Frenzy.glb","name":"FP_Core_AutoPistol_S0_Equip","speed":2.5},
+          "weapon": {"file":"agents_fp/animations/weapons/frenzy/GN_Frenzy.glb","name":"GN_Core_AutoPistol_S0_Equip","speed":2.5}
+        },
+        "fire": [
+          {
+            "seconds": 0.3333333,
+            "arms": {"file":"agents_fp/animations/weapons/frenzy/FP_Frenzy.glb","name":"FP_Core_AutoPistol_S0_Fire","speed":2.5},
+            "weapon": {"file":"agents_fp/animations/weapons/frenzy/GN_Frenzy.glb","name":"GN_Core_AutoPistol_S0_Fire","speed":2.5}
+          }
+        ],
+        "reload": {
+          "seconds": 1.8333334,
+          "arms": {"file":"agents_fp/animations/weapons/frenzy/FP_Frenzy.glb","name":"FP_Core_AutoPistol_S0_Reload","speed":2.5},
+          "weapon": {"file":"agents_fp/animations/weapons/frenzy/GN_Frenzy.glb","name":"GN_Core_AutoPistol_S0_Reload","speed":2.5}
+        },
+        "inspect": {
+          "seconds": 3.2,
+          "arms": {"file":"agents_fp/animations/weapons/frenzy/FP_Frenzy.glb","name":"FP_Core_AutoPistol_S0_Inspect","speed":2.5},
+          "weapon": {"file":"weapons/frenzy/standard/frenzy.glb","name":"Idle","speed":1.0}
+        }
+      }
+    },
+    "ghost": {
+      "name": "Ghost",
+      "model": {
+        "file": "weapons/ghost/standard/ghost.glb",
+        "skeleton": "GN_Luger_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"Luger_S0_MI"},
+          {"mesh":1,"primitive":0,"material":"Luger_S0_MI"},
+          {"mesh":1,"primitive":1,"material":"Tritium_MI"},
+          {"mesh":2,"primitive":0,"material":"Silencer_S0_MI"},
+          {"mesh":3,"primitive":0,"material":"Bullets_S0_MI"}
+        ],
+        "attachments": [
+          {
+            "node": "GN_Luger_Magazine_S0_Staticmesh.ao",
+            "bone": "Magazine",
+            "translation": [-0.015834,0.0,0.017943],
+            "rotation": [-0.177045,0.684584,0.684584,0.177045]
+          },
+          {"node":"GN_Silencer_S0_Skelmesh.ao","bone":"Muzzle","rotation":[0.707107,0.0,0.0,0.707107]},
+          {"node":"Bullet_9mm_StaticMesh.mo","bone":"Bullet1","rotation":[0.707107,0.0,0.0,0.707107]}
+        ]
+      },
+      "ground": {"pose":"Idle","translation":[0.0,0.023084518,0.0],"rotation":[-0.5,-0.5,-0.5,0.5]},
+      "held": {
+        "rotation": [0.0,0.707107,0.0,0.707107],
+        "muzzle": "MuzzlePoint_Silencer",
+        "fireRate": 6.75,
+        "automatic": false,
+        "equipSeconds": 0.75,
+        "reloadSeconds": 1.5,
+        "idle": {
+          "seconds": 2.7333333,
+          "arms": {"file":"agents_fp/animations/weapons/ghost/FP_Ghost.glb","name":"FP_Core_Luger_S0_IdleAdd","speed":1.25},
+          "weapon": {"file":"weapons/ghost/standard/ghost.glb","name":"Idle","speed":1.0}
+        },
+        "equip": {
+          "seconds": 1.25,
+          "arms": {"file":"agents_fp/animations/weapons/ghost/FP_Ghost.glb","name":"FP_Core_Luger_S0_Equip","speed":2.767},
+          "weapon": {"file":"agents_fp/animations/weapons/ghost/GN_Ghost.glb","name":"GN_Core_Luger_S0_Equip","speed":2.767}
+        },
+        "fire": [
+          {
+            "seconds": 0.35,
+            "arms": {"file":"agents_fp/animations/weapons/ghost/FP_Ghost.glb","name":"FP_Core_Luger_S0_Fire","speed":2.5},
+            "weapon": {"file":"agents_fp/animations/weapons/ghost/GN_Ghost.glb","name":"GN_Core_Luger_S0_Fire","speed":2.5}
+          }
+        ],
+        "reload": {
+          "seconds": 2.5333333,
+          "arms": {"file":"agents_fp/animations/weapons/ghost/FP_Ghost.glb","name":"FP_Core_Luger_S0_Reload","speed":2.5},
+          "weapon": {"file":"agents_fp/animations/weapons/ghost/GN_Ghost.glb","name":"GN_Core_Luger_S0_Reload","speed":2.5}
+        },
+        "inspect": {
+          "seconds": 3.2,
+          "arms": {"file":"agents_fp/animations/weapons/ghost/FP_Ghost.glb","name":"FP_Core_Luger_S0_Inspect","speed":2.448},
+          "weapon": {"file":"weapons/ghost/standard/ghost.glb","name":"Idle","speed":1.0}
+        }
+      }
+    },
+    "golden-gun": {
+      "name": "Golden Gun",
+      "model": {
+        "file": "weapons/golden-gun/standard/golden-gun.glb",
+        "skeleton": "GN_Luger_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"Luger_S0_MI@golden-gun"},
+          {"mesh":1,"primitive":0,"material":"Luger_S0_MI@golden-gun"},
+          {"mesh":1,"primitive":1,"material":"Tritium_MI@golden-gun"},
+          {"mesh":2,"primitive":0,"material":"Bullets_S0_MI"}
+        ],
+        "attachments": [
+          {
+            "node": "GN_Luger_Magazine_S0_Staticmesh.ao",
+            "bone": "Magazine",
+            "translation": [-0.015834,0.0,0.017943],
+            "rotation": [-0.177045,0.684584,0.684584,0.177045]
+          },
+          {"node":"Bullet_9mm_StaticMesh.mo","bone":"Bullet1","rotation":[0.707107,0.0,0.0,0.707107]}
+        ]
+      },
+      "ground": {"pose":"Idle","translation":[0.0,0.023084518,0.0],"rotation":[-0.5,-0.5,-0.5,0.5]},
+      "held": {
+        "rotation": [0.0,0.707107,0.0,0.707107],
+        "muzzle": "MuzzlePoint",
+        "fireRate": 3.0,
+        "automatic": false,
+        "equipSeconds": 0.75,
+        "reloadSeconds": 1.5,
+        "idle": {
+          "seconds": 2.7333333,
+          "arms": {"file":"agents_fp/animations/weapons/ghost/FP_Ghost.glb","name":"FP_Core_Luger_S0_IdleAdd","speed":1.25},
+          "weapon": {"file":"weapons/golden-gun/standard/golden-gun.glb","name":"Idle","speed":1.0}
+        },
+        "equip": {
+          "seconds": 1.25,
+          "arms": {"file":"agents_fp/animations/weapons/ghost/FP_Ghost.glb","name":"FP_Core_Luger_S0_Equip","speed":2.767},
+          "weapon": {"file":"agents_fp/animations/weapons/ghost/GN_Ghost.glb","name":"GN_Core_Luger_S0_Equip","speed":2.767}
+        },
+        "fire": [
+          {
+            "seconds": 0.35,
+            "arms": {"file":"agents_fp/animations/weapons/ghost/FP_Ghost.glb","name":"FP_Core_Luger_S0_Fire","speed":2.5},
+            "weapon": {"file":"agents_fp/animations/weapons/ghost/GN_Ghost.glb","name":"GN_Core_Luger_S0_Fire","speed":2.5}
+          }
+        ],
+        "reload": {
+          "seconds": 2.5333333,
+          "arms": {"file":"agents_fp/animations/weapons/ghost/FP_Ghost.glb","name":"FP_Core_Luger_S0_Reload","speed":2.5},
+          "weapon": {"file":"agents_fp/animations/weapons/ghost/GN_Ghost.glb","name":"GN_Core_Luger_S0_Reload","speed":2.5}
+        },
+        "inspect": {
+          "seconds": 3.2,
+          "arms": {"file":"agents_fp/animations/weapons/ghost/FP_Ghost.glb","name":"FP_Core_Luger_S0_Inspect","speed":2.448},
+          "weapon": {"file":"weapons/golden-gun/standard/golden-gun.glb","name":"Idle","speed":1.0}
+        }
+      }
+    },
+    "guardian": {
+      "name": "Guardian",
+      "model": {
+        "file": "weapons/guardian/standard/guardian.glb",
+        "skeleton": "GN_Dmr_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"DMR_S0_MI"},
+          {"mesh":1,"primitive":0,"material":"DMR_S0_MI"},
+          {"mesh":1,"primitive":1,"material":"Tritium_MI"},
+          {"mesh":2,"primitive":0,"material":"Reddot_S0_MI"},
+          {"mesh":2,"primitive":1,"material":"Tritium_MI"},
+          {"mesh":3,"primitive":0,"material":"Bullets_S0_MI"}
+        ],
+        "attachments": [
+          {
+            "node": "GN_Dmr_Magazine_S0_Staticmesh.ao",
+            "bone": "Magazine",
+            "translation": [-0.19824,0.0,0.015429],
+            "rotation": [0.080047,0.702561,0.702561,-0.080047]
+          },
+          {"node":"Bullet_762_StaticMesh.mo","bone":"Bullet1","rotation":[0.707107,0.0,0.0,0.707107]}
+        ]
+      },
+      "ground": {"pose":"Idle","translation":[0.0,0.061233908,0.0],"rotation":[-0.5,-0.5,-0.5,0.5]},
+      "held": {
+        "rotation": [0.0,0.707107,0.0,0.707107],
+        "muzzle": "MuzzlePoint",
+        "fireRate": 5.25,
+        "automatic": false,
+        "equipSeconds": 1.0,
+        "reloadSeconds": 2.5,
+        "idle": {
+          "seconds": 2.7333333,
+          "arms": {"file":"agents_fp/animations/weapons/guardian/FP_Guardian.glb","name":"FP_Core_Dmr_S0_IdleAdd","speed":2.5},
+          "weapon": {"file":"weapons/guardian/standard/guardian.glb","name":"Idle","speed":1.0}
+        },
+        "equip": {
+          "seconds": 1.8333334,
+          "arms": {"file":"agents_fp/animations/weapons/guardian/FP_Guardian.glb","name":"FP_Core_Dmr_S0_Equip","speed":2.5},
+          "weapon": {"file":"agents_fp/animations/weapons/guardian/GN_Guardian.glb","name":"GN_Core_Dmr_S0_Equip","speed":2.5}
+        },
+        "fire": [
+          {
+            "seconds": 0.33333334,
+            "arms": {"file":"agents_fp/animations/weapons/guardian/FP_Guardian.glb","name":"FP_Core_Dmr_S0_Fire","speed":2.5},
+            "weapon": {"file":"agents_fp/animations/weapons/guardian/GN_Guardian.glb","name":"GN_Core_Dmr_S0_Fire","speed":2.5}
+          }
+        ],
+        "reload": {
+          "seconds": 3.1666667,
+          "arms": {"file":"agents_fp/animations/weapons/guardian/FP_Guardian.glb","name":"FP_Core_Dmr_S0_Reload","speed":2.5},
+          "weapon": {"file":"agents_fp/animations/weapons/guardian/GN_Guardian.glb","name":"GN_Core_Dmr_S0_Reload","speed":2.5}
+        },
+        "inspect": {
+          "seconds": 4.1666665,
+          "arms": {"file":"agents_fp/animations/weapons/guardian/FP_Guardian.glb","name":"FP_Core_Dmr_S0_Inspect","speed":2.5},
+          "weapon": {"file":"weapons/guardian/standard/guardian.glb","name":"Idle","speed":1.0}
+        }
+      }
+    },
+    "judge": {
+      "name": "Judge",
+      "model": {
+        "file": "weapons/judge/standard/judge.glb",
+        "skeleton": "GN_AutoShotgun_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"AutoShotgun_S0_MI"},
+          {"mesh":1,"primitive":0,"material":"AutoShotgun_S0_MI"},
+          {"mesh":1,"primitive":1,"material":"Tritium_MI"},
+          {"mesh":2,"primitive":0,"material":"Bullets_S0_MI"},
+          {"mesh":3,"primitive":0,"material":"Bullets_S0_MI"},
+          {"mesh":4,"primitive":0,"material":"Bullets_S0_MI"},
+          {"mesh":5,"primitive":0,"material":"Bullets_S0_MI"},
+          {"mesh":6,"primitive":0,"material":"Bullets_S0_MI"},
+          {"mesh":7,"primitive":0,"material":"Bullets_S0_MI"}
+        ],
+        "attachments": [
+          {
+            "node": "GN_AutoShotgun_Magazine_S0_Staticmesh.ao",
+            "bone": "Magazine",
+            "translation": [-0.258194,0.0,0.018172],
+            "rotation": [0.0,0.707107,0.707107,0.0]
+          },
+          {"node":"Shell_12g3i_StaticMesh.mo","bone":"Bullet1","rotation":[0.707107,0.0,0.0,0.707107]},
+          {"node":"Shell_12g3i_StaticMesh.mo.001","bone":"Bullet2","rotation":[0.707107,0.0,0.0,0.707107]},
+          {"node":"Shell_12g3i_StaticMesh.mo.002","bone":"Bullet3","rotation":[0.707107,0.0,0.0,0.707107]},
+          {"node":"Shell_12g3i_StaticMesh.mo.003","bone":"Bullet4","rotation":[0.707107,0.0,0.0,0.707107]},
+          {"node":"Shell_12g3i_StaticMesh.mo.004","bone":"Bullet5","rotation":[0.707107,0.0,0.0,0.707107]},
+          {"node":"Shell_12g3i_StaticMesh.mo.005","bone":"Bullet6","rotation":[0.707107,0.0,0.0,0.707107]}
+        ]
+      },
+      "ground": {"pose":"Idle","translation":[0.0,0.07210952,0.0],"rotation":[-0.5,-0.5,-0.5,0.5]},
+      "held": {
+        "rotation": [0.0,0.707107,0.0,0.707107],
+        "muzzle": "MuzzlePoint",
+        "fireRate": 3.5,
+        "automatic": true,
+        "equipSeconds": 1.0,
+        "reloadSeconds": 2.2,
+        "idle": {
+          "seconds": 2.7333333,
+          "arms": {"file":"agents_fp/animations/weapons/judge/FP_Judge.glb","name":"FP_Core_AutoShotgun_S0_IdleAdd","speed":2.5},
+          "weapon": {"file":"weapons/judge/standard/judge.glb","name":"Idle","speed":1.0}
+        },
+        "equip": {
+          "seconds": 1.3333334,
+          "arms": {"file":"agents_fp/animations/weapons/judge/FP_Judge.glb","name":"FP_Core_AutoShotgun_S0_Equip","speed":2.5},
+          "weapon": {"file":"agents_fp/animations/weapons/judge/GN_Judge.glb","name":"GN_Core_AutoShotgun_S0_Equip","speed":2.5}
+        },
+        "fire": [
+          {
+            "seconds": 0.6666667,
+            "arms": {"file":"agents_fp/animations/weapons/judge/FP_Judge.glb","name":"FP_Core_AutoShotgun_S0_Fire","speed":2.5},
+            "weapon": {"file":"agents_fp/animations/weapons/judge/GN_Judge.glb","name":"GN_Core_AutoShotgun_S0_Fire","speed":2.5}
+          }
+        ],
+        "reload": {
+          "seconds": 2.8333333,
+          "arms": {"file":"agents_fp/animations/weapons/judge/FP_Judge.glb","name":"FP_Core_AutoShotgun_S0_Reload","speed":2.5},
+          "weapon": {"file":"agents_fp/animations/weapons/judge/GN_Judge.glb","name":"GN_Core_AutoShotgun_S0_Reload","speed":2.5}
+        },
+        "inspect": {
+          "seconds": 4.5,
+          "arms": {"file":"agents_fp/animations/weapons/judge/FP_Judge.glb","name":"FP_Core_AutoShotgun_S0_Inspect","speed":2.5},
+          "weapon": {"file":"weapons/judge/standard/judge.glb","name":"Idle","speed":1.0}
+        }
+      }
+    },
+    "marshal": {
+      "name": "Marshal",
+      "model": {
+        "file": "weapons/marshal/standard/marshal.glb",
+        "skeleton": "GN_Leversniper_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"Leversniper_S0_MI"},
+          {"mesh":0,"primitive":1,"material":"Tritium_MI"},
+          {"mesh":1,"primitive":0,"material":"Boltsniper_S0_Glass_MI"},
+          {"mesh":1,"primitive":1,"material":"Leversniper_S0_Scope_MI"},
+          {"mesh":2,"primitive":0,"material":"Bullets_S0_MI"}
+        ],
+        "attachments": [
+          {"node":"Bullet_30_06_StaticMesh.mo","bone":"Bullet1","rotation":[0.707107,0.0,0.0,0.707107]},
+          {"node":"GN_Leversniper_SniperScope_S0_Skelmesh.ao","bone":"Reflex","rotation":[0.707107,0.0,0.0,0.707107]}
+        ]
+      },
+      "ground": {"pose":"Idle","translation":[0.0,0.031021915,0.0],"rotation":[-0.5,-0.5,-0.5,0.5]},
+      "held": {
+        "rotation": [0.0,0.707107,0.0,0.707107],
+        "muzzle": "MuzzlePoint",
+        "fireRate": 1.5,
+        "automatic": false,
+        "equipSeconds": 1.25,
+        "reloadSeconds": 0.5,
+        "idle": {
+          "seconds": 2.7333333,
+          "arms": {"file":"agents_fp/animations/weapons/marshal/FP_Marshal.glb","name":"FP_Core_Leversniper_S0_IdleAdd","speed":2.5},
+          "weapon": {"file":"weapons/marshal/standard/marshal.glb","name":"Idle","speed":1.0}
+        },
+        "equip": {
+          "seconds": 2.1666667,
+          "arms": {"file":"agents_fp/animations/weapons/marshal/FP_Marshal.glb","name":"FP_Core_Leversniper_S0_Equip","speed":2.5},
+          "weapon": {"file":"agents_fp/animations/weapons/marshal/GN_Marshal.glb","name":"GN_Core_Leversniper_S0_Equip","speed":2.5}
+        },
+        "fire": [
+          {
+            "seconds": 0.6666667,
+            "arms": {"file":"agents_fp/animations/weapons/marshal/FP_Marshal.glb","name":"FP_Core_Leversniper_S0_Fire","speed":2.5},
+            "weapon": {"file":"agents_fp/animations/weapons/marshal/GN_Marshal.glb","name":"GN_Core_Leversniper_S0_Fire","speed":2.5}
+          }
+        ],
+        "reload": {
+          "seconds": 2.3333333,
+          "arms": {"file":"agents_fp/animations/weapons/marshal/FP_Marshal.glb","name":"FP_Core_Leversniper_S0_Reload","speed":2.5},
+          "weapon": {"file":"agents_fp/animations/weapons/marshal/GN_Marshal.glb","name":"GN_Core_Leversniper_S0_Reload","speed":2.5}
+        },
+        "inspect": {
+          "seconds": 4.3333335,
+          "arms": {"file":"agents_fp/animations/weapons/marshal/FP_Marshal.glb","name":"FP_Core_Leversniper_S0_Inspect","speed":2.5},
+          "weapon": {"file":"agents_fp/animations/weapons/marshal/GN_Marshal.glb","name":"GN_Core_Leversniper_S0_Inspect","speed":2.5}
+        }
+      }
+    },
+    "melee": {
+      "name": "Melee",
+      "model": {
+        "file": "weapons/melee/standard/melee.glb",
+        "skeleton": "EQ_Melee_S0_Skelmesh.ao",
+        "parts": [{"mesh":0,"primitive":0,"material":"EQ_Melee_S0_MI"}]
+      },
+      "ground": {"pose":"Idle","translation":[0.0,0.01522395,0.0],"rotation":[-0.5,-0.5,-0.5,0.5]},
+      "held": {
+        "rotation": [-0.5,0.5,-0.5,0.5],
+        "fireRate": 2.0,
+        "automatic": true,
+        "equipSeconds": 0.6,
+        "idle": {
+          "seconds": 2.0,
+          "arms": {"file":"agents_fp/animations/weapons/melee/FP_Melee.glb","name":"FP_Core_Melee_S0_Tactical_IdleAdd","speed":1.25},
+          "weapon": {"file":"weapons/melee/standard/melee.glb","name":"Idle","speed":1.0}
+        },
+        "equip": {
+          "seconds": 1.6666666,
+          "arms": {"file":"agents_fp/animations/weapons/melee/FP_Melee.glb","name":"FP_Core_Melee_S0_Tactical_Equip","speed":2.5},
+          "weapon": {"file":"weapons/melee/standard/melee.glb","name":"Idle","speed":1.0}
+        },
+        "fire": [
+          {
+            "seconds": 1.9166666,
+            "arms": {"file":"agents_fp/animations/weapons/melee/FP_Melee.glb","name":"FP_Core_Melee_S0_Tactical_Attack1","speed":2.5},
+            "weapon": {"file":"weapons/melee/standard/melee.glb","name":"Idle","speed":1.0}
+          },
+          {
+            "seconds": 1.9166666,
+            "arms": {"file":"agents_fp/animations/weapons/melee/FP_Melee.glb","name":"FP_Core_Melee_S0_Tactical_Attack2","speed":5.0},
+            "weapon": {"file":"weapons/melee/standard/melee.glb","name":"Idle","speed":1.0}
+          },
+          {
+            "seconds": 1.9166666,
+            "arms": {"file":"agents_fp/animations/weapons/melee/FP_Melee.glb","name":"FP_Core_Melee_S0_Tactical_Attack3","speed":2.5},
+            "weapon": {"file":"weapons/melee/standard/melee.glb","name":"Idle","speed":1.0}
+          }
+        ],
+        "inspect": {
+          "seconds": 3.2166667,
+          "arms": {"file":"agents_fp/animations/weapons/melee/FP_Melee.glb","name":"FP_Core_Melee_S0_Tactical_Inspect","speed":2.5},
+          "weapon": {"file":"weapons/melee/standard/melee.glb","name":"Idle","speed":1.0}
+        }
+      }
+    },
+    "odin": {
+      "name": "Odin",
+      "model": {
+        "file": "weapons/odin/standard/odin.glb",
+        "skeleton": "GN_HMG_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"HMG_S0_MI"},
+          {"mesh":1,"primitive":0,"material":"HMG_S0_MI"},
+          {"mesh":1,"primitive":1,"material":"Tritium_MI"},
+          {"mesh":2,"primitive":0,"material":"Reddot_S0_MI"},
+          {"mesh":2,"primitive":1,"material":"Tritium_MI"},
+          {"mesh":3,"primitive":0,"material":"Bullets_S0_MI"},
+          {"mesh":4,"primitive":0,"material":"Bullets_S0_MI"},
+          {"mesh":5,"primitive":0,"material":"Bullets_S0_MI"},
+          {"mesh":6,"primitive":0,"material":"Bullets_S0_MI"},
+          {"mesh":7,"primitive":0,"material":"Bullets_S0_MI"},
+          {"mesh":8,"primitive":0,"material":"Bullets_S0_MI"}
+        ],
+        "attachments": [
+          {
+            "node": "GN_HMG_Magazine_S0_Staticmesh.ao",
+            "bone": "Magazine",
+            "translation": [-0.186431,0.0,0.174854],
+            "rotation": [0.0,0.707107,0.707107,0.0]
+          },
+          {"node":"GN_RedDot_S0_Skelmesh.ao","bone":"Reflex","rotation":[0.707107,0.0,0.0,0.707107]},
+          {"node":"Bullet_50bmg_StaticMesh.mo","bone":"Bullet1","rotation":[0.707107,0.0,0.0,0.707107]},
+          {"node":"Bullet_50bmg_StaticMesh.mo.001","bone":"Bullet2","rotation":[0.707107,0.0,0.0,0.707107]},
+          {"node":"Bullet_50bmg_StaticMesh.mo.002","bone":"Bullet3","rotation":[0.707107,0.0,0.0,0.707107]},
+          {"node":"Bullet_50bmg_StaticMesh.mo.003","bone":"Bullet4","rotation":[0.707107,0.0,0.0,0.707107]},
+          {"node":"Bullet_50bmg_StaticMesh.mo.004","bone":"Bullet5","rotation":[0.707107,0.0,0.0,0.707107]},
+          {"node":"Bullet_50bmg_StaticMesh.mo.005","bone":"Bullet6","rotation":[0.707107,0.0,0.0,0.707107]}
+        ]
+      },
+      "ground": {"pose":"Idle","translation":[0.0,0.1532796,0.0],"rotation":[-0.5,-0.5,-0.5,0.5]},
+      "held": {
+        "rotation": [0.0,0.707107,0.0,0.707107],
+        "muzzle": "MuzzlePoint",
+        "fireRate": 12.0,
+        "automatic": true,
+        "equipSeconds": 1.25,
+        "reloadSeconds": 5.0,
+        "idle": {
+          "seconds": 2.7333333,
+          "arms": {"file":"agents_fp/animations/weapons/odin/FP_Odin.glb","name":"FP_Core_HMG_S0_IdleAdd","speed":2.5},
+          "weapon": {"file":"weapons/odin/standard/odin.glb","name":"Idle","speed":1.25}
+        },
+        "equip": {
+          "seconds": 2.8333333,
+          "arms": {"file":"agents_fp/animations/weapons/odin/FP_Odin.glb","name":"FP_Core_HMG_S0_Equip","speed":2.5},
+          "weapon": {"file":"agents_fp/animations/weapons/odin/GN_Odin.glb","name":"GN_Core_HMG_S0_Equip","speed":2.5}
+        },
+        "fire": [
+          {
+            "seconds": 0.5,
+            "arms": {"file":"agents_fp/animations/weapons/odin/FP_Odin.glb","name":"FP_Core_HMG_S0_Fire","speed":2.5},
+            "weapon": {"file":"agents_fp/animations/weapons/odin/GN_Odin.glb","name":"GN_Core_HMG_S0_Fire","speed":2.5}
+          }
+        ],
+        "reload": {
+          "seconds": 6.0,
+          "arms": {"file":"agents_fp/animations/weapons/odin/FP_Odin.glb","name":"FP_Core_HMG_S0_Reload","speed":2.5},
+          "weapon": {"file":"agents_fp/animations/weapons/odin/GN_Odin.glb","name":"GN_Core_HMG_S0_Reload","speed":2.5}
+        },
+        "inspect": {
+          "seconds": 7.5,
+          "arms": {"file":"agents_fp/animations/weapons/odin/FP_Odin.glb","name":"FP_Core_HMG_S0_Inspect","speed":2.5},
+          "weapon": {"file":"agents_fp/animations/weapons/odin/GN_Odin.glb","name":"GN_Core_HMG_S0_Inspect","speed":2.5}
+        }
+      }
+    },
+    "operator": {
+      "name": "Operator",
+      "model": {
+        "file": "weapons/operator/standard/operator.glb",
+        "skeleton": "GN_Boltsniper_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"Bullets_S0_MI"},
+          {"mesh":1,"primitive":0,"material":"Boltsniper_S0_MI"},
+          {"mesh":2,"primitive":0,"material":"Boltsniper_S0_MI"},
+          {"mesh":3,"primitive":0,"material":"Boltsniper_S0_Scope_MI"},
+          {"mesh":3,"primitive":1,"material":"Boltsniper_S0_Glass_MI"}
+        ],
+        "attachments": [
+          {
+            "node": "GN_Boltsniper_Magazine_S0_Staticmesh.ao",
+            "bone": "Magazine",
+            "translation": [-0.229588,0.0,-0.053153],
+            "rotation": [0.0,0.707107,0.707107,0.0]
+          },
+          {"node":"GN_Boltsniper_SniperScope_S0_Skelmesh.ao","bone":"Reflex","rotation":[0.707107,0.0,0.0,0.707107]},
+          {"node":"Bullet_416_StaticMesh.mo","bone":"Bullet1","rotation":[0.707107,0.0,0.0,0.707107]}
+        ]
+      },
+      "ground": {"pose":"Idle","translation":[0.0,0.07056254,0.0],"rotation":[-0.5,-0.5,-0.5,0.5]},
+      "held": {
+        "rotation": [0.0,0.707107,0.0,0.707107],
+        "muzzle": "MuzzlePoint",
+        "fireRate": 0.6,
+        "automatic": false,
+        "equipSeconds": 1.5,
+        "reloadSeconds": 3.7,
+        "idle": {
+          "seconds": 2.7333333,
+          "arms": {"file":"agents_fp/animations/weapons/operator/FP_Operator.glb","name":"FP_Core_Boltsniper_S0_IdleAdd","speed":1.25},
+          "weapon": {"file":"weapons/operator/standard/operator.glb","name":"Idle","speed":1.0}
+        },
+        "equip": {
+          "seconds": 2.3333333,
+          "arms": {"file":"agents_fp/animations/weapons/operator/FP_Operator.glb","name":"FP_Core_Boltsniper_S0_Equip","speed":2.5},
+          "weapon": {"file":"agents_fp/animations/weapons/operator/GN_Operator.glb","name":"GN_Core_Boltsniper_S0_Equip","speed":2.5}
+        },
+        "fire": [
+          {
+            "seconds": 1.8,
+            "arms": {"file":"agents_fp/animations/weapons/operator/FP_Operator.glb","name":"FP_Core_Boltsniper_S0_Fire","speed":2.5},
+            "weapon": {"file":"agents_fp/animations/weapons/operator/GN_Operator.glb","name":"GN_Core_Boltsniper_S0_Fire","speed":2.5}
+          }
+        ],
+        "reload": {
+          "seconds": 4.5,
+          "arms": {"file":"agents_fp/animations/weapons/operator/FP_Operator.glb","name":"FP_Core_Boltsniper_S0_Reload","speed":2.5},
+          "weapon": {"file":"agents_fp/animations/weapons/operator/GN_Operator.glb","name":"GN_Core_Boltsniper_S0_Reload","speed":2.5}
+        },
+        "inspect": {
+          "seconds": 4.3333335,
+          "arms": {"file":"agents_fp/animations/weapons/operator/FP_Operator.glb","name":"FP_Core_Boltsniper_S0_Inspect","speed":2.5},
+          "weapon": {"file":"weapons/operator/standard/operator.glb","name":"Idle","speed":1.0}
+        }
+      }
+    },
+    "outlaw": {
+      "name": "Outlaw",
+      "model": {
+        "file": "weapons/outlaw/standard/outlaw.glb",
+        "skeleton": "GN_Doublesniper_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"DoubleSniper_S0_MI"},
+          {"mesh":0,"primitive":1,"material":"Tritium_MI"},
+          {"mesh":1,"primitive":0,"material":"DoubleSniper_Scope_MI1"},
+          {"mesh":1,"primitive":1,"material":"Leversniper_S0_Glass_MI"},
+          {"mesh":2,"primitive":0,"material":"Bullets_S0_MI@outlaw"},
+          {"mesh":3,"primitive":0,"material":"Bullets_S0_MI@outlaw"},
+          {"mesh":4,"primitive":0,"material":"Bullets_S0_MI@outlaw","spare":true},
+          {"mesh":5,"primitive":0,"material":"Bullets_S0_MI@outlaw","spare":true}
+        ],
+        "attachments": [
+          {"node":"GN_Doublesniper_SniperScope_S0_Skelmesh.ao","bone":"Reflex","rotation":[0.707107,0.0,0.0,0.707107]},
+          {"node":"Shell_12g2_75i_StaticMesh.mo","bone":"Bullet1","rotation":[0.707107,0.0,0.0,0.707107]},
+          {"node":"Shell_12g2_75i_StaticMesh.mo.001","bone":"Bullet2","rotation":[0.707107,0.0,0.0,0.707107]},
+          {"node":"Shell_12g2_75i_StaticMesh.mo.002","bone":"Bullet3","rotation":[0.707107,0.0,0.0,0.707107]},
+          {"node":"Shell_12g2_75i_StaticMesh.mo.003","bone":"Bullet4","rotation":[0.707107,0.0,0.0,0.707107]}
+        ]
+      },
+      "ground": {"pose":"Idle","translation":[0.0,0.044160455,0.0],"rotation":[-0.5,-0.5,-0.5,0.5]},
+      "held": {
+        "rotation": [0.0,0.707107,0.0,0.707107],
+        "muzzle": "MuzzlePoint",
+        "fireRate": 2.75,
+        "automatic": false,
+        "equipSeconds": 1.25,
+        "reloadSeconds": 1.65,
+        "idle": {
+          "seconds": 2.7333333,
+          "arms": {"file":"agents_fp/animations/weapons/outlaw/FP_Outlaw.glb","name":"FP_Core_Doublesniper_S0_IdleAdd","speed":1.25},
+          "weapon": {"file":"weapons/outlaw/standard/outlaw.glb","name":"Idle","speed":1.0},
+          "spares": true
+        },
+        "equip": {
+          "seconds": 2.1666667,
+          "arms": {"file":"agents_fp/animations/weapons/outlaw/FP_Outlaw.glb","name":"FP_Core_Doublesniper_S0_Equip","speed":2.5},
+          "weapon": {"file":"agents_fp/animations/weapons/outlaw/GN_Outlaw.glb","name":"GN_Core_Doublesniper_S0_Equip","speed":2.5},
+          "spares": true
+        },
+        "fire": [
+          {
+            "seconds": 0.6666667,
+            "arms": {"file":"agents_fp/animations/weapons/outlaw/FP_Outlaw.glb","name":"FP_Core_Doublesniper_S0_Fire","speed":2.5},
+            "weapon": {"file":"agents_fp/animations/weapons/outlaw/GN_Outlaw.glb","name":"GN_Core_Doublesniper_S0_Fire","speed":2.5},
+            "spares": true
+          }
+        ],
+        "reload": {
+          "seconds": 4.1666665,
+          "arms": {"file":"agents_fp/animations/weapons/outlaw/FP_Outlaw.glb","name":"FP_Core_Doublesniper_S0_ReloadEmpty","speed":2.5},
+          "weapon": {"file":"agents_fp/animations/weapons/outlaw/GN_Outlaw.glb","name":"GN_Core_Doublesniper_S0_ReloadEmpty","speed":2.5},
+          "spares": true
+        },
+        "inspect": {
+          "seconds": 4.3333335,
+          "arms": {"file":"agents_fp/animations/weapons/outlaw/FP_Outlaw.glb","name":"FP_Core_Doublesniper_S0_Inspect","speed":2.5},
+          "weapon": {"file":"agents_fp/animations/weapons/outlaw/GN_Outlaw.glb","name":"GN_Core_Doublesniper_S0_Inspect","speed":2.5},
+          "spares": true
+        }
+      }
+    },
+    "phantom": {
+      "name": "Phantom",
+      "model": {
+        "file": "weapons/phantom/standard/phantom.glb",
+        "skeleton": "GN_Carbine_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"Carbine_S0_MI"},
+          {"mesh":0,"primitive":1,"material":"Tritium_MI"},
+          {"mesh":1,"primitive":0,"material":"Carbine_S0_MI"},
+          {"mesh":2,"primitive":0,"material":"Silencer_S0_MI"},
+          {"mesh":3,"primitive":0,"material":"Reddot_S0_MI"},
+          {"mesh":3,"primitive":1,"material":"Tritium_MI"},
+          {"mesh":4,"primitive":0,"material":"Bullets_S0_MI"}
+        ],
+        "attachments": [
+          {
+            "node": "GN_Carbine_Magazine_S0_Staticmesh.ao",
+            "bone": "Magazine",
+            "translation": [0.2058,0.0,0.01799],
+            "rotation": [0.707107,0.0,0.0,0.707107]
+          },
+          {"node":"GN_Silencer_S0_Skelmesh.ao","bone":"Barrel","rotation":[0.707107,0.0,0.0,0.707107],"scale":[1.25,1.2499999,1.2499999]},
+          {"node":"GN_RedDot_S0_Skelmesh.ao","bone":"Reflex","rotation":[0.707107,0.0,0.0,0.707107]},
+          {"node":"Bullet_556_StaticMesh.mo","bone":"Bullet1","rotation":[0.707107,0.0,0.0,0.707107]}
+        ]
+      },
+      "ground": {"pose":"Idle","translation":[0.0,0.043478087,0.0],"rotation":[-0.5,-0.5,-0.5,0.5]},
+      "held": {
+        "rotation": [0.0,0.707107,0.0,0.707107],
+        "muzzle": "MuzzlePoint_Silencer",
+        "fireRate": 11.0,
+        "automatic": true,
+        "equipSeconds": 1.0,
+        "reloadSeconds": 2.5,
+        "idle": {
+          "seconds": 0.041666668,
+          "arms": {"file":"agents_fp/animations/weapons/phantom/FP_Phantom.glb","name":"FP_Core_Carbine_S0_IdlePose","speed":1.0},
+          "weapon": {"file":"weapons/phantom/standard/phantom.glb","name":"Idle","speed":1.0}
+        },
+        "equip": {
+          "seconds": 1.65,
+          "arms": {"file":"agents_fp/animations/weapons/phantom/FP_Phantom.glb","name":"FP_Core_Carbine_S0_Equip","speed":2.5},
+          "weapon": {"file":"agents_fp/animations/weapons/phantom/GN_Phantom.glb","name":"GN_Core_Carbine_S0_Equip","speed":2.5}
+        },
+        "fire": [
+          {
+            "seconds": 0.31666666,
+            "arms": {"file":"agents_fp/animations/weapons/phantom/FP_Phantom.glb","name":"FP_Core_Carbine_S0_FireAdd","speed":2.5},
+            "weapon": {"file":"agents_fp/animations/weapons/phantom/GN_Phantom.glb","name":"GN_Core_Carbine_S0_FireAdd","speed":2.5}
+          }
+        ],
+        "reload": {
+          "seconds": 2.9333334,
+          "arms": {"file":"agents_fp/animations/weapons/phantom/FP_Phantom.glb","name":"FP_Core_Carbine_S0_Reload","speed":2.5},
+          "weapon": {"file":"agents_fp/animations/weapons/phantom/GN_Phantom.glb","name":"GN_Core_Carbine_S0_Reload","speed":2.5}
+        },
+        "inspect": {
+          "seconds": 4.1666665,
+          "arms": {"file":"agents_fp/animations/weapons/phantom/FP_Phantom.glb","name":"FP_Core_Carbine_S0_Inspect","speed":2.5},
+          "weapon": {"file":"weapons/phantom/standard/phantom.glb","name":"Idle","speed":1.0}
+        }
+      }
+    },
+    "sheriff": {
+      "name": "Sheriff",
+      "model": {
+        "file": "weapons/sheriff/standard/sheriff.glb",
+        "skeleton": "GN_Revolver_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"Revolver_S0_MI","spare":true},
+          {"mesh":1,"primitive":0,"material":"Tritium_MI"},
+          {"mesh":1,"primitive":1,"material":"Revolver_S0_MI"},
+          {"mesh":2,"primitive":0,"material":"Bullets_S0_MI"},
+          {"mesh":3,"primitive":0,"material":"Bullets_S0_MI"},
+          {"mesh":4,"primitive":0,"material":"Bullets_S0_MI"},
+          {"mesh":5,"primitive":0,"material":"Bullets_S0_MI"},
+          {"mesh":6,"primitive":0,"material":"Bullets_S0_MI"},
+          {"mesh":7,"primitive":0,"material":"Bullets_S0_MI"}
+        ],
+        "attachments": [
+          {
+            "node": "Gn_Revolver_Magazine_S0_Staticmesh.ao",
+            "bone": "Magazine_Extra",
+            "translation": [-0.032498,0.0,0.210175],
+            "rotation": [0.0,0.707107,0.707107,0.0]
+          },
+          {"node":"Bullet_44sw_StaticMesh.mo","bone":"Bullet1","rotation":[0.707107,0.0,0.0,0.707107]},
+          {"node":"Bullet_44sw_StaticMesh.mo.001","bone":"Bullet2","rotation":[0.707107,0.0,0.0,0.707107]},
+          {"node":"Bullet_44sw_StaticMesh.mo.002","bone":"Bullet3","rotation":[0.707107,0.0,0.0,0.707107]},
+          {"node":"Bullet_44sw_StaticMesh.mo.003","bone":"Bullet4","rotation":[0.707107,0.0,0.0,0.707107]},
+          {"node":"Bullet_44sw_StaticMesh.mo.004","bone":"Bullet5","rotation":[0.707107,0.0,0.0,0.707107]},
+          {"node":"Bullet_44sw_StaticMesh.mo.005","bone":"Bullet6","rotation":[0.707107,0.0,0.0,0.707107]}
+        ]
+      },
+      "ground": {"pose":"Idle","translation":[0.0,0.029226609,0.0],"rotation":[-0.5,-0.5,-0.5,0.5]},
+      "held": {
+        "rotation": [0.0,0.707107,0.0,0.707107],
+        "muzzle": "MuzzlePoint",
+        "fireRate": 4.0,
+        "automatic": false,
+        "equipSeconds": 1.0,
+        "reloadSeconds": 2.25,
+        "idle": {
+          "seconds": 2.7333333,
+          "arms": {"file":"agents_fp/animations/weapons/sheriff/FP_Sheriff.glb","name":"FP_Core_Revolver_S0_IdleAdd","speed":2.5},
+          "weapon": {"file":"weapons/sheriff/standard/sheriff.glb","name":"Idle","speed":1.0}
+        },
+        "equip": {
+          "seconds": 1.3333334,
+          "arms": {"file":"agents_fp/animations/weapons/sheriff/FP_Sheriff.glb","name":"FP_Core_Revolver_S0_Equip","speed":2.5},
+          "weapon": {"file":"agents_fp/animations/weapons/sheriff/GN_Sheriff.glb","name":"GN_Core_Revolver_S0_Equip","speed":2.5},
+          "spares": true
+        },
+        "fire": [
+          {
+            "seconds": 0.38333333,
+            "arms": {"file":"agents_fp/animations/weapons/sheriff/FP_Sheriff.glb","name":"FP_Core_Revolver_S0_Fire","speed":2.5},
+            "weapon": {"file":"agents_fp/animations/weapons/sheriff/GN_Sheriff.glb","name":"GN_Core_Revolver_S0_Fire","speed":2.5},
+            "spares": true
+          }
+        ],
+        "reload": {
+          "seconds": 2.6,
+          "arms": {"file":"agents_fp/animations/weapons/sheriff/FP_Sheriff.glb","name":"FP_Core_Revolver_S0_Reload","speed":2.5},
+          "weapon": {"file":"agents_fp/animations/weapons/sheriff/GN_Sheriff.glb","name":"GN_Core_Revolver_S0_Reload","speed":2.5},
+          "spares": true
+        },
+        "inspect": {
+          "seconds": 3.2666667,
+          "arms": {"file":"agents_fp/animations/weapons/sheriff/FP_Sheriff.glb","name":"FP_Core_Revolver_S0_Inspect","speed":2.5},
+          "weapon": {"file":"weapons/sheriff/standard/sheriff.glb","name":"Idle","speed":1.0}
+        }
+      }
+    },
+    "shorty": {
+      "name": "Shorty",
+      "model": {
+        "file": "weapons/shorty/standard/shorty.glb",
+        "skeleton": "GN_Slim_S1_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"Slim_S1_MI"},
+          {"mesh":0,"primitive":1,"material":"Tritium_MI"},
+          {"mesh":1,"primitive":0,"material":"Bullets_S0_MI"},
+          {"mesh":2,"primitive":0,"material":"Bullets_S0_MI"}
+        ],
+        "attachments": [
+          {"node":"Shell_12g2_75i_StaticMesh.mo","bone":"Bullet1","rotation":[0.707107,0.0,0.0,0.707107]},
+          {"node":"Shell_12g2_75i_StaticMesh.mo.001","bone":"Bullet2","rotation":[0.707107,0.0,0.0,0.707107]}
+        ]
+      },
+      "ground": {"pose":"Idle","translation":[0.0,0.04497317,0.0],"rotation":[-0.5,-0.5,-0.5,0.5]},
+      "held": {
+        "rotation": [0.0,0.707107,0.0,0.707107],
+        "muzzle": "MuzzlePoint",
+        "fireRate": 3.33,
+        "automatic": false,
+        "equipSeconds": 0.75,
+        "reloadSeconds": 1.75,
+        "idle": {
+          "seconds": 2.7333333,
+          "arms": {"file":"agents_fp/animations/weapons/shorty/FP_Shorty.glb","name":"FP_Core_Slim_S0_IdleAdd","speed":1.25},
+          "weapon": {"file":"weapons/shorty/standard/shorty.glb","name":"Idle","speed":1.0}
+        },
+        "equip": {
+          "seconds": 1.2666667,
+          "arms": {"file":"agents_fp/animations/weapons/shorty/FP_Shorty.glb","name":"FP_Core_Slim_S0_Equip","speed":2.928},
+          "weapon": {"file":"agents_fp/animations/weapons/shorty/GN_Shorty.glb","name":"GN_Core_Slim_S0_Equip","speed":2.928}
+        },
+        "fire": [
+          {
+            "seconds": 0.5833333,
+            "arms": {"file":"agents_fp/animations/weapons/shorty/FP_Shorty.glb","name":"FP_Core_Slim_S0_Fire","speed":2.5},
+            "weapon": {"file":"agents_fp/animations/weapons/shorty/GN_Shorty.glb","name":"GN_Core_Slim_S0_Fire","speed":2.5}
+          }
+        ],
+        "reload": {
+          "seconds": 2.6666667,
+          "arms": {"file":"agents_fp/animations/weapons/shorty/FP_Shorty.glb","name":"FP_Core_Slim_S0_Reload","speed":2.5},
+          "weapon": {"file":"agents_fp/animations/weapons/shorty/GN_Shorty.glb","name":"GN_Core_Slim_S0_Reload","speed":2.5}
+        },
+        "inspect": {
+          "seconds": 4.5,
+          "arms": {"file":"agents_fp/animations/weapons/shorty/FP_Shorty.glb","name":"FP_Core_Slim_S0_Inspect","speed":2.5},
+          "weapon": {"file":"weapons/shorty/standard/shorty.glb","name":"Idle","speed":1.0}
+        }
+      }
+    },
+    "spectre": {
+      "name": "Spectre",
+      "model": {
+        "file": "weapons/spectre/standard/spectre.glb",
+        "skeleton": "GN_MP5_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"MP5_S0_MI"},
+          {"mesh":1,"primitive":0,"material":"Weapon_Holo_Translucent_Mi"},
+          {"mesh":1,"primitive":1,"material":"MP5_S0_MI"},
+          {"mesh":2,"primitive":0,"material":"Silencer_S0_MI"},
+          {"mesh":3,"primitive":0,"material":"Reddot_S0_MI"},
+          {"mesh":3,"primitive":1,"material":"Tritium_MI"},
+          {"mesh":4,"primitive":0,"material":"Bullets_S0_MI"}
+        ],
+        "attachments": [
+          {
+            "node": "GN_MP5_Magazine_S0_Staticmesh.ao",
+            "bone": "Magazine",
+            "translation": [-0.203603,0.0,0.035623],
+            "rotation": [0.0,0.707107,0.707107,0.0]
+          },
+          {
+            "node": "GN_Silencer_S0_Skelmesh.ao",
+            "bone": "Barrel",
+            "rotation": [0.707107,0.0,0.0,0.707107],
+            "scale": [1.0999999,1.0999997,1.0999999]
+          },
+          {"node":"GN_RedDot_S0_Skelmesh.ao","bone":"Reflex","rotation":[0.707107,0.0,0.0,0.707107]},
+          {"node":"Bullet_9mm_StaticMesh.mo","bone":"Bullet1","rotation":[0.707107,0.0,0.0,0.707107]}
+        ]
+      },
+      "ground": {"pose":"Idle","translation":[0.0,0.04828137,0.0],"rotation":[-0.5,-0.5,-0.5,0.5]},
+      "held": {
+        "rotation": [0.0,0.707107,0.0,0.707107],
+        "muzzle": "MuzzlePoint_Silencer",
+        "fireRate": 13.333,
+        "automatic": true,
+        "equipSeconds": 0.75,
+        "reloadSeconds": 2.25,
+        "idle": {
+          "seconds": 0.041666668,
+          "arms": {"file":"agents_fp/animations/weapons/spectre/FP_Spectre.glb","name":"FP_Core_MP5_S0_IdlePose","speed":1.0},
+          "weapon": {"file":"weapons/spectre/standard/spectre.glb","name":"Idle","speed":1.0}
+        },
+        "equip": {
+          "seconds": 1.5,
+          "arms": {"file":"agents_fp/animations/weapons/spectre/FP_Spectre.glb","name":"FP_Core_MP5_S0_Equip","speed":2.75},
+          "weapon": {"file":"agents_fp/animations/weapons/spectre/GN_Spectre.glb","name":"GN_Core_MP5_S0_Equip","speed":2.75}
+        },
+        "fire": [
+          {
+            "seconds": 0.33333334,
+            "arms": {"file":"agents_fp/animations/weapons/spectre/FP_Spectre.glb","name":"FP_Core_MP5_S0_Fire","speed":2.5},
+            "weapon": {"file":"agents_fp/animations/weapons/spectre/GN_Spectre.glb","name":"GN_Core_MP5_S0_Fire","speed":2.5}
+          }
+        ],
+        "reload": {
+          "seconds": 2.5,
+          "arms": {"file":"agents_fp/animations/weapons/spectre/FP_Spectre.glb","name":"FP_Core_MP5_S0_Reload","speed":2.5},
+          "weapon": {"file":"agents_fp/animations/weapons/spectre/GN_Spectre.glb","name":"GN_Core_MP5_S0_Reload","speed":2.5}
+        },
+        "inspect": {
+          "seconds": 4.1666665,
+          "arms": {"file":"agents_fp/animations/weapons/spectre/FP_Spectre.glb","name":"FP_Core_MP5_S0_Inspect","speed":2.5},
+          "weapon": {"file":"weapons/spectre/standard/spectre.glb","name":"Idle","speed":1.0}
+        }
+      }
+    },
+    "spike": {
+      "name": "Spike",
+      "model": {
+        "file": "weapons/spike/spike.glb",
+        "skeleton": "EQ_Bomb_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"Bomb_S0_MI"},
+          {"mesh":0,"primitive":1,"material":"Disable"},
+          {"mesh":0,"primitive":2,"material":"Bomb_S0_Temp_Core_Emissive"}
+        ]
+      },
+      "ground": {"pose":"Pose_Small","translation":[0.0,-0.009540582,0.0]}
+    },
+    "stinger": {
+      "name": "Stinger",
+      "model": {
+        "file": "weapons/stinger/standard/stinger.glb",
+        "skeleton": "GN_Vector_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"Vector_S0_MI"},
+          {"mesh":1,"primitive":0,"material":"Vector_S0_MI"},
+          {"mesh":1,"primitive":1,"material":"Tritium_MI"},
+          {"mesh":2,"primitive":0,"material":"Reddot_S0_MI"},
+          {"mesh":2,"primitive":1,"material":"Tritium_MI"},
+          {"mesh":3,"primitive":0,"material":"Bullets_S0_MI"}
+        ],
+        "attachments": [
+          {
+            "node": "GN_Vector_Magazine_S0_Staticmesh.ao",
+            "bone": "Magazine",
+            "translation": [-0.18377,0.0,0.03133],
+            "rotation": [0.0,0.707107,0.707107,0.0]
+          },
+          {"node":"Bullet_9mm_StaticMesh.mo","bone":"Bullet1","rotation":[0.707107,0.0,0.0,0.707107]},
+          {"node":"GN_RedDot_S0_Skelmesh.ao","bone":"Reflex","rotation":[0.707107,0.0,0.0,0.707107]}
+        ]
+      },
+      "ground": {"pose":"Idle","translation":[0.0,0.026008483,0.0],"rotation":[-0.5,-0.5,-0.5,0.5]},
+      "held": {
+        "rotation": [0.0,0.707107,0.0,0.707107],
+        "muzzle": "MuzzlePoint",
+        "fireRate": 16.0,
+        "automatic": true,
+        "equipSeconds": 0.75,
+        "reloadSeconds": 2.25,
+        "idle": {
+          "seconds": 0.041666668,
+          "arms": {"file":"agents_fp/animations/weapons/stinger/FP_Stinger.glb","name":"FP_Core_Vector_S0_IdlePose","speed":1.0},
+          "weapon": {"file":"weapons/stinger/standard/stinger.glb","name":"Idle","speed":1.0}
+        },
+        "equip": {
+          "seconds": 1.3666667,
+          "arms": {"file":"agents_fp/animations/weapons/stinger/FP_Stinger.glb","name":"FP_Core_Vector_S0_Equip","speed":2.5},
+          "weapon": {"file":"agents_fp/animations/weapons/stinger/GN_Stinger.glb","name":"GN_Core_Vector_S0_Equip","speed":2.5}
+        },
+        "fire": [
+          {
+            "seconds": 0.13333334,
+            "arms": {"file":"agents_fp/animations/weapons/stinger/FP_Stinger.glb","name":"FP_Core_Vector_S0_Fire","speed":2.5},
+            "weapon": {"file":"agents_fp/animations/weapons/stinger/GN_Stinger.glb","name":"GN_Core_Vector_S0_Fire","speed":2.5}
+          }
+        ],
+        "reload": {
+          "seconds": 2.5,
+          "arms": {"file":"agents_fp/animations/weapons/stinger/FP_Stinger.glb","name":"FP_Core_Vector_S0_Reload","speed":2.5},
+          "weapon": {"file":"agents_fp/animations/weapons/stinger/GN_Stinger.glb","name":"GN_Core_Vector_S0_Reload","speed":2.5}
+        },
+        "inspect": {
+          "seconds": 4.1833334,
+          "arms": {"file":"agents_fp/animations/weapons/stinger/FP_Stinger.glb","name":"FP_Core_Vector_S0_Inspect","speed":2.689},
+          "weapon": {"file":"weapons/stinger/standard/stinger.glb","name":"Idle","speed":1.0}
+        }
+      }
+    },
+    "vandal": {
+      "name": "Vandal",
+      "model": {
+        "file": "weapons/vandal/standard/vandal.glb",
+        "skeleton": "GN_AK_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"AK_S0_MI"},
+          {"mesh":1,"primitive":0,"material":"Reddot_S0_MI"},
+          {"mesh":1,"primitive":1,"material":"Tritium_MI"},
+          {"mesh":2,"primitive":0,"material":"AK_S0_MI","spare":true},
+          {"mesh":3,"primitive":0,"material":"AK_S0_MI"},
+          {"mesh":4,"primitive":0,"material":"Bullets_S0_MI"}
+        ],
+        "attachments": [
+          {"node":"GN_AK_Magazine_S0_Staticmesh.mo","bone":"Magazine","rotation":[0.707107,0.0,0.0,0.707107]},
+          {"node":"GN_RedDot_S0_Skelmesh.ao","bone":"Reflex","rotation":[0.707107,0.0,0.0,0.707107]},
+          {"node":"GN_AK_ExtraMagazine_S0_Staticmesh.mo","bone":"Magazine_Extra","rotation":[0.707107,0.0,0.0,0.707107]},
+          {"node":"Bullet_762_StaticMesh.mo","bone":"Bullet1","rotation":[0.707107,0.0,0.0,0.707107]}
+        ]
+      },
+      "ground": {"pose":"Idle","translation":[0.0,0.032608073,0.0],"rotation":[-0.5,-0.5,-0.5,0.5]},
+      "held": {
+        "rotation": [0.0,0.707107,0.0,0.707107],
+        "muzzle": "MuzzlePoint",
+        "fireRate": 9.75,
+        "automatic": true,
+        "equipSeconds": 1.0,
+        "reloadSeconds": 2.5,
+        "idle": {
+          "seconds": 0.041666668,
+          "arms": {"file":"agents_fp/animations/weapons/vandal/FP_Vandal.glb","name":"FP_Core_AK_S0_IdlePose","speed":1.0},
+          "weapon": {"file":"weapons/vandal/standard/vandal.glb","name":"Idle","speed":1.0},
+          "spares": true
+        },
+        "equip": {
+          "seconds": 1.65,
+          "arms": {"file":"agents_fp/animations/weapons/vandal/FP_Vandal.glb","name":"FP_Core_AK_S0_Equip","speed":2.5},
+          "weapon": {"file":"agents_fp/animations/weapons/vandal/GN_Vandal.glb","name":"GN_Core_AK_S0_Equip","speed":2.5},
+          "spares": true
+        },
+        "fire": [
+          {
+            "seconds": 0.31666666,
+            "arms": {"file":"agents_fp/animations/weapons/vandal/FP_Vandal.glb","name":"FP_Core_AK_S0_Fire","speed":2.5},
+            "weapon": {"file":"agents_fp/animations/weapons/vandal/GN_Vandal.glb","name":"GN_Core_AK_S0_Fire","speed":2.5},
+            "spares": true
+          }
+        ],
+        "reload": {
+          "seconds": 2.9333334,
+          "arms": {"file":"agents_fp/animations/weapons/vandal/FP_Vandal.glb","name":"FP_Core_AK_S0_Reload","speed":2.5},
+          "weapon": {"file":"agents_fp/animations/weapons/vandal/GN_Vandal.glb","name":"GN_Core_AK_S0_Reload","speed":2.5},
+          "spares": true
+        },
+        "inspect": {
+          "seconds": 4.133333,
+          "arms": {"file":"agents_fp/animations/weapons/vandal/FP_Vandal.glb","name":"FP_Core_AK_S0_Inspect","speed":2.52},
+          "weapon": {"file":"weapons/vandal/standard/vandal.glb","name":"Idle","speed":1.0},
+          "spares": true
+        }
+      }
+    },
+    "veto-fp-ult": {
+      "name": "Veto (Ulting)",
+      "model": {
+        "file": "agents_fp/veto_fp_ult/veto_fp_ult.glb",
+        "skeleton": "FP_Pine_Sym_S0_Skelmesh.ao",
+        "parts": [{"mesh":0,"primitive":0,"material":"FP_Pine_S0_MI"},{"mesh":0,"primitive":1,"material":"FP_Pine_S0_Sym_MI"}]
+      },
+      "ground": {"translation":[0.0,-0.92768216,0.0]}
+    },
+    "warden": {
+      "name": "Warden",
+      "model": {
+        "file": "weapons/warden/standard/warden.glb",
+        "skeleton": "GN_BattleRifle_S0_Skelmesh.ao",
+        "parts": [
+          {"mesh":0,"primitive":0,"material":"BattleRifle_S0_MI"},
+          {"mesh":1,"primitive":0,"material":"BattleRifle_S0_MI"},
+          {"mesh":1,"primitive":1,"material":"Tritium_MI"},
+          {"mesh":2,"primitive":0,"material":"BattleRifle_Scope_S0_MI"},
+          {"mesh":2,"primitive":1,"material":"BattleRifle_S0_Glass_MI"},
+          {"mesh":2,"primitive":2,"material":"Tritium_MI"},
+          {"mesh":3,"primitive":0,"material":"BattleRifle_S0_MI","spare":true},
+          {"mesh":4,"primitive":0,"material":"Bullets_S0_MI"}
+        ],
+        "attachments": [
+          {
+            "node": "GN_BattleRifle_Magazine_S0_Staticmesh.ao",
+            "bone": "Magazine",
+            "translation": [0.2058,0.0,0.0],
+            "rotation": [0.707107,0.0,0.0,0.707107]
+          },
+          {
+            "node": "GN_BattleRifle_SniperScope_S0_Staticmesh.ao",
+            "bone": "Reflex",
+            "translation": [0.22045,0.0,-0.14616],
+            "rotation": [0.707107,0.0,0.0,0.707107]
+          },
+          {
+            "node": "GN_BattleRifle_Magazine_S0_Staticmesh.ao.001",
+            "bone": "Magazine_Extra",
+            "translation": [-0.6,0.0,0.3],
+            "rotation": [0.707107,0.0,0.0,0.707107]
+          },
+          {"node":"Bullet_762_StaticMesh.mo","bone":"Bullet1","rotation":[0.707107,0.0,0.0,0.707107]}
+        ]
+      },
+      "ground": {"pose":"Idle","translation":[0.0,0.038876474,0.0],"rotation":[-0.5,-0.5,-0.5,0.5]},
+      "held": {
+        "rotation": [0.0,0.707107,0.0,0.707107],
+        "muzzle": "MuzzlePoint",
+        "fireRate": 6.5,
+        "automatic": true,
+        "equipSeconds": 1.0,
+        "reloadSeconds": 2.5,
+        "idle": {
+          "seconds": 2.7333333,
+          "arms": {"file":"agents_fp/animations/weapons/warden/FP_Warden.glb","name":"FP_Core_BattleRifle_S0_IdleAdd","speed":2.5},
+          "weapon": {"file":"weapons/warden/standard/warden.glb","name":"Idle","speed":1.0},
+          "spares": true
+        },
+        "equip": {
+          "seconds": 2.3333333,
+          "arms": {"file":"agents_fp/animations/weapons/warden/FP_Warden.glb","name":"FP_Core_BattleRifle_S0_Equip","speed":2.5},
+          "weapon": {"file":"agents_fp/animations/weapons/warden/GN_Warden.glb","name":"GN_Core_BattleRifle_S0_Equip","speed":2.5},
+          "spares": true
+        },
+        "fire": [
+          {
+            "seconds": 0.31666666,
+            "arms": {"file":"agents_fp/animations/weapons/warden/FP_Warden.glb","name":"FP_Core_AK_S0_Fire","speed":2.5},
+            "weapon": {"file":"agents_fp/animations/weapons/warden/GN_Warden.glb","name":"GN_Core_BattleRifle_S0_Fire","speed":2.5},
+            "spares": true
+          }
+        ],
+        "reload": {
+          "seconds": 3.8,
+          "arms": {"file":"agents_fp/animations/weapons/warden/FP_Warden.glb","name":"FP_Core_BattleRifle_S0_Reload","speed":2.412},
+          "weapon": {"file":"agents_fp/animations/weapons/warden/GN_Warden.glb","name":"GN_Core_BattleRifle_S0_Reload","speed":2.412},
+          "spares": true
+        },
+        "inspect": {
+          "seconds": 4.1666665,
+          "arms": {"file":"agents_fp/animations/weapons/warden/FP_Warden.glb","name":"FP_Core_BattleRifle_S0_Inspect","speed":2.5},
+          "weapon": {"file":"weapons/warden/standard/warden.glb","name":"Idle","speed":1.0},
+          "spares": true
+        }
+      }
+    }
+  },
+  "materials": {
+    "1P_Cable_GloveScreen_MI": {"kind":"solid","color":"agents_fp/deadlock_fp/textures/Screen_DF.webp","metallic":0.0,"roughness":1.0},
+    "1P_SequoiaVFX_MI": {
+      "kind": "solid",
+      "color": "agents_fp/iso_fp/textures/DF.webp",
+      "normal": "agents_fp/iso_fp/textures/NM.webp",
+      "orm": "agents_fp/iso_fp/textures/ORM.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "3P_Vampire_CS_FX_Hair_Inst": {
+      "kind": "solid",
+      "color": "agents/reyna/textures/hair_df.webp",
+      "normal": "agents/reyna/textures/hair_nm.webp",
+      "orm": "agents/reyna/textures/hair_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "3P_Vampire_CS_FX_Inst": {
+      "kind": "solid",
+      "color": "agents/reyna/textures/df.webp",
+      "normal": "agents/reyna/textures/nm.webp",
+      "orm": "agents/reyna/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "ABTP_Cashew_S0_Semtex_MI": {
+      "kind": "solid",
+      "color": "agents/tejo/textures/nade_df.webp",
+      "normal": "agents/tejo/textures/nade_nm.webp",
+      "orm": "agents/tejo/textures/nade_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "AB_Cashew_S0_E_Rocket_MI": {
+      "kind": "solid",
+      "color": "agents/tejo/textures/rocket_df.webp",
+      "normal": "agents/tejo/textures/rocket_nm.webp",
+      "orm": "agents/tejo/textures/rocket_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "AB_Clay_S0_X_MI": {
+      "kind": "solid",
+      "color": "agents/raze/textures/ult_df.webp",
+      "normal": "agents/raze/textures/ult_nm.webp",
+      "orm": "agents/raze/textures/ult_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "AB_Pandemic_S0_E_MI": {
+      "kind": "solid",
+      "color": "abilities/toxic-screen/textures/df.webp",
+      "normal": "abilities/toxic-screen/textures/nm.webp",
+      "orm": "abilities/toxic-screen/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "AB_Sarge_S0_E_StimPack_MI1": {
+      "kind": "solid",
+      "color": "agents/brimstone/textures/stim_df.webp",
+      "normal": "agents/brimstone/textures/stim_nm.webp",
+      "orm": "agents/brimstone/textures/stim_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "AK_S0_MI": {
+      "kind": "solid",
+      "color": "weapons/vandal/standard/textures/df.webp",
+      "normal": "weapons/vandal/standard/textures/nm.webp",
+      "orm": "weapons/vandal/standard/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "AutoPistol_S0_MI": {
+      "kind": "solid",
+      "color": "weapons/frenzy/standard/textures/df.webp",
+      "normal": "weapons/frenzy/standard/textures/nm.webp",
+      "orm": "weapons/frenzy/standard/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "AutoShotgun_S0_MI": {
+      "kind": "solid",
+      "color": "weapons/judge/standard/textures/df.webp",
+      "normal": "weapons/judge/standard/textures/nm.webp",
+      "orm": "weapons/judge/standard/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "BasePistol_S0_MI": {
+      "kind": "solid",
+      "color": "weapons/classic/standard/textures/df.webp",
+      "normal": "weapons/classic/standard/textures/nm.webp",
+      "orm": "weapons/classic/standard/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "BattleRifle_S0_Glass_MI": {
+      "kind": "solid",
+      "color": "weapons/attachments/glass/glass_df.webp",
+      "normal": "weapons/attachments/glass/glass_nm.webp",
+      "orm": "weapons/attachments/glass/glass_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "BattleRifle_S0_MI": {
+      "kind": "solid",
+      "color": "weapons/warden/standard/textures/df.webp",
+      "normal": "weapons/warden/standard/textures/nm.webp",
+      "orm": "weapons/warden/standard/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "BattleRifle_Scope_S0_MI": {
+      "kind": "solid",
+      "color": "weapons/warden/standard/textures/scope_df.webp",
+      "normal": "weapons/warden/standard/textures/scope_nm.webp",
+      "orm": "weapons/warden/standard/textures/scope_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "Boltsniper_S0_Glass_MI": {
+      "kind": "solid",
+      "color": "weapons/attachments/glass/glass_df.webp",
+      "normal": "weapons/attachments/glass/glass_nm.webp",
+      "orm": "weapons/attachments/glass/glass_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "Boltsniper_S0_MI": {
+      "kind": "solid",
+      "color": "weapons/operator/standard/textures/df.webp",
+      "normal": "weapons/operator/standard/textures/nm.webp",
+      "orm": "weapons/operator/standard/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "Boltsniper_S0_Scope_MI": {
+      "kind": "solid",
+      "color": "weapons/operator/standard/textures/scope_df.webp",
+      "normal": "weapons/operator/standard/textures/scope_nm.webp",
+      "orm": "weapons/operator/standard/textures/scope_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "Bomb_S0_MI": {
+      "kind": "solid",
+      "color": "weapons/spike/textures/DF.webp",
+      "normal": "weapons/spike/textures/NM.webp",
+      "orm": "weapons/spike/textures/ORM.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "Bomb_S0_Temp_Core_Emissive": {"kind":"light","color":[0.13840064,0.84684914,1.0]},
+    "Bullets_S0_MI": {
+      "kind": "solid",
+      "color": "weapons/attachments/bullets/bullets_df.webp",
+      "normal": "weapons/attachments/bullets/bullets_nm.webp",
+      "orm": "weapons/attachments/bullets/bullets_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "Bullets_S0_MI@outlaw": {
+      "kind": "solid",
+      "color": "weapons/attachments/bullets/bullets_alt_df.webp",
+      "normal": "weapons/attachments/bullets/bullets_alt_nm.webp",
+      "orm": "weapons/attachments/bullets/bullets_alt_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "Burst_S0_MI": {
+      "kind": "solid",
+      "color": "weapons/bulldog/standard/textures/df.webp",
+      "normal": "weapons/bulldog/standard/textures/nm.webp",
+      "orm": "weapons/bulldog/standard/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_AggroBot_S0_MI": {
+      "kind": "solid",
+      "color": "agents/gekko/textures/df.webp",
+      "normal": "agents/gekko/textures/nm.webp",
+      "orm": "agents/gekko/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_AggroBot_S0_MI (motif)": {
+      "kind": "decal",
+      "color": "agents/gekko/textures/decal_df.webp",
+      "normal": "agents/gekko/textures/nm.webp",
+      "orm": "agents/gekko/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_BountyHunter_S0_Hair_MI": {
+      "kind": "solid",
+      "color": "agents/fade/textures/hair_df.webp",
+      "normal": "agents/fade/textures/hair_nm.webp",
+      "orm": "agents/fade/textures/hair_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_BountyHunter_S0_MI": {
+      "kind": "solid",
+      "color": "agents/fade/textures/df.webp",
+      "normal": "agents/fade/textures/nm.webp",
+      "orm": "agents/fade/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_Breach_S0_Hair_MI": {
+      "kind": "solid",
+      "color": "agents/breach/textures/hair_df.webp",
+      "normal": "agents/breach/textures/hair_nm.webp",
+      "orm": "agents/breach/textures/hair_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_Breach_S0_MI": {
+      "kind": "solid",
+      "color": "agents/breach/textures/df.webp",
+      "normal": "agents/breach/textures/nm.webp",
+      "orm": "agents/breach/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_Cable_Core_Eye_MI": {"kind":"eye","color":"agents/eye_df.webp"},
+    "CS_Cable_S0_Hair_MI": {
+      "kind": "solid",
+      "color": "agents/deadlock/textures/hair_df.webp",
+      "normal": "agents/deadlock/textures/hair_nm.webp",
+      "orm": "agents/deadlock/textures/hair_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_Cable_S0_MI": {
+      "kind": "solid",
+      "color": "agents/deadlock/textures/df.webp",
+      "normal": "agents/deadlock/textures/nm.webp",
+      "orm": "agents/deadlock/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_Cashew_S0_Glass_MI": {
+      "kind": "solid",
+      "color": "agents/tejo/textures/glass_df.webp",
+      "normal": "agents/tejo/textures/glass_nm.webp",
+      "orm": "agents/tejo/textures/glass_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_Cashew_S0_Hair_MI": {
+      "kind": "solid",
+      "color": "agents/tejo/textures/hair_df.webp",
+      "normal": "agents/tejo/textures/hair_nm.webp",
+      "orm": "agents/tejo/textures/hair_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_Cashew_S0_MI": {
+      "kind": "solid",
+      "color": "agents/tejo/textures/df.webp",
+      "normal": "agents/tejo/textures/nm.webp",
+      "orm": "agents/tejo/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_Clay_S0_MI": {
+      "kind": "solid",
+      "color": "agents/raze/textures/df.webp",
+      "normal": "agents/raze/textures/nm.webp",
+      "orm": "agents/raze/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_Deadeye_S0_Glass_clear_MI": {"kind":"glass","tint":[0.0,0.0,0.0],"opacity":0.1,"metallic":1.0,"roughness":1.0},
+    "CS_Deadeye_S0_Hair_MI": {
+      "kind": "solid",
+      "color": "agents/chamber/textures/hair_df.webp",
+      "normal": "agents/chamber/textures/hair_nm.webp",
+      "orm": "agents/chamber/textures/hair_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_Deadeye_S0_MI": {
+      "kind": "solid",
+      "color": "agents/chamber/textures/df.webp",
+      "normal": "agents/chamber/textures/nm.webp",
+      "orm": "agents/chamber/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_Gumshoe_S0_MI": {
+      "kind": "solid",
+      "color": "agents/cypher/textures/df.webp",
+      "normal": "agents/cypher/textures/nm.webp",
+      "orm": "agents/cypher/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_Hunter_E_GauntletMode_S0_MI": {
+      "kind": "solid",
+      "color": "agents/sova/textures/drone_df.webp",
+      "normal": "agents/sova/textures/drone_nm.webp",
+      "orm": "agents/sova/textures/drone_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_Hunter_S0_Body_MI": {
+      "kind": "solid",
+      "color": "agents/sova/textures/df.webp",
+      "normal": "agents/sova/textures/nm.webp",
+      "orm": "agents/sova/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_Hunter_S0_Hair_MI": {
+      "kind": "solid",
+      "color": "agents/sova/textures/hair_df.webp",
+      "normal": "agents/sova/textures/hair_nm.webp",
+      "orm": "agents/sova/textures/hair_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_Iris_S0_Hair_MI": {
+      "kind": "solid",
+      "color": "agents/miks/textures/hair_df.webp",
+      "normal": "agents/miks/textures/hair_nm.webp",
+      "orm": "agents/miks/textures/hair_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_Iris_S0_MI": {
+      "kind": "solid",
+      "color": "agents/miks/textures/df.webp",
+      "normal": "agents/miks/textures/nm.webp",
+      "orm": "agents/miks/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_Killjoy_S0_Hair_MI": {
+      "kind": "solid",
+      "color": "agents/killjoy/textures/hair_df.webp",
+      "normal": "agents/killjoy/textures/hair_nm.webp",
+      "orm": "agents/killjoy/textures/hair_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_Killjoy_S0_Head_MI": {
+      "kind": "solid",
+      "color": "agents/killjoy/textures/head_df.webp",
+      "normal": "agents/killjoy/textures/head_nm.webp",
+      "orm": "agents/killjoy/textures/head_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_Killjoy_S0_MI": {
+      "kind": "solid",
+      "color": "agents/killjoy/textures/df.webp",
+      "normal": "agents/killjoy/textures/nm.webp",
+      "orm": "agents/killjoy/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_Mage_S0_Hair_MI": {
+      "kind": "solid",
+      "color": "agents/harbor/textures/hair_df.webp",
+      "normal": "agents/harbor/textures/hair_nm.webp",
+      "orm": "agents/harbor/textures/hair_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_Mage_S0_MI": {
+      "kind": "solid",
+      "color": "agents/harbor/textures/df.webp",
+      "normal": "agents/harbor/textures/nm.webp",
+      "orm": "agents/harbor/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_Mage_S0_MI (motif)": {
+      "kind": "decal",
+      "color": "agents/harbor/textures/decal_df.webp",
+      "normal": "agents/harbor/textures/nm.webp",
+      "orm": "agents/harbor/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_Nox_S0_MI": {
+      "kind": "solid",
+      "color": "agents/vyse/textures/df.webp",
+      "normal": "agents/vyse/textures/nm.webp",
+      "orm": "agents/vyse/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_Pandemic_S0_Hair_MI": {
+      "kind": "solid",
+      "color": "agents/viper/textures/hair_df.webp",
+      "normal": "agents/viper/textures/hair_nm.webp",
+      "orm": "agents/viper/textures/hair_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_Pandemic_S0_MI": {
+      "kind": "solid",
+      "color": "agents/viper/textures/df.webp",
+      "normal": "agents/viper/textures/nm.webp",
+      "orm": "agents/viper/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_Phoenix_S0_Body_MI": {
+      "kind": "solid",
+      "color": "agents/phoenix/textures/df.webp",
+      "normal": "agents/phoenix/textures/nm.webp",
+      "orm": "agents/phoenix/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_Phoenix_S0_Hair_MI": {
+      "kind": "solid",
+      "color": "agents/phoenix/textures/hair_df.webp",
+      "normal": "agents/phoenix/textures/hair_nm.webp",
+      "orm": "agents/phoenix/textures/hair_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_Pine_S0_Hair_MI": {
+      "kind": "solid",
+      "color": "agents/veto/textures/hair_df.webp",
+      "normal": "agents/veto/textures/hair_nm.webp",
+      "orm": "agents/veto/textures/hair_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_Pine_S0_MI": {
+      "kind": "solid",
+      "color": "agents/veto/textures/df.webp",
+      "normal": "agents/veto/textures/nm.webp",
+      "orm": "agents/veto/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0,
+      "glow": {"texture":"agents/veto/textures/em.webp","srgb":true,"color":[2.0,2.0,2.0]}
+    },
+    "CS_Pine_S0_Sym_MI": {
+      "kind": "solid",
+      "color": "agents/veto/textures/sym_df.webp",
+      "normal": "agents/veto/textures/sym_nm.webp",
+      "orm": "agents/veto/textures/sym_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0,
+      "glow": {"texture":"agents/veto/textures/sym_em.webp","srgb":true,"color":[5.0,5.0,5.0]}
+    },
+    "CS_Sarge_S0_MI": {
+      "kind": "solid",
+      "color": "agents/brimstone/textures/df.webp",
+      "normal": "agents/brimstone/textures/nm.webp",
+      "orm": "agents/brimstone/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_Sequoia_S0_Hair_MI": {
+      "kind": "solid",
+      "color": "agents/iso/textures/hair_df.webp",
+      "normal": "agents/iso/textures/hair_nm.webp",
+      "orm": "agents/iso/textures/hair_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_Sequoia_S0_MI": {
+      "kind": "solid",
+      "color": "agents/iso/textures/df.webp",
+      "normal": "agents/iso/textures/nm.webp",
+      "orm": "agents/iso/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_Smonk_S0_Hair_MI": {
+      "kind": "solid",
+      "color": "agents/clove/textures/hair_df.webp",
+      "normal": "agents/clove/textures/hair_nm.webp",
+      "orm": "agents/clove/textures/hair_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_Smonk_S0_MI": {
+      "kind": "solid",
+      "color": "agents/clove/textures/df.webp",
+      "normal": "agents/clove/textures/nm.webp",
+      "orm": "agents/clove/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_Sprinter_S0_Hair_MI": {
+      "kind": "solid",
+      "color": "agents/neon/textures/hair_df.webp",
+      "normal": "agents/neon/textures/hair_nm.webp",
+      "orm": "agents/neon/textures/hair_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_Sprinter_S0_MI": {
+      "kind": "solid",
+      "color": "agents/neon/textures/df.webp",
+      "normal": "agents/neon/textures/nm.webp",
+      "orm": "agents/neon/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_Stealth_S0_Acc_MI": {
+      "kind": "solid",
+      "color": "agents/yoru/textures/mask_df.webp",
+      "normal": "agents/yoru/textures/mask_nm.webp",
+      "orm": "agents/yoru/textures/mask_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_Stealth_S0_Hair_MI": {
+      "kind": "solid",
+      "color": "agents/yoru/textures/hair_df.webp",
+      "normal": "agents/yoru/textures/hair_nm.webp",
+      "orm": "agents/yoru/textures/hair_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_Stealth_S0_MI": {
+      "kind": "solid",
+      "color": "agents/yoru/textures/df.webp",
+      "normal": "agents/yoru/textures/nm.webp",
+      "orm": "agents/yoru/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_Terra_S0_Hair_MI": {
+      "kind": "solid",
+      "color": "agents/waylay/textures/hair_df.webp",
+      "normal": "agents/waylay/textures/hair_nm.webp",
+      "orm": "agents/waylay/textures/hair_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_Terra_S0_MI": {
+      "kind": "solid",
+      "color": "agents/waylay/textures/df.webp",
+      "normal": "agents/waylay/textures/nm.webp",
+      "orm": "agents/waylay/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_Thorne_S0_Hair_MI": {
+      "kind": "solid",
+      "color": "agents/sage/textures/hair_df.webp",
+      "normal": "agents/sage/textures/hair_nm.webp",
+      "orm": "agents/sage/textures/hair_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_Thorne_S0_MI": {
+      "kind": "solid",
+      "color": "agents/sage/textures/df.webp",
+      "normal": "agents/sage/textures/nm.webp",
+      "orm": "agents/sage/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_Wushu_S0_Hair_MI": {
+      "kind": "solid",
+      "color": "agents/jett/textures/hair_df.webp",
+      "normal": "agents/jett/textures/hair_nm.webp",
+      "orm": "agents/jett/textures/hair_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "CS_Wushu_S0_TattooMI": {
+      "kind": "solid",
+      "color": "agents/jett/textures/df.webp",
+      "normal": "agents/jett/textures/nm.webp",
+      "orm": "agents/jett/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "Carbine_S0_MI": {
+      "kind": "solid",
+      "color": "weapons/phantom/standard/textures/df.webp",
+      "normal": "weapons/phantom/standard/textures/nm.webp",
+      "orm": "weapons/phantom/standard/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "Clay_S0_Granade_MI": {
+      "kind": "solid",
+      "color": "agents/raze/textures/nade_df.webp",
+      "normal": "agents/raze/textures/nade_nm.webp",
+      "orm": "agents/raze/textures/nade_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "Compact_S0_MI": {
+      "kind": "solid",
+      "color": "weapons/bandit/standard/textures/df.webp",
+      "normal": "weapons/bandit/standard/textures/nm.webp",
+      "orm": "weapons/bandit/standard/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "DMR_S0_MI": {
+      "kind": "solid",
+      "color": "weapons/guardian/standard/textures/df.webp",
+      "normal": "weapons/guardian/standard/textures/nm.webp",
+      "orm": "weapons/guardian/standard/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "Disable": {"kind":"solid","tint":[0.0,0.0,0.0],"metallic":0.0,"roughness":1.0},
+    "DoubleSniper_S0_MI": {
+      "kind": "solid",
+      "color": "weapons/outlaw/standard/textures/df.webp",
+      "normal": "weapons/outlaw/standard/textures/nm.webp",
+      "orm": "weapons/outlaw/standard/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "DoubleSniper_Scope_MI1": {
+      "kind": "solid",
+      "color": "weapons/outlaw/standard/textures/scope_df.webp",
+      "normal": "weapons/outlaw/standard/textures/scope_nm.webp",
+      "orm": "weapons/outlaw/standard/textures/scope_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "EQ_Melee_S0_MI": {
+      "kind": "solid",
+      "color": "weapons/melee/standard/textures/df.webp",
+      "normal": "weapons/melee/standard/textures/nm.webp",
+      "orm": "weapons/melee/standard/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "FP_AggroBot_S0_MI": {
+      "kind": "solid",
+      "color": "agents_fp/gekko_fp/textures/DF.webp",
+      "normal": "agents_fp/gekko_fp/textures/NM.webp",
+      "orm": "agents_fp/gekko_fp/textures/ORM.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "FP_AggroBot_S0_MI (motif)": {
+      "kind": "decal",
+      "color": "agents_fp/gekko_fp/textures/Decal_DF.webp",
+      "normal": "agents_fp/gekko_fp/textures/NM.webp",
+      "orm": "agents_fp/gekko_fp/textures/ORM.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "FP_BountyHunter_S0_MI": {
+      "kind": "solid",
+      "color": "agents_fp/fade_fp/textures/DF.webp",
+      "normal": "agents_fp/fade_fp/textures/NM.webp",
+      "orm": "agents_fp/fade_fp/textures/ORM.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "FP_Breach_S0_MI": {
+      "kind": "solid",
+      "color": "agents_fp/breach_fp/textures/DF.webp",
+      "normal": "agents_fp/breach_fp/textures/NM.webp",
+      "orm": "agents_fp/breach_fp/textures/ORM.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "FP_Cable_S0_CableJam_MI": {
+      "kind": "solid",
+      "color": "agents/deadlock/textures/barrier_df.webp",
+      "normal": "agents/deadlock/textures/barrier_nm.webp",
+      "orm": "agents/deadlock/textures/barrier_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "FP_Cable_S0_Grenade_MI": {
+      "kind": "solid",
+      "color": "agents/deadlock/textures/nade_df.webp",
+      "normal": "agents/deadlock/textures/nade_nm.webp",
+      "orm": "agents/deadlock/textures/nade_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "FP_Cable_S0_MI": {
+      "kind": "solid",
+      "color": "agents_fp/deadlock_fp/textures/DF.webp",
+      "normal": "agents_fp/deadlock_fp/textures/NM.webp",
+      "orm": "agents_fp/deadlock_fp/textures/ORM.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "FP_Cashew_S0_Glass_MI": {"kind":"glass","color":"agents_fp/tejo_fp/textures/DF.webp","opacity":0.4,"metallic":0.0,"roughness":0.114286},
+    "FP_Cashew_S0_MI": {
+      "kind": "solid",
+      "color": "agents_fp/tejo_fp/textures/DF.webp",
+      "normal": "agents_fp/tejo_fp/textures/NM.webp",
+      "orm": "agents_fp/tejo_fp/textures/ORM.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "FP_Clay_S0_MI": {
+      "kind": "solid",
+      "color": "agents_fp/raze_fp/textures/DF.webp",
+      "normal": "agents_fp/raze_fp/textures/NM.webp",
+      "orm": "agents_fp/raze_fp/textures/ORM.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "FP_Deadeye_S0_MI": {
+      "kind": "solid",
+      "color": "agents_fp/chamber_fp/textures/DF.webp",
+      "normal": "agents_fp/chamber_fp/textures/NM.webp",
+      "orm": "agents_fp/chamber_fp/textures/ORM.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "FP_Grenadier_S0_MI": {
+      "kind": "solid",
+      "color": "agents_fp/kayo_fp/textures/DF.webp",
+      "normal": "agents_fp/kayo_fp/textures/NM.webp",
+      "orm": "agents_fp/kayo_fp/textures/ORM.webp",
+      "metallic": 1.0,
+      "roughness": 1.0,
+      "glow": {"texture":"agents_fp/kayo_fp/textures/EM.webp","srgb":false,"color":[1.0,1.0,1.0]}
+    },
+    "FP_Guide_S0_MI": {
+      "kind": "solid",
+      "color": "agents_fp/skye_fp/textures/DF.webp",
+      "normal": "agents_fp/skye_fp/textures/NM.webp",
+      "orm": "agents_fp/skye_fp/textures/ORM.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "FP_Gumshoe_S0_MI": {
+      "kind": "solid",
+      "color": "agents_fp/cypher_fp/textures/DF.webp",
+      "normal": "agents_fp/cypher_fp/textures/NM.webp",
+      "orm": "agents_fp/cypher_fp/textures/ORM.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "FP_Hunter_S0_MI": {
+      "kind": "solid",
+      "color": "agents_fp/sova_fp/textures/DF.webp",
+      "normal": "agents_fp/sova_fp/textures/NM.webp",
+      "orm": "agents_fp/sova_fp/textures/ORM.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "FP_Iris_S0_MI": {
+      "kind": "solid",
+      "color": "agents_fp/miks_fp/textures/df.webp",
+      "normal": "agents_fp/miks_fp/textures/nm.webp",
+      "orm": "agents_fp/miks_fp/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0,
+      "glow": {"texture":"agents_fp/miks_fp/textures/em.webp","srgb":false,"color":[1.0,1.0,1.0]}
+    },
+    "FP_Killjoy_S0_MI": {
+      "kind": "solid",
+      "color": "agents_fp/killjoy_fp/textures/DF.webp",
+      "normal": "agents_fp/killjoy_fp/textures/NM.webp",
+      "orm": "agents_fp/killjoy_fp/textures/ORM.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "FP_Mage_Orbe_S0_MI_Orbe": {
+      "kind": "solid",
+      "color": "agents_fp/harbor_fp/textures/Orb_DF.webp",
+      "normal": "agents_fp/harbor_fp/textures/NM.webp",
+      "orm": "agents_fp/harbor_fp/textures/ORM.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "FP_Mage_S0_MI": {
+      "kind": "solid",
+      "color": "agents_fp/harbor_fp/textures/DF.webp",
+      "normal": "agents_fp/harbor_fp/textures/NM.webp",
+      "orm": "agents_fp/harbor_fp/textures/ORM.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "FP_Mage_S0_MI (motif)": {
+      "kind": "decal",
+      "color": "agents_fp/harbor_fp/textures/Decal_DF.webp",
+      "normal": "agents_fp/harbor_fp/textures/NM.webp",
+      "orm": "agents_fp/harbor_fp/textures/ORM.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "FP_Nox_S0_MI": {
+      "kind": "solid",
+      "color": "agents_fp/vyse_fp/textures/DF.webp",
+      "normal": "agents_fp/vyse_fp/textures/NM.webp",
+      "orm": "agents_fp/vyse_fp/textures/ORM.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "FP_Pandemic_S0_MI": {
+      "kind": "solid",
+      "color": "agents_fp/viper_fp/textures/DF.webp",
+      "normal": "agents_fp/viper_fp/textures/NM.webp",
+      "orm": "agents_fp/viper_fp/textures/ORM.webp",
+      "metallic": 1.0,
+      "roughness": 1.0,
+      "glow": {"texture":"agents_fp/viper_fp/textures/EM.webp","srgb":false,"color":[0.5,0.5,0.5]}
+    },
+    "FP_Phoenix_S0_01_MI": {
+      "kind": "solid",
+      "color": "agents_fp/phoenix_fp/textures/DF.webp",
+      "normal": "agents_fp/phoenix_fp/textures/NM.webp",
+      "orm": "agents_fp/phoenix_fp/textures/ORM.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "FP_Pine_S0_MI": {
+      "kind": "solid",
+      "color": "agents_fp/veto_fp/textures/df.webp",
+      "normal": "agents_fp/veto_fp/textures/nm.webp",
+      "orm": "agents_fp/veto_fp/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0,
+      "glow": {"texture":"agents_fp/veto_fp/textures/em.webp","srgb":true,"color":[1.0,1.0,1.0]}
+    },
+    "FP_Pine_S0_Sym_MI": {
+      "kind": "solid",
+      "color": "agents/veto/textures/sym_df.webp",
+      "normal": "agents/veto/textures/sym_nm.webp",
+      "orm": "agents/veto/textures/sym_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0,
+      "glow": {"texture":"agents/veto/textures/sym_em.webp","srgb":true,"color":[5.0,5.0,5.0]}
+    },
+    "FP_Rift_S0_MI": {
+      "kind": "solid",
+      "color": "agents_fp/astra_fp/textures/DF.webp",
+      "normal": "agents_fp/astra_fp/textures/NM.webp",
+      "orm": "agents_fp/astra_fp/textures/ORM.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "FP_Rift_SO_R_Arm_MI": {
+      "kind": "solid",
+      "color": "agents_fp/astra_fp/textures/DF.webp",
+      "normal": "agents_fp/astra_fp/textures/NM.webp",
+      "orm": "agents_fp/astra_fp/textures/ORM.webp",
+      "metallic": 1.0,
+      "roughness": 1.0,
+      "glow": {"texture":"agents_fp/astra_fp/textures/EM.webp","srgb":true,"color":[1.0,1.0,1.0]}
+    },
+    "FP_Sarge_S0_MI": {
+      "kind": "solid",
+      "color": "agents_fp/brimstone_fp/textures/DF.webp",
+      "normal": "agents_fp/brimstone_fp/textures/NM.webp",
+      "orm": "agents_fp/brimstone_fp/textures/ORM.webp",
+      "metallic": 1.0,
+      "roughness": 1.0,
+      "glow": {"texture":"agents_fp/brimstone_fp/textures/EM.webp","srgb":true,"color":[1.0,1.0,1.0]}
+    },
+    "FP_Smonk_S0_MI": {
+      "kind": "solid",
+      "color": "agents_fp/clove_fp/textures/DF.webp",
+      "normal": "agents_fp/clove_fp/textures/NM.webp",
+      "orm": "agents_fp/clove_fp/textures/ORM.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "FP_Sprinter_S0_MI": {
+      "kind": "solid",
+      "color": "agents_fp/neon_fp/textures/DF.webp",
+      "normal": "agents_fp/neon_fp/textures/NM.webp",
+      "orm": "agents_fp/neon_fp/textures/ORM.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "FP_Stealth_S0_MI": {
+      "kind": "solid",
+      "color": "agents_fp/yoru_fp/textures/DF.webp",
+      "normal": "agents_fp/yoru_fp/textures/NM.webp",
+      "orm": "agents_fp/yoru_fp/textures/ORM.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "FP_Terra_S0_Arm_Base_MI": {
+      "kind": "solid",
+      "color": "agents_fp/waylay_fp/textures/DF.webp",
+      "normal": "agents_fp/waylay_fp/textures/NM.webp",
+      "orm": "agents_fp/waylay_fp/textures/ORM.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "FP_Terra_S0_Floaters_MI": {
+      "kind": "solid",
+      "color": "agents/waylay/textures/tattoos_df.webp",
+      "normal": "agents/waylay/textures/tattoos_nm.webp",
+      "orm": "agents/waylay/textures/tattoos_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "FP_Thorne_S0_MI": {
+      "kind": "solid",
+      "color": "agents_fp/sage_fp/textures/DF.webp",
+      "normal": "agents_fp/sage_fp/textures/NM.webp",
+      "orm": "agents_fp/sage_fp/textures/ORM.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "FP_Vampire_S0_MI": {
+      "kind": "solid",
+      "color": "agents_fp/reyna_fp/textures/DF.webp",
+      "normal": "agents_fp/reyna_fp/textures/NM.webp",
+      "orm": "agents_fp/reyna_fp/textures/ORM.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "FP_Wraith_S0_MI_V5": {
+      "kind": "solid",
+      "color": "agents_fp/omen_fp/textures/DF.webp",
+      "normal": "agents_fp/omen_fp/textures/NM.webp",
+      "orm": "agents_fp/omen_fp/textures/ORM.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "HMG_S0_MI": {
+      "kind": "solid",
+      "color": "weapons/odin/standard/textures/df.webp",
+      "normal": "weapons/odin/standard/textures/nm.webp",
+      "orm": "weapons/odin/standard/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "Hunter_Bow_Emissive_S0_MI": {
+      "kind": "solid",
+      "color": "agents/sova/textures/bow_emissive_df.webp",
+      "normal": "agents/sova/textures/bow_emissive_nm.webp",
+      "orm": "agents/sova/textures/bow_emissive_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "Hunter_Bow_S0_MI": {
+      "kind": "solid",
+      "color": "agents/sova/textures/bow_df.webp",
+      "normal": "agents/sova/textures/bow_nm.webp",
+      "orm": "agents/sova/textures/bow_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "LMG_S0_MI": {
+      "kind": "solid",
+      "color": "weapons/ares/standard/textures/df.webp",
+      "normal": "weapons/ares/standard/textures/nm.webp",
+      "orm": "weapons/ares/standard/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "Leversniper_S0_Glass_MI": {
+      "kind": "solid",
+      "color": "weapons/attachments/glass/glass_df.webp",
+      "normal": "weapons/attachments/glass/glass_nm.webp",
+      "orm": "weapons/attachments/glass/glass_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "Leversniper_S0_MI": {
+      "kind": "solid",
+      "color": "weapons/marshal/standard/textures/df.webp",
+      "normal": "weapons/marshal/standard/textures/nm.webp",
+      "orm": "weapons/marshal/standard/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "Leversniper_S0_Scope_MI": {
+      "kind": "solid",
+      "color": "weapons/marshal/standard/textures/scope_df.webp",
+      "normal": "weapons/marshal/standard/textures/scope_nm.webp",
+      "orm": "weapons/marshal/standard/textures/scope_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "Luger_S0_MI": {
+      "kind": "solid",
+      "color": "weapons/ghost/standard/textures/df.webp",
+      "normal": "weapons/ghost/standard/textures/nm.webp",
+      "orm": "weapons/ghost/standard/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "Luger_S0_MI@golden-gun": {"kind":"solid","tint":[1.0,0.760525,0.332452],"normal":"weapons/ghost/standard/textures/nm.webp","metallic":1.0,"roughness":0.15},
+    "MP5_S0_MI": {
+      "kind": "solid",
+      "color": "weapons/spectre/standard/textures/df.webp",
+      "normal": "weapons/spectre/standard/textures/nm.webp",
+      "orm": "weapons/spectre/standard/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "NewOverlayMaterialInstance_CS_Guide_S0_Hair_MI": {
+      "kind": "solid",
+      "color": "agents/skye/textures/hair_df.webp",
+      "normal": "agents/skye/textures/hair_nm.webp",
+      "orm": "agents/skye/textures/hair_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "NewOverlayMaterialInstance_CS_Guide_S0_MI": {
+      "kind": "solid",
+      "color": "agents/skye/textures/df.webp",
+      "normal": "agents/skye/textures/nm.webp",
+      "orm": "agents/skye/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "OmenOverlayCS_MI": {
+      "kind": "solid",
+      "color": "agents/omen/textures/df.webp",
+      "normal": "agents/omen/textures/nm.webp",
+      "orm": "agents/omen/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "OverlayMaterialInstance_FP_Wushu_S0_MI": {
+      "kind": "solid",
+      "color": "agents_fp/jett_fp/textures/DF.webp",
+      "normal": "agents_fp/jett_fp/textures/NM.webp",
+      "orm": "agents_fp/jett_fp/textures/ORM.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "Pandemic_S0_TP_Props_MI": {
+      "kind": "solid",
+      "color": "agents/viper/textures/props_df.webp",
+      "normal": "agents/viper/textures/props_nm.webp",
+      "orm": "agents/viper/textures/props_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "PumpShotgun_S0_MI": {
+      "kind": "solid",
+      "color": "weapons/bucky/standard/textures/df.webp",
+      "normal": "weapons/bucky/standard/textures/nm.webp",
+      "orm": "weapons/bucky/standard/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "Reddot_S0_MI": {
+      "kind": "solid",
+      "color": "weapons/attachments/reddot/reddot_df.webp",
+      "normal": "weapons/attachments/reddot/reddot_nm.webp",
+      "orm": "weapons/attachments/reddot/reddot_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "Revolver_S0_MI": {
+      "kind": "solid",
+      "color": "weapons/sheriff/standard/textures/df.webp",
+      "normal": "weapons/sheriff/standard/textures/nm.webp",
+      "orm": "weapons/sheriff/standard/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "Silencer_S0_MI": {
+      "kind": "solid",
+      "color": "weapons/attachments/silencer/silencer_df.webp",
+      "normal": "weapons/attachments/silencer/silencer_nm.webp",
+      "orm": "weapons/attachments/silencer/silencer_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "Slim_S1_MI": {
+      "kind": "solid",
+      "color": "weapons/shorty/standard/textures/df.webp",
+      "normal": "weapons/shorty/standard/textures/nm.webp",
+      "orm": "weapons/shorty/standard/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "TP_AggroBot_S0_Glass_MI": {"kind":"glass","tint":[0.0,0.0,0.0],"opacity":0.2,"metallic":1.0,"roughness":1.0},
+    "TP_Cashew_S0_Drone_GlassMat_MI": {"kind":"glass","tint":[0.366253,0.184475,0.068478],"opacity":0.3,"metallic":0.0,"roughness":0.15},
+    "TP_Cashew_S0_Drone_MI": {
+      "kind": "solid",
+      "color": "agents/tejo/textures/drone_df.webp",
+      "normal": "agents/tejo/textures/drone_nm.webp",
+      "orm": "agents/tejo/textures/drone_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "TP_Core_Eye_MI": {"kind":"eye","color":"agents/eye_df.webp"},
+    "TP_Deadeye_S0_Glass_clear_MI": {"kind":"glass","tint":[0.0,0.0,0.0],"opacity":0.1,"metallic":1.0,"roughness":1.0},
+    "TP_Grenadier_S0_Face_MI": {
+      "kind": "solid",
+      "color": "agents/kayo/textures/face_df.webp",
+      "normal": "agents/kayo/textures/face_nm.webp",
+      "orm": "agents/kayo/textures/face_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "TP_Grenadier_S0_MI": {
+      "kind": "solid",
+      "color": "agents/kayo/textures/df.webp",
+      "normal": "agents/kayo/textures/nm.webp",
+      "orm": "agents/kayo/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "TP_Killjoy_S0_Glass_MI": {"kind":"glass","tint":[0.758125,0.806269,1.0],"opacity":0.1,"metallic":1.0,"roughness":1.0},
+    "TP_Rift_MorphTest_L_Arm_MI": {
+      "kind": "solid",
+      "color": "agents/astra/textures/df.webp",
+      "normal": "agents/astra/textures/nm.webp",
+      "orm": "agents/astra/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "TP_Rift_S0_Hair_MI": {
+      "kind": "solid",
+      "color": "agents/astra/textures/hair_df.webp",
+      "normal": "agents/astra/textures/hair_nm.webp",
+      "orm": "agents/astra/textures/hair_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "TP_Rift_S0_MI": {
+      "kind": "solid",
+      "color": "agents/astra/textures/df.webp",
+      "normal": "agents/astra/textures/nm.webp",
+      "orm": "agents/astra/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "TP_Terra_S0_MI": {
+      "kind": "solid",
+      "color": "agents_fp/waylay_fp/textures/TP_DF.webp",
+      "normal": "agents_fp/waylay_fp/textures/TP_NM.webp",
+      "orm": "agents_fp/waylay_fp/textures/TP_ORM.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "TP_Thorne_S0_MI": {
+      "kind": "solid",
+      "color": "agents/sage/textures/df.webp",
+      "normal": "agents/sage/textures/nm.webp",
+      "orm": "agents/sage/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "TP_Thorne_S0_Orb_MI": {
+      "kind": "solid",
+      "color": "agents/sage/textures/orb_df.webp",
+      "normal": "agents/sage/textures/nm.webp",
+      "orm": "agents/sage/textures/orb_orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "Tritium_MI": {"kind":"light","color":[3.0,0.3878011,0.0]},
+    "Tritium_MI@golden-gun": {"kind":"light","color":[2.0,1.266666,0.0]},
+    "Vector_S0_MI": {
+      "kind": "solid",
+      "color": "weapons/stinger/standard/textures/df.webp",
+      "normal": "weapons/stinger/standard/textures/nm.webp",
+      "orm": "weapons/stinger/standard/textures/orm.webp",
+      "metallic": 1.0,
+      "roughness": 1.0
+    },
+    "Weapon_Holo_Translucent_Mi": {"kind":"light","color":[3.0,0.3878011,0.0]}
+  }
+}
