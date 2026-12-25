@@ -165,6 +165,7 @@ impl Studio {
 
     fn compose(&mut self, scenes: &[StudioScene]) -> Frame {
         let mut frame = Frame::default();
+        self.cast.library.begin_image();
         for (index, scene) in (0..).zip(scenes) {
             let place =
                 |side| Tile { x: index % self.grid * side, y: index / self.grid * side, width: side, height: side };

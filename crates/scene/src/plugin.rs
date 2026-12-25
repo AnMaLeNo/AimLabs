@@ -102,7 +102,7 @@ impl Canvas {
 }
 
 impl Scene {
-    /// Combien de modèles de l'image en cours se chargent encore : des mannequins tiennent leur place.
+    /// Combien de modèles de la dernière image se chargent encore : des mannequins tiennent leur place.
     pub fn loading(&self) -> usize {
         self.stage.loading()
     }

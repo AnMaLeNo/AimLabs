@@ -6,6 +6,7 @@ mod support;
 use std::time::Instant;
 
 use aimlabs_assets::Catalog;
+use aimlabs_core::settings::Stage;
 use aimlabs_core::shape::Shape;
 use aimlabs_core::sim::Wall;
 use aimlabs_core::view::focal;
@@ -21,6 +22,10 @@ fn catalog() -> Catalog {
 
 fn figure(agent: &str, position: Vec3, pose: Pose) -> Figure {
     Figure { agent: agent.into(), position, yaw: 0.0, shown: true, pose, tilt: 0.0, sink: 0.0, since_hit: None }
+}
+
+fn loading(camera: &Camera) -> usize {
+    camera.app.world().resource::<Scene>().loading()
 }
 
 /// Part des pixels qui diffèrent nettement d'une image à l'autre.
@@ -50,10 +55,15 @@ fn a_mannequin_stands_in_while_a_model_loads() {
     let near = Vec3::new(0.0, 0.0, -3.0);
     let picture = Picture { figures: vec![figure("jett", near, Pose::Neutral)], ..Picture::default() };
     let waiting = camera.shoot(&picture);
-    assert!(camera.app.world().resource::<Scene>().loading() > 0, "l'image n'a pas attendu le modèle");
+    assert!(loading(&camera) > 0, "l'image n'a pas attendu le modèle");
     assert!(difference(&waiting, &empty) > 0.01, "quelqu'un tient sa place");
     let ready = camera.shoot_when_ready(&picture);
     assert!(difference(&ready, &waiting) > 0.01, "puis le voilà");
+    let gone = Picture { stage: Stage::Showcase, ..Picture::default() };
+    camera.shoot(&gone);
+    assert!(loading(&camera) > 0);
+    camera.shoot(&picture);
+    assert_eq!(loading(&camera), 0, "ce qu'on ne regarde plus n'est plus attendu");
     let unknown = Picture { figures: vec![figure("personne", near, Pose::Neutral)], ..picture };
     assert!(difference(&camera.shoot(&unknown), &waiting) < 0.001, "un inconnu reste un mannequin");
 }
@@ -68,12 +78,12 @@ fn only_the_last_weapons_in_hand_stay_loaded() {
     };
     let weapons = ["classic", "ghost", "sheriff", "vandal", "phantom"];
     weapons.iter().for_each(|weapon| drop(camera.shoot_when_ready(&holding(weapon))));
-    let mut loading = |weapon| {
+    let mut missing = |weapon| {
         camera.shoot(&holding(weapon));
-        camera.app.world().resource::<Scene>().loading()
+        loading(&camera)
     };
-    assert_eq!([loading("vandal"), loading("ghost")], [0, 0], "reprises aussitôt");
-    assert_eq!(loading("classic"), 1, "oubliée : elle se recharge");
+    assert_eq!([missing("vandal"), missing("ghost")], [0, 0], "reprises aussitôt");
+    assert_eq!(missing("classic"), 1, "oubliée : elle se recharge");
 }
 
 #[test]

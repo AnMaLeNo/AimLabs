@@ -48,7 +48,7 @@ impl Stage {
         Self { cast, look, effects, strikes, recent: VecDeque::new(), terrain: None }
     }
 
-    /// Combien de modèles sont encore en route.
+    /// Combien de modèles de la dernière image sont encore en route.
     pub fn loading(&self) -> usize {
         self.cast.library.loading()
     }
@@ -85,6 +85,7 @@ impl Stage {
         };
         let whole = |[width, height]: [u32; 2]| Tile { x: 0, y: 0, width, height };
         let mut frame = Frame::default();
+        self.cast.library.begin_image();
         let muzzle = self.cast.compose(&mut frame, &shot, whole(size), whole(shadow_map), shadow_map);
         let muzzle = muzzle.unwrap_or_else(|| camera.eye + camera.rotation * HIP);
         frame.sprites = self.effects.show(picture.now, muzzle, &picture.shots);
