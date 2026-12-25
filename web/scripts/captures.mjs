@@ -21,8 +21,34 @@ const SIZES = {
   "390x844": { width: 390, height: 844, phone: true },
 };
 
+/** Ouvre le premier résultat de la liste qui répond à ces critères. */
+const openRun = (match) => async (page) => {
+  const runs = await page.evaluate(() => fetch("/api/runs").then((response) => response.json()));
+  const run = runs.find(match);
+  await page.goto(`${new URL(page.url()).origin}/resultats/${run.id}`);
+  await page.waitForTimeout(700);
+};
+
+/** Compare les `count` premiers résultats qui répondent à ces critères. */
+const compareRuns = (match, count) => async (page) => {
+  const runs = await page.evaluate(() => fetch("/api/runs").then((response) => response.json()));
+  const ids = runs.filter(match).slice(0, count).map((run) => run.id);
+  await page.goto(`${new URL(page.url()).origin}/resultats/comparer?ids=${ids.join(",")}`);
+  await page.waitForTimeout(700);
+};
+
 const CAPTURES = [
   { name: "partie", path: "/", scenario: "vivant" },
+  { name: "resultat-traversee", path: "/resultats", scenario: "vivant", whole: true, before: openRun((run) => run.bench.kind === "crossing") },
+  { name: "resultat-hauteurs", path: "/resultats", scenario: "vivant", whole: true, before: openRun((run) => run.bench.heights?.length > 1) },
+  { name: "resultat-situations", path: "/resultats", scenario: "vivant", whole: true, before: openRun((run) => run.bench.kind === "situations") },
+  { name: "resultats", path: "/resultats", scenario: "vivant", whole: true },
+  { name: "resultats-date", path: "/resultats?vue=date", scenario: "vivant", before: (page) => page.locator("input[type=checkbox]").nth(1).check() },
+  { name: "resultats-vide", path: "/resultats", scenario: "vide" },
+  { name: "comparer-traversee", path: "/resultats", scenario: "vivant", whole: true, before: compareRuns((run) => run.bench.kind === "crossing" && run.bench.distances.length === 4 && run.bench.success === "oneBullet" && !run.interrupted, 3) },
+  { name: "comparer-situations", path: "/resultats", scenario: "vivant", whole: true, before: compareRuns((run) => run.bench.kind === "situations", 4) },
+  { name: "comparer-visee", path: "/resultats", scenario: "vivant", whole: true, before: compareRuns((run) => run.bench.kind === "aim", 2) },
+  { name: "resultat-visee", path: "/resultats", scenario: "vivant", whole: true, before: openRun((run) => run.bench.kind === "aim") },
 ];
 
 /** Derrière une page qui se croit dans la fenêtre du jeu : un ciel et un sol, pour juger de la lisibilité. */

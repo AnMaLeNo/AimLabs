@@ -10,14 +10,19 @@ function format(least: number, most: number): Intl.NumberFormat {
   return found;
 }
 
+/** Un vrai signe moins : le trait d'union que rend `Intl` est trop court à côté d'un `+`. */
+function write(value: number, least: number, most: number): string {
+  return format(least, most).format(value).replace("-", "−");
+}
+
 /** Un nombre à décimales fixes, pour les colonnes que l'on compare : `5,0`. */
 export function fixed(value: number, decimals: number): string {
-  return format(decimals, decimals).format(value);
+  return write(value, decimals, decimals);
 }
 
 /** Un nombre sans zéros inutiles, pour les réglages : `5`, `2,5`. */
 export function plain(value: number, most = 2): string {
-  return format(0, most).format(value);
+  return write(value, 0, most);
 }
 
 /** Signe toujours écrit, pour un écart : `+3,1`, `−0,4`. */

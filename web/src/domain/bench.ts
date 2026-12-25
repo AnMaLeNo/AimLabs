@@ -117,6 +117,8 @@ export function sameBench(a: BenchConfig, b: BenchConfig): boolean {
 export interface Field {
   label: string;
   value: string;
+  /** Le nombre derrière le texte, s'il vient d'une mesure : deux mesures proches ne font pas une différence. */
+  amount?: number;
 }
 
 /** Les réglages d'une épreuve, dans l'ordre où ils se lisent. */
@@ -163,34 +165,72 @@ export function benchFields(bench: BenchConfig, names: Names): Field[] {
 
 export interface Difference {
   label: string;
-  /** La valeur de chaque épreuve, dans l'ordre donné. `null` : ce réglage n'y existe pas. */
+  /** La valeur de chacun, dans l'ordre donné. `null` : cette ligne n'existe pas chez lui. */
   values: (string | null)[];
+}
+
+/** Deux mesures qui s'écartent de moins que cela disent la même chose. */
+const SAME_WITHIN = 0.05;
+
+/**
+ * Plusieurs listes de réglages ou de mesures, rangées ligne par ligne ; seulement ce qui les distingue, ou tout. Une
+ * liste nulle n'est pas concernée (les paramètres d'un bot, pour une personne) : elle ne fait pas de différence.
+ */
+export function lineUp(lists: readonly (readonly Field[] | null)[], everything = false): Difference[] {
+  const labels = [...new Set(lists.flatMap((fields) => fields?.map(({ label }) => label) ?? []))];
+  return labels.flatMap((label) => {
+    const found = lists.map((fields) => fields?.find((field) => field.label === label));
+    const concerned = found.filter((_, index) => lists[index] !== null);
+    return everything || !alike(concerned) ? [{ label, values: found.map((field) => field?.value ?? null) }] : [];
+  });
+}
+
+function alike(fields: readonly (Field | undefined)[]): boolean {
+  const amounts = fields.map((field) => field?.amount);
+  if (amounts.every((amount) => amount !== undefined)) return Math.max(...amounts) - Math.min(...amounts) <= SAME_WITHIN * Math.max(...amounts.map(Math.abs));
+  return new Set(fields.map((field) => field?.value)).size === 1;
 }
 
 /** Ce qui distingue ces épreuves. Vide : leurs résultats se comparent. */
 export function benchDifferences(benches: readonly BenchConfig[], names: Names): Difference[] {
-  const all = benches.map((bench) => [{ label: "Épreuve", value: BENCH_TEXTS[bench.kind].name }, ...benchFields(canonical(bench), names)]);
-  const labels = [...new Set(all.flatMap((fields) => fields.map(({ label }) => label)))];
-  return labels
-    .map((label) => ({ label, values: all.map((fields) => fields.find((field) => field.label === label)?.value ?? null) }))
-    .filter(({ values }) => new Set(values).size > 1);
+  return lineUp(benches.map((bench) => [{ label: "Épreuve", value: BENCH_TEXTS[bench.kind].name }, ...benchFields(canonical(bench), names)]));
 }
 
-/** Les réglages en une ligne, pour une liste. */
+/** Tous les réglages en une ligne : deux épreuves différentes n'ont jamais la même. */
 export function describeBench(bench: BenchConfig, names: Names): string {
+  const { speeds } = DEFAULTS.crossing;
   switch (bench.kind) {
     case "crossing": {
-      const success = SUCCESS_TEXTS[bench.success].name.toLowerCase();
-      const speed = bench.speeds.kind === "limit" ? "vitesse limite" : `à ${withUnit(plain(bench.speeds.speed), "m/s")}`;
-      return `${success}, ${speed}, ${distances(bench.distances)}, ${list(bench.heights.map((height) => HEIGHT_NAMES[height]))}`;
+      const usual = bench.speeds.kind === "limit" && speeds.kind === "limit" && bench.speeds.slowest === speeds.slowest && bench.speeds.fastest === speeds.fastest;
+      return [
+        SUCCESS_TEXTS[bench.success].name.toLowerCase(),
+        bench.speeds.kind === "limit"
+          ? `vitesse limite en ${plural(bench.speeds.passes, "passage")}${usual ? "" : ` de ${plain(bench.speeds.slowest)} à ${withUnit(plain(bench.speeds.fastest), "m/s")}`}`
+          : `${plural(bench.speeds.passes, "passage")} à ${withUnit(plain(bench.speeds.speed), "m/s")}`,
+        distances(bench.distances),
+        list(bench.heights.map((height) => HEIGHT_NAMES[height])),
+        names.agent(bench.target),
+        ...(bench.success === "seen" ? [] : [names.weapon(bench.weapon)]),
+      ].join(", ");
     }
-    case "situations": {
-      const cases = bench.cases.length === CASES.length ? "les dix situations" : plural(bench.cases.length, "situation");
-      return `${cases}, ${plural(bench.trials, "essai")} chacune, ${names.weapon(bench.weapon)}`;
-    }
+    case "situations":
+      return [
+        bench.cases.length === CASES.length ? "les dix" : list(bench.cases.map((name) => CASE_TEXTS[name].name.toLowerCase())),
+        `${plural(bench.trials, "essai")} chacune`,
+        ...common(bench, names),
+      ].join(", ");
     case "aim":
-      return `${plural(bench.acquisitions, "apparition")}, suivi à ${withUnit(list(bench.trackingSpeeds.map((speed) => plain(speed))), "m/s")}, ${distances(bench.distances)}`;
+      return [
+        plural(bench.acquisitions, "apparition"),
+        ...(bench.trackingSpeeds.length === 0 ? [] : [`suivi de ${withUnit(plain(bench.trackingSeconds), "s")} à ${withUnit(list(bench.trackingSpeeds.map((speed) => plain(speed))), "m/s")}`]),
+        distances(bench.distances),
+        ...common(bench, names),
+      ].join(", ");
   }
+}
+
+function common({ target, weapon, seed }: { target: string; weapon: string; seed: number }, names: Names): string[] {
+  return [names.agent(target), names.weapon(weapon), ...(seed === DEFAULTS.aim.seed ? [] : [`tirage n° ${seed}`])];
 }
 
 function distances(values: readonly number[]): string {

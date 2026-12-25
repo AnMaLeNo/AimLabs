@@ -1,0 +1,107 @@
+import { useState } from "react";
+
+import type { AimResult } from "../../api/types";
+import { Figure } from "../../charts/Figure";
+import { ticks } from "../../charts/scale";
+import { Sheet, SheetLegend } from "../../charts/Sheet";
+import { acquisitionDomain, acquisitionRows, sortedTracking, summarizeAim } from "../../domain/aim";
+import { fixed, metres, ms, percent, plain, withUnit } from "../../domain/format";
+import { ZONE_NAMES } from "../../domain/passes";
+import { Meter } from "../../ui/Meter";
+
+export function AimView({ result }: { result: AimResult }) {
+  return (
+    <div className="grid items-start gap-x-10 gap-y-8 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+      {result.acquisitions.length > 0 && <Acquisitions result={result} />}
+      {result.tracking.length > 0 && <TrackingTable result={result} />}
+    </div>
+  );
+}
+
+function Acquisitions({ result }: { result: AimResult }) {
+  const [story, setStory] = useState<string | null>(null);
+  const { reach, hit, lost, count } = summarizeAim(result);
+  const domain = acquisitionDomain([result]);
+  return (
+    <section aria-labelledby="acquisitions">
+      <h2 id="acquisitions" className="text-lg">
+        Rejoindre la cible
+      </h2>
+      <p className="mb-2 text-sm text-ink-2">
+        {reach === null
+          ? `Le réticule n’a rejoint aucune des ${count} apparitions.`
+          : `Une fois sur deux, le réticule est dessus en moins de ${ms(reach)}${hit === null ? "" : ` et la balle la touche en moins de ${ms(hit)}`}.${lost > 0 ? ` ${lost} sur ${count} n’ont jamais été rejointes.` : ""}`}
+      </p>
+      <SheetLegend items={["reach", "hit", "head"]} />
+      <Figure
+        className="mt-3"
+        title="Fiche des apparitions"
+        note="Une ligne par apparition, de la plus proche du réticule à la plus éloignée."
+        readout={story ?? "Pointe une ligne pour lire l’apparition."}
+        table={{
+          columns: ["Angle", "Distance", "Réticule dessus", "Touchée", "Balles", "Où"],
+          rows: result.acquisitions.map(({ angle, distance, reachMs, hitMs, shots, hit: zone }) => [
+            `${plain(angle, 0)}°`,
+            metres(distance),
+            reachMs === null ? "jamais" : ms(reachMs),
+            hitMs === null ? "jamais" : ms(hitMs),
+            String(shots),
+            zone ? ZONE_NAMES[zone] : "",
+          ]),
+        }}
+      >
+        <Sheet
+          label="Apparitions"
+          rows={acquisitionRows(result.acquisitions)}
+          domain={domain}
+          marks={ticks(domain[0], domain[1], 6).map((at) => ({ at, text: at === 0 ? "apparaît" : `${plain(at)} ms` }))}
+          heads={["où", "touchée à"]}
+          labelWidth={72}
+          onRead={setStory}
+        />
+      </Figure>
+    </section>
+  );
+}
+
+function TrackingTable({ result }: { result: AimResult }) {
+  return (
+    <section aria-labelledby="tracking">
+      <h2 id="tracking" className="text-lg">
+        Rester dessus
+      </h2>
+      <p className="mb-2 text-sm text-ink-2">La part du temps où le réticule est sur la cible pendant qu’elle bouge, et de combien il s’écarte du milieu du corps.</p>
+      <table className="tabular w-full text-sm">
+        <thead>
+          <tr className="border-b border-line-strong text-left text-ink-2">
+            <th scope="col" className="py-1 pr-3 font-[520]">
+              Vitesse
+            </th>
+            <th scope="col" className="py-1 pr-3 font-[520]">
+              Distance
+            </th>
+            <th scope="col" colSpan={2} className="py-1 font-[520]">
+              Temps sur elle
+            </th>
+            <th scope="col" className="py-1 pl-4 text-right font-[520]">
+              Écart moyen
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {sortedTracking(result.tracking).map(({ speed, distance, onTarget, meanError }) => (
+            <tr key={`${speed}-${distance}`} className="border-b border-line">
+              <td className="py-1.5 pr-3 whitespace-nowrap">{withUnit(plain(speed), "m/s")}</td>
+              <td className="pr-3 whitespace-nowrap">{metres(distance)}</td>
+              <td className="w-full">
+                <Meter share={onTarget} onTarget />
+              </td>
+              <td className="pl-2 text-right font-[600]">{percent(onTarget)}</td>
+              <td className="pl-4 text-right whitespace-nowrap">{fixed(meanError, 2)}°</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}

@@ -114,7 +114,7 @@ function playCrossing(bench: { kind: "crossing" } & CrossingConfig, skill: Skill
 function cross(bench: CrossingConfig, height: AimHeight, distance: number, speed: number, rightwards: boolean, skill: Skill, random: Random): CrossingPass {
   const body = BODY[height];
   const start = body[0]?.from ?? 0;
-  const sight = skill.sight * Math.exp(-distance / 90) * (height === "head" ? 0.8 : 1);
+  const sight = skill.sight * Math.exp(-distance / 48) * (height === "head" ? 0.8 : 1);
   const step = (speed * FRAME_MS) / 1000;
   const under = (at: number) => body.some(({ from, to }) => at >= from && at <= to);
 

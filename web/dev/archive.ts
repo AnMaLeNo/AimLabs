@@ -41,13 +41,13 @@ const bot = (name: string, version: string, params: Record<string, ParamValue>, 
 const TIREUR = { zone: "body", anticipate: true, confidence: 0.5, margin: 0.6, settle: 0, single: true, model: "n", draw: true };
 
 export const AUTHORS = {
-  tireur1: { player: bot("Tireur", "0.1.0", { ...TIREUR, anticipate: false, model: "s" }), skill: { delay: 9.6, jitter: 2.6, sight: 0.8, turn: 90 }, latency: LATENCY(5.2, 0.4) },
-  tireur2: { player: bot("Tireur", "0.2.0", { ...TIREUR, anticipate: false }), skill: { delay: 6.4, jitter: 1.5, sight: 0.84, turn: 90 }, latency: LATENCY(1.9, 0.4) },
-  tireur3: { player: bot("Tireur", "0.3.0", TIREUR), skill: { delay: 3.8, jitter: 1.1, sight: 0.9, turn: 90 }, latency: LATENCY(1.7, 0.4) },
-  prudent: { player: bot("Tireur", "0.3.0", { ...TIREUR, confidence: 0.75, margin: 0.4 }), skill: { delay: 4.6, jitter: 0.9, sight: 0.66, turn: 90 }, latency: LATENCY(1.7, 0.4) },
-  loin: { player: bot("Tireur", "0.3.0", TIREUR, true), skill: { delay: 7.9, jitter: 2.2, sight: 0.88, turn: 90 }, latency: LATENCY(2.4, 3.1) },
-  viseur: { player: bot("Viseur", "0.2.0", { smoothing: 0.35, zone: "head", lead: true }), skill: { delay: 11, jitter: 3, sight: 0.92, turn: 420 }, latency: LATENCY(4.1, 0.5) },
-  couleur: { player: bot("Couleur", "0.1.0", { hue: 24 }), skill: { delay: 17, jitter: 6, sight: 0.55, turn: 240 }, latency: LATENCY(9.8, 0.4) },
+  tireur1: { player: bot("Tireur", "0.1.0", { ...TIREUR, anticipate: false, model: "s" }), skill: { delay: 16.5, jitter: 3.4, sight: 0.8, turn: 90 }, latency: LATENCY(5.2, 0.4) },
+  tireur2: { player: bot("Tireur", "0.2.0", { ...TIREUR, anticipate: false }), skill: { delay: 10.2, jitter: 2.1, sight: 0.84, turn: 90 }, latency: LATENCY(1.9, 0.4) },
+  tireur3: { player: bot("Tireur", "0.3.0", TIREUR), skill: { delay: 7.1, jitter: 1.3, sight: 0.9, turn: 90 }, latency: LATENCY(1.7, 0.4) },
+  prudent: { player: bot("Tireur", "0.3.0", { ...TIREUR, confidence: 0.75, margin: 0.4 }), skill: { delay: 8.2, jitter: 1.1, sight: 0.66, turn: 90 }, latency: LATENCY(1.7, 0.4) },
+  loin: { player: bot("Tireur", "0.3.0", TIREUR, true), skill: { delay: 11.4, jitter: 2.8, sight: 0.88, turn: 90 }, latency: LATENCY(2.4, 3.1) },
+  viseur: { player: bot("Viseur", "0.2.0", { smoothing: 0.35, zone: "head", lead: true }), skill: { delay: 14, jitter: 3, sight: 0.92, turn: 420 }, latency: LATENCY(4.1, 0.5) },
+  couleur: { player: bot("Couleur", "0.1.0", { hue: 24 }), skill: { delay: 27, jitter: 7, sight: 0.55, turn: 240 }, latency: LATENCY(9.8, 0.4) },
   human: { player: { kind: "human" }, skill: { delay: 62, jitter: 30, sight: 0.75, turn: 130 }, latency: null },
   oracle: { player: { kind: "oracle" }, skill: { delay: 1.2, jitter: 0.1, sight: 1, turn: 2000 }, latency: null },
 } satisfies Record<string, Author>;

@@ -225,8 +225,8 @@ function Target({ frame, range }: { frame: Frame; range: RangeSettings }) {
 export function TargetBody({ width }: { width: number }) {
   return (
     <>
-      <ellipse rx={width} ry={Math.max(3.4, width * 0.56)} fill="var(--color-ink)" stroke="#212427" strokeWidth="1.5" />
-      <circle r={Math.max(2, width * 0.42)} fill="#212427" />
+      <ellipse rx={width} ry={Math.max(3.2, width * 0.5)} fill="var(--color-ink-2)" stroke="#212427" strokeWidth="1.5" />
+      <circle r={Math.max(3, width * 0.46)} fill="var(--color-ink)" />
     </>
   );
 }
@@ -245,10 +245,10 @@ export function RangeFacts() {
     <p>
       {wide !== null && (
         <>
-          {escapes ? `À cette distance, ${bot} ne voit que ${withUnit(fixed(wide, 1), "m")} de large : la cible en sort.` : `À cette distance, ${bot} voit ${withUnit(fixed(wide, 1), "m")} de large.`}{" "}
+          {bot} {escapes ? "ne voit que" : "y voit"} {withUnit(fixed(wide, 1), "m")} de large{escapes && " : la cible en sort"}.{" "}
         </>
       )}
-      {moves && total !== null && `Le temps d’une décision, la cible avance de ${travelText((range.speed * total) / 1000)}.`}
+      {moves && total !== null && `Pendant une décision, la cible avance de ${travelText((range.speed * total) / 1000)}.`}
     </p>
   );
 }
