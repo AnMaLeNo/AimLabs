@@ -17,10 +17,10 @@ export interface CaseSummary {
   onToHit: number[];
   medianOn: number | null;
   missed: number;
-  /** Quand sont parties les balles perdues, depuis ce même instant. Négatif : trop tôt. */
-  lost: number[];
-  /** Quand est partie la première balle de chaque essai, touchée ou perdue : c'est elle qui décide. */
+  /** Quand est partie la première balle d'un essai, depuis ce même instant : c'est elle qui décide. Négatif : trop tôt. */
   first: number[];
+  /** Les mêmes, quand elle s'est perdue. */
+  lost: number[];
   wrongTarget: number;
   /** Écart des balles au passage sur l'axe du corps ; positif, elles sont en retard. */
   errors: number[];
@@ -51,8 +51,8 @@ export function summarizeCases(trials: readonly SituationTrial[]): CaseSummary[]
         onToHit,
         medianOn: median(onToHit),
         missed: sum(own.map(({ missed }) => missed)),
-        lost: own.flatMap(({ missedMs }) => lostAround(missedMs)),
         first: own.map(firstShot).filter(known),
+        lost: own.filter(({ success }) => !success).map(firstShot).filter(known),
         wrongTarget: sum(own.map(({ wrongTarget }) => wrongTarget)),
         errors,
         medianError: median(errors),
@@ -64,7 +64,7 @@ export function isPassing(name: Case): boolean {
   return PASSING_CASES.includes(name);
 }
 
-/** Les balles perdues en quelques mots : « 2 balles 8,1 ms trop tôt », « 1 balle perdue à +104 ms ». */
+/** Les premières balles perdues, en quelques mots : « 2 balles 8,1 ms trop tôt », « 1 balle perdue à +15,4 ms ». */
 export function lostText(lost: readonly number[]): string[] {
   const early = lost.filter((at) => at < 0);
   const late = lost.filter((at) => at >= 0);
@@ -175,10 +175,10 @@ export function axisShots({ trials }: CaseSummary): { at: number; hit: Zone | nu
   return trials.flatMap((trial) => (trial.crossing ? aroundAxis(trial, trial.crossing) : []));
 }
 
-/** Combien de balles à côté, et quand elles partent, en milieu de peloton : « 3, à −8,1 ms ». */
+/** Combien de balles à côté en tout, et quand part la première d'un essai perdu : « 3, 1re à −8,1 ms ». */
 export function missedText({ missed, lost }: Pick<CaseSummary, "missed" | "lost">): string {
   const middle = median(lost);
-  return middle === null ? String(missed) : `${missed}, à ${withUnit(signed(middle, 1), "ms")}`;
+  return middle === null ? String(missed) : `${missed}, 1re à ${withUnit(signed(middle, 1), "ms")}`;
 }
 
 /**

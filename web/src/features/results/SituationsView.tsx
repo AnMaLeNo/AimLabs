@@ -6,7 +6,7 @@ import { linear, ticks } from "../../charts/scale";
 import { Sheet, SheetLegend } from "../../charts/Sheet";
 import { CASE_TEXTS } from "../../domain/bench";
 import { DOUBTFUL_MS, IMPOSSIBLE_MS } from "../../domain/behavior";
-import { fixed, ms, plain, signed, withUnit } from "../../domain/format";
+import { fixed, ms, plain, plural, signed, withUnit } from "../../domain/format";
 import { caseRows, type CaseSummary, isPassing, lostText, missedText, seenDomain, sheetDomain, summarizeCases } from "../../domain/situations";
 import { cx } from "../../ui/classes";
 import { Drawing, useSize } from "../../ui/Drawing";
@@ -66,7 +66,7 @@ function CaseSheet({ summary, domain, passing }: { summary: CaseSummary; domain:
   const { name, successes, trials, medianError, lost } = summary;
   const marks = ticks(domain[0], domain[1], 4).map((at) => ({ at, text: at === 0 ? (passing ? "axe" : "arrivée") : `${plain(at)} ms` }));
   const shots = passing ? (medianError === null ? [] : [`balles à ${withUnit(signed(medianError, 1), "ms")} de l’axe`]) : lostText(lost);
-  const note = [`${successes} réussis sur ${trials.length}`, ...shots];
+  const note = [`${plural(successes, "réussi")} sur ${trials.length}`, ...shots];
   return (
     <Figure title={CASE_TEXTS[name].name} note={note.join(", ")} readout={story ?? CASE_TEXTS[name].help} table={caseTable(summary, passing)}>
       <Sheet label={CASE_TEXTS[name].name} rows={caseRows(summary)} domain={domain} marks={marks} heads={passing ? ["vue", "écart"] : ["essai", "1re balle"]} labelWidth={passing ? 92 : 76} noteWidth={58} onRead={setStory} />
@@ -118,7 +118,7 @@ function DelayTable({ cases }: { cases: readonly CaseSummary[] }) {
             <Head>Du premier coup</Head>
             <Head>Vue, puis touchée</Head>
             <Head>Réticule dessus, puis touchée</Head>
-            <Head>Balles à côté</Head>
+            <Head wide>Balles à côté</Head>
             <Head>Mauvaise cible</Head>
           </tr>
         </thead>
@@ -153,15 +153,15 @@ function DelayTable({ cases }: { cases: readonly CaseSummary[] }) {
         </tbody>
       </table>
       <p className="mt-1.5 text-xs text-ink-3">
-        Trait blanc : la médiane, reprise dans les colonnes. Zone teintée : sous {fixed(DOUBTFUL_MS, 0)} ms, plus vite qu’une personne. Les balles à côté sont datées depuis l’arrivée du réticule : négatif, trop tôt.
+        Trait blanc : la médiane, reprise dans les colonnes. Zone teintée : sous {fixed(DOUBTFUL_MS, 0)} ms, plus vite qu’une personne. Balles à côté : combien, et quand part la première, depuis l’arrivée du réticule.
       </p>
     </div>
   );
 }
 
-function Head({ children }: { children: string }) {
+function Head({ children, wide = false }: { children: string; wide?: boolean }) {
   return (
-    <th scope="col" className="w-[6.6rem] py-1 pl-3 text-right leading-tight font-[520]">
+    <th scope="col" className={cx("py-1 pl-3 text-right leading-tight font-[520]", wide ? "w-[9rem]" : "w-[6.2rem]")}>
       {children}
     </th>
   );

@@ -7,7 +7,7 @@ import { LimitChart, type LimitSeries } from "../../charts/LimitChart";
 import { niceStep, ticks } from "../../charts/scale";
 import { Sheet, SheetLegend } from "../../charts/Sheet";
 import { HEIGHT_NAMES, limitText } from "../../domain/bench";
-import { fixed, metres, percent, plain, withUnit } from "../../domain/format";
+import { fixed, metres, percent, plain, plural, withUnit } from "../../domain/format";
 import { passDomain, passRows, type PassView, rankOfSpeed } from "../../domain/passes";
 import { Meter } from "../../ui/Meter";
 import { Segmented } from "../../ui/Segmented";
@@ -141,7 +141,7 @@ export function PassSheet({ series, speeds, view, domain, title }: { series: Cro
   return (
     <Figure
       title={title ?? `${metres(series.distance)}, ${HEIGHT_NAMES[series.height]}`}
-      note={limit ? `Limite ${limitText(limit, speeds)}, ${done} réussis sur ${series.passes.length}` : `${done} réussis sur ${series.passes.length}`}
+      note={limit ? `Limite ${limitText(limit, speeds)}, ${plural(done, "réussi")} sur ${series.passes.length}` : `${plural(done, "réussi")} sur ${series.passes.length}`}
       readout={story ?? ""}
       table={{
         columns: ["Vitesse (m/s)", "Sens", "Résultat", "Signalée après", "Balle à", "Touche"],

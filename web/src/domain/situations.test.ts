@@ -52,12 +52,18 @@ describe("quand la cible se montre", () => {
 
   it("ne mélange pas les horloges : une balle datée de l'apparition n'entre pas dans les délais autour du réticule", () => {
     const summary = only(HASTY, trial({ ...MISSED, missedMs: { since: "seen", at: [452] } }));
-    expect(summary).toMatchObject({ missed: 2, lost: [-8.1] });
-    expect(missedText(summary)).toBe("2, à −8,1\u00a0ms");
+    expect(summary).toMatchObject({ missed: 2, first: [-8.1], lost: [-8.1] });
+    expect(missedText(summary)).toBe("2, 1re à −8,1\u00a0ms");
     const [low, high] = sheetDomain([summary], false);
     expect(low).toBeLessThan(-8.1);
     expect(high).toBeLessThan(200);
   });
+});
+
+it("une balle perdue après celle qui touche se compte, mais n'explique pas un échec", () => {
+  const summary = only(trial({ shots: 2, missed: 1, missedMs: { since: "onTarget", at: [717] } }), trial({ ...MISSED, missedMs: { since: "onTarget", at: [8.9] } }));
+  expect(missedText(summary)).toBe("2, 1re à +8,9\u00a0ms");
+  expect(lostText(summary.lost)).toEqual(["1\u00a0balle perdue à +8,9\u00a0ms"]);
 });
 
 describe("quand le réticule passe sur une cible déjà là", () => {

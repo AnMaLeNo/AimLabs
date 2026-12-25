@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import type { AimHeight, AimResult, CrossingResult, CrossingSpeeds, SituationsResult } from "../../api/types";
 import { Figure } from "../../charts/Figure";
@@ -136,7 +136,12 @@ function CompareSituations({ contenders }: { contenders: readonly With<Situation
     <>
       <CaseRows
         title="Quand la cible se montre"
-        note={`La première balle qui atteint la cible, comptée depuis l’instant où celle-ci devient visible. Sous ${DOUBTFUL_MS} ms, zone teintée : plus vite qu’une personne. Les balles à côté sont datées depuis l’arrivée du réticule : négatif, trop tôt.`}
+        note={
+          <>
+            La première balle qui atteint la cible, comptée depuis l’instant où celle-ci devient visible. Sous {DOUBTFUL_MS} ms, zone teintée : plus vite qu’une personne.
+            <span className="max-md:hidden"> Balles à côté : combien, et quand part la première, depuis l’arrivée du réticule ; négatif, trop tôt.</span>
+          </>
+        }
         contenders={summaries}
         passing={false}
       />
@@ -150,14 +155,14 @@ function CompareSituations({ contenders }: { contenders: readonly With<Situation
   );
 }
 
-function CaseRows({ title, note, contenders, passing }: { title: string; note: string; contenders: readonly (Contender & { cases: CaseSummary[] })[]; passing: boolean }) {
+function CaseRows({ title, note, contenders, passing }: { title: string; note: ReactNode; contenders: readonly (Contender & { cases: CaseSummary[] })[]; passing: boolean }) {
   const [ref, { width }] = useSize<HTMLDivElement>();
   const names = [...new Set(contenders.flatMap(({ cases }) => cases.map(({ name }) => name)))].filter((name) => isPassing(name) === passing);
   const all = contenders.flatMap(({ cases }) => cases).filter(({ name }) => isPassing(name) === passing);
   const domain = passing ? sheetDomain(all, true) : seenDomain(all);
   const x = linear(domain, [6, Math.max(7, width - 8)]);
   if (names.length === 0) return null;
-  const GRID = "grid grid-cols-[13rem_1.6rem_minmax(0,1fr)_5rem_7rem_4rem] items-center gap-x-3 max-md:grid-cols-[1.6rem_minmax(0,1fr)_4.4rem_3rem]";
+  const GRID = "grid grid-cols-[13rem_1.6rem_minmax(0,1fr)_5rem_8.4rem_4rem] items-center gap-x-3 max-md:grid-cols-[1.6rem_minmax(0,1fr)_4.4rem_3rem]";
   return (
     <section className="mt-7">
       <h2 className="text-lg">{title}</h2>
