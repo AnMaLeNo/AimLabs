@@ -117,6 +117,7 @@ dependencies = [
  "aimlabs-assets",
  "aimlabs-bridge",
  "aimlabs-core",
+ "aimlabs-detector",
  "aimlabs-game",
  "aimlabs-lab",
  "anyhow",
@@ -242,6 +243,7 @@ name = "aimlabs-lab"
 version = "0.1.0"
 dependencies = [
  "aimlabs-core",
+ "aimlabs-detector",
  "anstream",
  "axum",
  "getrandom 0.4.4",
@@ -303,6 +305,9 @@ dependencies = [
  "aimlabs-detector",
  "aimlabs-lab",
  "aimlabs-scene",
+ "anyhow",
+ "clap",
+ "ctrlc",
  "glam",
  "image",
  "rand 0.10.5",

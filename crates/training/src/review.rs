@@ -1,22 +1,37 @@
 //! Regarde travailler un modèle dans les conditions du jeu : sa justesse à chaque distance, et une planche de ce qu'il voit
 //! d'ordinaire et de ce qu'il voit le plus mal.
-//!
-//! ```sh
-//! cargo run --release -p aimlabs-training --example review -- petit [planche.png] [--engine cuda] [--side 256] [--count 200]
-//! ```
-//!
-//! Sur la planche, une ligne par distance, à découvert puis derrière un mur : à gauche des images ordinaires, à droite les
-//! pires. Chacune est montrée telle quelle, puis avec la vraie tête en jaune, celle qu'a vue le modèle en rouge, et le corps
-//! qu'il a vu en vert.
 
-use std::error::Error;
+use std::path::{Path, PathBuf};
 
 use aimlabs_detector::train::{RANGES, Sample, Score};
 use aimlabs_detector::{Detector, Engine, EvaluationRow, Model, Seen, Span};
 use aimlabs_training::{Place, Workshop};
+use clap::Args;
 use image::{Rgb, RgbImage};
 
-const ASSETS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/ka");
+#[derive(Args)]
+pub struct ReviewArgs {
+    /// Son nom, ou son fichier
+    model: String,
+    /// Où sont les modèles entraînés ici
+    #[arg(long, value_name = "DOSSIER")]
+    models: Option<PathBuf>,
+    /// Où dessiner ce qu'il voit : une ligne par distance, à découvert puis derrière un mur, puis ce qu'il voit quand il n'y a
+    /// personne. À gauche des images ordinaires, à droite les pires, chacune telle quelle, puis avec la vraie tête en jaune,
+    /// celle qu'il a vue en rouge et les corps qu'il a vus en vert
+    #[arg(long, value_name = "PNG")]
+    sheet: Option<PathBuf>,
+    /// auto, neural-engine, cuda ou cpu
+    #[arg(long, default_value_t = Engine::Auto)]
+    engine: Engine,
+    /// Le côté du carré qu'il regarde, en pixels [par défaut : celui que le modèle conseille]
+    #[arg(long, value_name = "PIXELS")]
+    side: Option<u32>,
+    /// Combien d'images par distance
+    #[arg(long, default_value_t = 200)]
+    count: usize,
+}
+
 /// Images ordinaires, puis pires images, sur chaque ligne de la planche ; et le côté de chacune.
 const ORDINARY: usize = 3;
 const WORST: usize = 4;
@@ -27,26 +42,25 @@ const HEAD: Rgb<u8> = Rgb([255, 60, 40]);
 const BODY: Rgb<u8> = Rgb([60, 230, 110]);
 const RETICLE: Rgb<u8> = Rgb([255, 255, 255]);
 
-fn main() -> Result<(), Box<dyn Error>> {
-    let arguments: Vec<String> = std::env::args().skip(1).collect();
-    let value = |name: &str| arguments.iter().position(|a| a == name).and_then(|at| arguments.get(at + 1));
-    let name = arguments.first().ok_or("Quel modèle ?")?;
-    let model = if name.contains('.') { Model::open(name)? } else { Model::named(name)? };
-    let engine: Engine = value("--engine").map_or(Ok(Engine::Auto), |name| name.parse())?;
-    let side: u32 = value("--side").map_or(Ok(model.card().side), |side| side.parse())?;
-    let count: usize = value("--count").map_or(Ok(200), |count| count.parse())?;
-    let sheet = arguments.get(1).filter(|argument| !argument.starts_with("--"));
-
-    let mut workshop = Workshop::open(ASSETS, side)?;
-    let mut detector = Detector::open(model, engine)?;
+pub fn run(args: &ReviewArgs, assets: &Path) -> anyhow::Result<()> {
+    let model = match &args.models {
+        _ if args.model.contains(['.', '/', '\\']) => Model::open(&args.model)?,
+        Some(folder) => Model::find(&args.model, folder)?,
+        None => Model::named(&args.model)?,
+    };
+    let side = args.side.unwrap_or(model.card().side);
+    let mut workshop = Workshop::open(assets, side)?;
+    let mut detector = Detector::open(model, args.engine)?;
     println!("« {} » sur {}, carré de {side}", detector.card().name, detector.engine());
     let mut rows = Vec::new();
+    let mut shots = Shots::default();
     for (place, title) in [(Place::Range, "À découvert"), (Place::Arena, "Derrière un mur")] {
-        let samples = workshop.exam(place, count)?;
+        let samples = workshop.exam(place, args.count)?;
         let mut whole = Score::default();
         let mut marked = Vec::new();
         for (index, sample) in samples.iter().enumerate() {
             let seen = detector.look(sample.rgb(), side)?;
+            shots.add(sample, &seen);
             whole.add(sample, &seen);
             let mut alone = Score::default();
             alone.add(sample, &seen);
@@ -61,25 +75,23 @@ fn main() -> Result<(), Box<dyn Error>> {
             rows.push(ordinary.chain(worst).map(|(_, index)| samples[*index].clone()).collect::<Vec<Sample>>());
         }
     }
+    println!(
+        "Tirer quand la tête est sûre à 80 % : {} balles, dont {} à côté de la tête ; {} têtes sous le réticule laissées",
+        shots.fired, shots.missed, shots.held
+    );
 
-    let empty = [workshop.deserted(Place::Range, count)?, workshop.deserted(Place::Arena, count)?].concat();
-    let (mut someone, mut person, mut head) = (Vec::new(), 0, 0);
+    let empty = workshop.deserted(RANGES.len() * args.count)?;
+    let mut ghosts = Vec::new();
     for sample in &empty {
         let seen = detector.look(sample.rgb(), side)?;
         if seen.people.iter().any(|person| person.confidence > 0.5) {
-            someone.push(sample.clone());
+            ghosts.push(sample.clone());
         }
-        person += usize::from(seen.center().person > 0.5);
-        head += usize::from(seen.center().head > 0.5);
     }
-    let count = empty.len();
-    println!(
-        "Sans personne ({count} images) : il en voit {} fois, sous le réticule {person} fois, une tête {head} fois",
-        someone.len()
-    );
-    rows.push(someone.into_iter().take(ORDINARY + WORST).collect());
+    println!("Sans personne : il voit quelqu'un {} fois sur {}", ghosts.len(), empty.len());
+    rows.push(ghosts.into_iter().take(ORDINARY + WORST).collect());
 
-    if let Some(path) = sheet {
+    if let Some(path) = &args.sheet {
         let across = (ORDINARY + WORST) as u32;
         let mut board = RgbImage::from_pixel(across * (2 * TILE + 12), rows.len() as u32 * (TILE + 8), Rgb([30; 3]));
         for (row, samples) in (0..).zip(&rows) {
@@ -92,6 +104,27 @@ fn main() -> Result<(), Box<dyn Error>> {
         board.save(path)?;
     }
     Ok(())
+}
+
+/// Ce que ferait un programme qui tire dès que le modèle est sûr, à 80 %, d'avoir une tête sous le réticule.
+#[derive(Default)]
+struct Shots {
+    fired: usize,
+    missed: usize,
+    held: usize,
+}
+
+impl Shots {
+    fn add(&mut self, sample: &Sample, seen: &Seen) {
+        let middle = sample.side() / 2;
+        match (seen.center().head > 0.8, sample.mark(middle, middle).is_head()) {
+            (true, on_head) => {
+                self.fired += 1;
+                self.missed += usize::from(!on_head);
+            }
+            (false, on_head) => self.held += usize::from(on_head),
+        }
+    }
 }
 
 /// À quel point une image a été mal vue.

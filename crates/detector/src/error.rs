@@ -1,6 +1,7 @@
 use std::io;
 use std::path::PathBuf;
 
+#[cfg(feature = "engines")]
 use crate::engine::Engine;
 use crate::model::Model;
 
@@ -13,6 +14,7 @@ pub enum Error {
     File { path: PathBuf, source: io::Error },
     #[error("{} n'est pas un modèle de ce détecteur : {reason}", path.display())]
     BadModel { path: PathBuf, reason: String },
+    #[cfg(feature = "engines")]
     #[error("le moteur « {engine} » ne marche pas ici : {reason}")]
     Engine { engine: Engine, reason: String },
     #[error("« {name} » n'a pas la taille du réseau à apprendre : on ne peut pas partir de lui")]

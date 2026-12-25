@@ -11,4 +11,4 @@ mod view;
 
 pub use sample::{Mark, Sample};
 pub use score::{RANGES, Score};
-pub use trainer::{Batch, Recipe, Trainer, evaluate};
+pub use trainer::{Batch, Recipe, Trainer, Tutor, evaluate};

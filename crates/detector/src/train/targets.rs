@@ -26,6 +26,10 @@ pub(super) const VOTE_FOCUS: usize = 12;
 pub(super) const VOTE: usize = 13;
 pub(super) const FIELDS: usize = 15;
 
+/// L'importance de tout ce qui n'est pas quelqu'un, à côté de celle d'une personne, qui vaut 1. Trop faible, le réseau voit
+/// quelqu'un dès qu'il hésite, sur les bras du joueur par exemple ; trop forte, il ne voit plus ceux qui sont loin.
+const SCENERY_SHARE: f32 = 4.0;
+
 /// Quelqu'un dont on voit moins que cela, en pixels, n'a pas à être trouvé.
 pub(super) const LEAST_BODY: f32 = 4.0;
 /// Une tête dont on voit moins que cela, en pixels et en part du corps visible, compte comme cachée.
@@ -174,8 +178,8 @@ pub(super) fn write_masks(view: View, grid: usize, masks: &mut [u8]) {
 
 fn write_focus(people: &[Visible], grid: usize, fields: &mut [f32]) {
     let area = grid * grid;
-    // Une part pour tout le décor, une pour chaque personne et ses abords.
-    fields[FOCUS * area..(FOCUS + 2) * area].fill(1.0 / area as f32);
+    // Une part pour chaque personne et ses abords, et quelques-unes pour tout le décor.
+    fields[FOCUS * area..(FOCUS + 2) * area].fill(SCENERY_SHARE / area as f32);
     let mut focus = |plane: usize, [left, top, right, bottom]: [f32; 4], margin: [f32; 2], share: f32| {
         let cells = |from: f32, to: f32, margin: f32| {
             let from = ((from - margin) / CELL as f32).floor().max(0.0) as usize;

@@ -5,6 +5,8 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use burn_tensor::{DType, Device, FloatDType, Int, Tensor, TensorData};
+use half::f16;
+use half::slice::HalfFloatSliceExt;
 use rand_pcg::Pcg32;
 use rayon::prelude::*;
 use safetensors::tensor::SafeTensors;
@@ -50,38 +52,6 @@ impl Recipe {
         Self { name: name.into(), size, side: 256, batch: 32, steps: 20_000, rate: 2e-3, seed: 1 }
     }
 
-    /// Prépare le lot numéro `step`, sur tous les cœurs : chaque image est vue autrement (un autre carré, un miroir, plus ou
-    /// moins de lumière et de netteté), et reçoit ce que le réseau devrait en dire. Rien ici ne touche à la carte graphique :
-    /// un autre fil peut s'en charger pendant qu'elle apprend du lot précédent.
-    ///
-    /// # Panics
-    /// Si un échantillon est plus petit que [`Recipe::side`].
-    pub fn prepare<S: AsRef<Sample> + Sync>(&self, step: u32, samples: &[S]) -> Batch {
-        let (count, side) = (samples.len(), self.side as usize);
-        let area = (side / CELL).pow(2);
-        let mut batch = Batch {
-            side,
-            count,
-            images: vec![0; count * side * side * 3],
-            masks: vec![0; count * MASKS * area],
-            fields: vec![0.0; count * FIELDS * area],
-        };
-        let images = batch.images.par_chunks_exact_mut(side * side * 3);
-        let masks = batch.masks.par_chunks_exact_mut(MASKS * area);
-        let fields = batch.fields.par_chunks_exact_mut(FIELDS * area);
-        images.zip(masks).zip(fields).zip(samples).enumerate().for_each(
-            |(index, (((image, masks), fields), sample))| {
-                // Le même lot, repris après une interruption, donne les mêmes variations.
-                let mut rng = Pcg32::new(self.seed ^ u64::from(step) << 32, index as u64);
-                let view = draw_view(sample.as_ref(), side, &mut rng);
-                cut(view, image);
-                Look::draw(&mut rng).apply(image, side);
-                targets::write(view, masks, fields);
-            },
-        );
-        batch
-    }
-
     /// Le pas d'apprentissage du lot numéro `step`.
     fn rate(&self, step: u32) -> f64 {
         let (step, steps) = (f64::from(step), f64::from(self.steps));
@@ -91,32 +61,74 @@ impl Recipe {
     }
 }
 
-/// Un lot prêt à être appris : voir [`Recipe::prepare`].
-pub struct Batch {
-    count: usize,
-    side: usize,
-    images: Vec<u8>,
-    masks: Vec<u8>,
-    fields: Vec<f32>,
+/// Prépare les lots d'un apprentissage. Il ne touche pas au réseau : un autre fil peut s'en charger pendant que la carte
+/// apprend des lots précédents, et c'est ce qui la garde occupée.
+#[derive(Debug, Clone)]
+pub struct Tutor {
+    recipe: Recipe,
+    device: Device,
 }
 
-impl Batch {
-    /// Les images de 0 à 1, les masques, les autres réponses.
-    pub(super) fn upload(self, device: &Device) -> (Tensor<4>, Tensor<4>, Tensor<4>) {
-        let grid = self.side / CELL;
-        let masks = bytes(self.masks, [self.count, MASKS, grid, grid], device);
-        let fields = TensorData::new(self.fields, [self.count, FIELDS, grid, grid]);
-        (upload(self.images, self.count, self.side, device), masks, Tensor::from_data(fields, device))
+impl Tutor {
+    /// Prépare le lot numéro `step`, sur tous les cœurs, et l'envoie à la carte : chaque image est vue autrement (un autre
+    /// carré, un miroir, plus ou moins de lumière et de netteté), et reçoit ce que le réseau devrait en dire.
+    ///
+    /// # Panics
+    /// Si un échantillon est plus petit que [`Recipe::side`].
+    pub fn prepare<S: AsRef<Sample> + Sync>(&self, step: u32, samples: &[S]) -> Batch {
+        let (count, side) = (samples.len(), self.recipe.side as usize);
+        let grid = side / CELL;
+        let area = grid * grid;
+        let mut images = vec![0; count * side * side * 3];
+        let mut masks = vec![0; count * MASKS * area];
+        let mut fields = vec![f16::ZERO; count * FIELDS * area];
+        let each_image = images.par_chunks_exact_mut(side * side * 3);
+        let each_masks = masks.par_chunks_exact_mut(MASKS * area);
+        let each_fields = fields.par_chunks_exact_mut(FIELDS * area);
+        each_image.zip(each_masks).zip(each_fields).zip(samples).enumerate().for_each(
+            |(index, (((image, masks), fields), sample))| {
+                // Le même lot, repris après une interruption, donne les mêmes variations.
+                let mut rng = Pcg32::new(self.recipe.seed ^ u64::from(step) << 32, index as u64);
+                let view = draw_view(sample.as_ref(), side, &mut rng);
+                cut(view, image);
+                Look::draw(&mut rng).apply(image, side);
+                let mut answers = vec![0.0; fields.len()];
+                targets::write(view, masks, &mut answers);
+                fields.convert_from_f32_slice(&answers);
+            },
+        );
+        let fields = TensorData::new(fields, [count, FIELDS, grid, grid]);
+        Batch {
+            images: bytes(images, [count, side, side, 3], &self.device),
+            masks: bytes(masks, [count, MASKS, grid, grid], &self.device),
+            fields: Tensor::from_data(fields, (&self.device, DType::F16)),
+        }
     }
 }
 
-/// Des octets rouge, vert, bleu à ce que lit le réseau.
-fn upload(images: Vec<u8>, count: usize, side: usize, device: &Device) -> Tensor<4> {
-    bytes(images, [count, side, side, 3], device).div_scalar(255.0).permute([0, 3, 1, 2])
+/// Un lot prêt à être appris, dans la mémoire de la carte : voir [`Tutor::prepare`].
+pub struct Batch {
+    /// Les couleurs en dernier.
+    images: Tensor<4, Int>,
+    /// Plan par plan, comme les champs.
+    masks: Tensor<4, Int>,
+    fields: Tensor<4>,
 }
 
-fn bytes(values: Vec<u8>, shape: [usize; 4], device: &Device) -> Tensor<4> {
-    Tensor::<4, Int>::from_data(TensorData::new(values, shape), (device, DType::U8)).cast(FloatDType::F32)
+impl Batch {
+    /// Les images telles que le réseau les lit, les masques, les autres réponses attendues.
+    pub(super) fn open(self) -> [Tensor<4>; 3] {
+        [colors(self.images), self.masks.cast(FloatDType::F32), self.fields.cast(FloatDType::F32)]
+    }
+}
+
+fn bytes(values: Vec<u8>, shape: [usize; 4], device: &Device) -> Tensor<4, Int> {
+    Tensor::from_data(TensorData::new(values, shape), (device, DType::U8))
+}
+
+/// Des octets rouge, vert, bleu à ce que lit le réseau : des nombres de 0 à 1.
+fn colors(images: Tensor<4, Int>) -> Tensor<4> {
+    images.cast(FloatDType::F32).div_scalar(255.0)
 }
 
 /// Un apprentissage en cours.
@@ -125,9 +137,9 @@ fn bytes(values: Vec<u8>, shape: [usize; 4], device: &Device) -> Tensor<4> {
 /// # use aimlabs_detector::{Engine, Size, train::{Recipe, Sample, Trainer}};
 /// # fn samples(step: u32) -> Vec<Sample> { vec![] }
 /// let mut trainer = Trainer::new(Recipe::new("essai", Size::Small), None, Engine::Auto)?;
+/// let tutor = trainer.tutor();
 /// while let Some(step) = trainer.next_step() {
-///     let batch = trainer.recipe().prepare(step, &samples(step));
-///     trainer.learn(batch);
+///     trainer.learn(tutor.prepare(step, &samples(step)));
 ///     if step % 100 == 0 {
 ///         println!("{step} : {}", trainer.loss());
 ///         trainer.save("essai.apprentissage")?;
@@ -178,6 +190,11 @@ impl Trainer {
         &self.recipe
     }
 
+    /// De quoi préparer ses lots.
+    pub fn tutor(&self) -> Tutor {
+        Tutor { recipe: self.recipe.clone(), device: self.device.clone() }
+    }
+
     /// Le modèle dont cet apprentissage est parti.
     pub fn from(&self) -> Option<&Card> {
         self.from.as_ref()
@@ -217,7 +234,8 @@ impl Trainer {
             images.par_chunks_exact_mut(side * side * 3).zip(samples).for_each(|(image, sample)| {
                 cut(View::centered(sample, side), image);
             });
-            let answers = net.forward(upload(images, samples.len(), side, &self.device));
+            let images = bytes(images, [samples.len(), side, side, 3], &self.device);
+            let answers = net.forward(colors(images));
             let answers = answers.into_data().try_into_vec::<f32>().expect("des f32");
             for (sample, answers) in samples.iter().zip(answers.chunks_exact(PLANES * grid * grid)) {
                 score.add(sample, &decoder.decode(Maps::packed(answers, grid)));

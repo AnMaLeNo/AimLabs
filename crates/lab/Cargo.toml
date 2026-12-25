@@ -8,6 +8,8 @@ publish.workspace = true
 
 [dependencies]
 aimlabs-core.workspace = true
+# Seulement de quoi lire les modèles, sans leurs moteurs.
+aimlabs-detector = { path = "../detector", default-features = false }
 anstream = { version = "1", default-features = false }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio", "ws"] }
 getrandom = "0.4"

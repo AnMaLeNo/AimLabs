@@ -14,61 +14,68 @@ const AXES_SHARE: f64 = 0.05;
 const VOTE_SHARE: f64 = 0.05;
 
 pub(super) struct Loss {
-    /// Ce dont on descend la pente. Sa valeur ne veut rien dire : voir [`Questions::ask`].
-    pub slope: Tensor<1>,
-    /// Ce qu'on montre : l'écart, qui tend vers zéro quand le réseau apprend.
+    /// L'écart, qui tend vers zéro quand le réseau apprend.
     pub value: Tensor<1>,
+    /// Sa pente, pour chaque nombre de la réponse. Celle des questions à oui ou non n'est pas celle de `value` : voir
+    /// [`Questions::ask`].
+    pub slope: Tensor<4>,
 }
 
 /// `answers` : la sortie du réseau. `masks` et `fields` : ce que [`targets::write`] a écrit pour chaque image.
 pub(super) fn loss(answers: Tensor<4>, masks: Tensor<4>, fields: Tensor<4>) -> Loss {
     let points = POINTS * POINTS;
-    let answer = |plane: usize, count: usize| answers.clone().narrow(1, plane, count);
     let field = |plane: usize, count: usize| fields.clone().narrow(1, plane, count);
     let mask = |plane: usize| masks.clone().narrow(1, plane, points);
-
-    let mut questions = Questions::default();
-    let each = 1.0 / points as f64;
-    questions.ask(answer(PERSON, points), mask(0), field(targets::FOCUS, 1).mul_scalar(each));
-    questions.ask(answer(HEAD, points), mask(points), field(targets::FOCUS + 1, 1).mul_scalar(each));
     let shared = |plane: usize, share: f64| field(plane, 1).mul_scalar(share);
-    questions.ask(answer(ANCHOR, 1), field(targets::ANCHOR, 1), shared(targets::ANCHOR_FOCUS, ANCHOR_SHARE));
-    questions.ask(answer(HEADED, 1), field(targets::HEADED, 1), shared(targets::NEAR, HEADED_SHARE));
+    let each = 1.0 / points as f64;
 
-    questions.measure(answer(PLACE, 2), field(targets::PLACE, 2), shared(targets::PLACE_FOCUS, PLACE_SHARE));
-    questions.measure(answer(AXES, 2), field(targets::AXES, 2), shared(targets::AXES_FOCUS, AXES_SHARE));
-    questions.measure(answer(VOTE, 2), field(targets::VOTE, 2), shared(targets::VOTE_FOCUS, VOTE_SHARE));
-    questions.total(answers.dims()[0])
+    let mut questions = Questions { answers, slopes: Vec::new(), values: Vec::new() };
+    questions.ask(PERSON, mask(0), shared(targets::FOCUS, each));
+    questions.ask(HEAD, mask(points), shared(targets::FOCUS + 1, each));
+    questions.ask(ANCHOR, field(targets::ANCHOR, 1), shared(targets::ANCHOR_FOCUS, ANCHOR_SHARE));
+    questions.ask(HEADED, field(targets::HEADED, 1), shared(targets::NEAR, HEADED_SHARE));
+    questions.measure(PLACE, field(targets::PLACE, 2), shared(targets::PLACE_FOCUS, PLACE_SHARE));
+    questions.measure(AXES, field(targets::AXES, 2), shared(targets::AXES_FOCUS, AXES_SHARE));
+    questions.measure(VOTE, field(targets::VOTE, 2), shared(targets::VOTE_FOCUS, VOTE_SHARE));
+    questions.total()
 }
 
-#[derive(Default)]
+/// Les questions, posées dans l'ordre des plans de la réponse.
 struct Questions {
-    slopes: Vec<Tensor<1>>,
+    answers: Tensor<4>,
+    slopes: Vec<Tensor<4>>,
     values: Vec<Tensor<1>>,
 }
 
 impl Questions {
-    /// Une question à laquelle on répond par oui (1) ou non (0).
+    /// Des questions auxquelles on répond par oui (1) ou non (0), à partir du plan `plane`.
     ///
-    /// La pente est celle de l'entropie croisée, `probabilité - vérité`, posée à la main : le réseau apprend ainsi de vraies
-    /// probabilités. Sur une carte NVIDIA, `exp` et `log` demanderaient un fichier du kit CUDA que la plupart des machines
-    /// n'ont pas.
-    fn ask(&mut self, answer: Tensor<4>, truth: Tensor<4>, focus: Tensor<4>) {
-        let error = probability(answer.clone().detach()) - truth;
-        self.values.push((error.clone().square() * focus.clone()).sum());
-        self.slopes.push(((error * focus).detach() * answer).sum());
+    /// La pente est celle de l'entropie croisée, `probabilité - vérité` : le réseau apprend ainsi de vraies probabilités.
+    /// L'écart montré est leur carré : sur une carte NVIDIA, le logarithme de l'entropie demanderait un fichier du kit CUDA que
+    /// la plupart des machines n'ont pas.
+    fn ask(&mut self, plane: usize, truth: Tensor<4>, focus: Tensor<4>) {
+        let error = probability(self.answer(plane, &truth)) - truth;
+        self.values.push((error.clone() * error.clone() * focus.clone()).sum());
+        self.slopes.push(error * focus);
     }
 
-    /// Une grandeur à deviner.
-    fn measure(&mut self, answer: Tensor<4>, truth: Tensor<4>, focus: Tensor<4>) {
-        let error = ((answer - truth).abs() * focus).sum();
-        self.values.push(error.clone().detach());
-        self.slopes.push(error);
+    /// Des grandeurs à deviner.
+    fn measure(&mut self, plane: usize, truth: Tensor<4>, focus: Tensor<4>) {
+        let error = self.answer(plane, &truth) - truth;
+        self.values.push((error.clone().abs() * focus.clone()).sum());
+        self.slopes.push(error.sign() * focus);
     }
 
-    fn total(self, images: usize) -> Loss {
-        let mean = |parts: Vec<Tensor<1>>| Tensor::cat(parts, 0).sum().div_scalar(images as f64);
-        Loss { slope: mean(self.slopes), value: mean(self.values) }
+    fn answer(&self, plane: usize, truth: &Tensor<4>) -> Tensor<4> {
+        self.answers.clone().narrow(1, plane, truth.dims()[1])
+    }
+
+    fn total(self) -> Loss {
+        let images = self.answers.dims()[0] as f64;
+        Loss {
+            value: Tensor::cat(self.values, 0).sum().div_scalar(images),
+            slope: Tensor::cat(self.slopes, 1).div_scalar(images),
+        }
     }
 }
 
@@ -90,6 +97,36 @@ mod tests {
     use burn_tensor::{Device, TensorData};
 
     use super::*;
+    use crate::maps::PLANES;
+    use crate::train::targets::{FIELDS, MASKS};
+
+    /// Une réponse sans aucune erreur a une pente nulle, et chaque erreur pousse dans le bon sens.
+    #[test]
+    fn the_slope_brings_each_answer_closer_to_the_truth() {
+        let device = Device::flex();
+        // Une seule case, où tout est vrai et vaut 1, à la même importance.
+        let tensor = |values: Vec<f32>| {
+            let count = values.len();
+            Tensor::<4>::from_data(TensorData::new(values, [1, count, 1, 1]), &device)
+        };
+        let slope = |answer: f32| {
+            let loss = loss(tensor(vec![answer; PLANES]), tensor(vec![1.0; MASKS]), tensor(vec![1.0; FIELDS]));
+            (
+                loss.value.into_data().try_into_vec::<f32>().unwrap()[0],
+                loss.slope.into_data().try_into_vec::<f32>().unwrap(),
+            )
+        };
+        let (far, downhill) = slope(-3.0);
+        assert!(downhill.iter().all(|slope| *slope < 0.0), "{downhill:?}");
+        // L'entropie croisée tire de toute l'erreur : ici, une réponse à 4,7 % quand il fallait 100 %.
+        assert!((downhill[ANCHOR] + ANCHOR_SHARE as f32 * 0.9526).abs() < 1e-3, "{}", downhill[ANCHOR]);
+        assert!((downhill[PLACE] + PLACE_SHARE as f32).abs() < 1e-6);
+        let (near, flat) = slope(1.0);
+        assert!(near < far);
+        assert_eq!((flat[PLACE], flat[VOTE + 1]), (0.0, 0.0));
+        let (_, uphill) = slope(5.0);
+        assert!(uphill[PLACE] > 0.0 && uphill[PERSON] < 0.0 && uphill[PERSON] > downhill[PERSON]);
+    }
 
     #[test]
     fn the_probability_is_the_logistic_function() {

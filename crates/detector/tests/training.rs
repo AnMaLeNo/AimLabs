@@ -15,10 +15,10 @@ fn lesson(recipe: &Recipe, step: u32) -> Vec<Sample> {
 }
 
 fn learn(trainer: &mut Trainer, steps: u32) {
+    let tutor = trainer.tutor();
     for _ in 0..steps {
         let step = trainer.next_step().expect("la recette n'est pas finie");
-        let batch = trainer.recipe().prepare(step, &lesson(trainer.recipe(), step));
-        trainer.learn(batch);
+        trainer.learn(tutor.prepare(step, &lesson(trainer.recipe(), step)));
     }
 }
 

@@ -6,7 +6,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::maps;
+/// Combien de nombres le réseau dit de chaque case. Le module `maps` les nomme.
+pub(crate) const PLANES: usize = 40;
 
 /// Le côté de l'image doit en être un multiple : l'encodeur la réduit cinq fois de moitié.
 pub(crate) const COARSEST: usize = 32;
@@ -57,6 +58,21 @@ pub(crate) trait Machine {
     fn merge(&mut self, deep: &Self::Value, detail: &Self::Value) -> Self::Value;
 }
 
+/// Ce qui sait remonter les mêmes étapes à l'envers, de la pente de la réponse à celle de chaque couche.
+#[cfg(feature = "train")]
+pub(crate) trait Climber {
+    type Slope;
+
+    /// La couche numéro `index` a donné ce dont voici la pente. Rend celle de ce qu'elle a lu, si `wanted`.
+    fn convolve(&mut self, index: usize, layer: &Layer, slope: Self::Slope, wanted: bool) -> Option<Self::Slope>;
+
+    /// Un agrandissement et son détail ont donné ce dont voici la pente. Rend celle de ce qui a été agrandi, puis celle du
+    /// détail.
+    fn merge(&mut self, slope: Self::Slope) -> [Self::Slope; 2];
+
+    fn add(&mut self, a: Self::Slope, b: Self::Slope) -> Self::Slope;
+}
+
 impl Plan {
     pub fn new(size: Size) -> Self {
         match size {
@@ -87,7 +103,7 @@ impl Plan {
             deepest = Some((value, width));
         }
         value = plan.convolve(value, channels[1], last, 3, 1);
-        plan.convolve(value, last, maps::PLANES, 1, 1);
+        plan.convolve(value, last, PLANES, 1, 1);
         if let Some(layer) = plan.layers.last_mut() {
             layer.activated = false;
         }
@@ -113,6 +129,38 @@ impl Plan {
             values.push(value);
         }
         values.swap_remove(values.len() - 1)
+    }
+
+    /// Remonte la pente de la réponse jusqu'à la première couche.
+    #[cfg(feature = "train")]
+    pub fn climb<C: Climber>(&self, climber: &mut C, slope: C::Slope) {
+        // Une valeur qui a servi deux fois reçoit la somme de deux pentes.
+        let mut slopes: Vec<Option<C::Slope>> = (0..self.steps.len()).map(|_| None).collect();
+        slopes.push(Some(slope));
+        let mut layers = self.layers.iter().enumerate().rev();
+        for step in self.steps.iter().rev() {
+            let slope = slopes.pop().flatten().expect("chaque valeur sert à la suite");
+            let mut give = |to: usize, slope: C::Slope, climber: &mut C| {
+                slopes[to] = Some(match slopes[to].take() {
+                    Some(other) => climber.add(other, slope),
+                    None => slope,
+                });
+            };
+            match *step {
+                Step::Convolve { from } => {
+                    let (index, layer) = layers.next().expect("une couche par convolution");
+                    // Personne n'a besoin de la pente de l'image.
+                    if let Some(slope) = climber.convolve(index, layer, slope, from > 0) {
+                        give(from, slope, climber);
+                    }
+                }
+                Step::Merge { deep, detail } => {
+                    let [to_deep, to_detail] = climber.merge(slope);
+                    give(deep, to_deep, climber);
+                    give(detail, to_detail, climber);
+                }
+            }
+        }
     }
 
     fn convolve(&mut self, from: usize, inputs: usize, outputs: usize, kernel: usize, stride: usize) -> usize {

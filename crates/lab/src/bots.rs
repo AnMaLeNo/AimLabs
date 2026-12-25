@@ -48,6 +48,20 @@ struct Bot {
     manifest: Manifest,
 }
 
+/// L'état d'un programme, à regarder de temps en temps pendant que le jeu tourne.
+pub struct BotWatch {
+    id: String,
+    programs: watch::Receiver<Vec<BotProgram>>,
+}
+
+impl BotWatch {
+    pub fn state(&self) -> BotProgramState {
+        let programs = self.programs.borrow();
+        let program = programs.iter().find(|program| program.id == self.id);
+        program.map_or(BotProgramState::Stopped, |program| program.state.clone())
+    }
+}
+
 enum Order {
     Start { bot: Bot, game: String, launched: oneshot::Sender<Result<(), String>> },
     Stop { stopped: oneshot::Sender<()> },
@@ -70,6 +84,10 @@ impl Bots {
 
     pub fn subscribe(&self) -> watch::Receiver<Vec<BotProgram>> {
         self.shown.subscribe()
+    }
+
+    pub fn watch(&self, id: &str) -> BotWatch {
+        BotWatch { id: id.to_owned(), programs: self.subscribe() }
     }
 
     /// Relit les `bot.toml` qui ont changé. Lit le disque.

@@ -25,13 +25,15 @@ use std::sync::mpsc::{Receiver, sync_channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use aimlabs_detector::train::{Batch, Recipe, Sample, Trainer};
-use aimlabs_detector::{Card, Engine, Model, Size};
-use aimlabs_lab::{ModelHeader, TrainingProgress, api};
+use aimlabs_detector::train::{Batch, Recipe, Sample, Trainer, Tutor};
+use aimlabs_detector::{Engine, Model, Size};
+use aimlabs_lab::{ModelHeader, TrainingProgress};
 
 pub use scenes::Place;
 pub use workshop::Workshop;
 
+/// Combien de lots ont appris les modèles livrés avec le jeu.
+pub const STEPS: u32 = 25_000;
 /// Images par lot.
 const BATCH: usize = 64;
 /// Le pas d'apprentissage à son plus haut : en partant de zéro, ou d'un modèle qui sait déjà.
@@ -82,7 +84,7 @@ impl Options {
     /// De zéro, le petit réseau, aussi longtemps que les modèles livrés avec le jeu.
     pub fn new(name: impl Into<String>, models: impl Into<PathBuf>, assets: impl Into<PathBuf>) -> Self {
         let (name, models, assets) = (name.into(), models.into(), assets.into());
-        Self { name, steps: 25_000, from: None, size: Size::Small, models, assets }
+        Self { name, steps: STEPS, from: None, size: Size::Small, models, assets }
     }
 }
 
@@ -101,17 +103,16 @@ pub fn train(
 ) -> Result<Option<ModelHeader>, Error> {
     let files = Files::new(options);
     let mut trainer = files.begin(options)?;
-    let recipe = trainer.recipe().clone();
-    let mut workshop = Workshop::open(&options.assets, recipe.side)?;
+    let mut workshop = Workshop::open(&options.assets, trainer.recipe().side)?;
     let mut exam = workshop.exam(Place::Range, IN_THE_OPEN)?;
     exam.extend(workshop.exam(Place::Arena, BEHIND_A_WALL)?);
 
-    let first = trainer.next_step().unwrap_or(recipe.steps);
+    let (tutor, steps) = (trainer.tutor(), trainer.next_step().unwrap_or(options.steps)..options.steps);
     let (sender, lessons) = sync_channel(AHEAD);
     let end = thread::scope(|scope| {
         scope.spawn(move || {
-            for step in first..recipe.steps {
-                let lesson = lesson(&mut workshop, &recipe, step);
+            for step in steps {
+                let lesson = lesson(&mut workshop, &tutor, step);
                 let last = lesson.is_err();
                 if sender.send(lesson).is_err() || last {
                     break;
@@ -126,41 +127,17 @@ pub fn train(
 
     let model = trainer.model();
     model.save(&files.weights)?;
-    let header = header(model.card());
+    let header = ModelHeader::from(model.card());
     files.write_header(&header)?;
     // Il ne sert plus ; s'il reste, il ne gêne personne.
     let _ = fs::remove_file(&files.unfinished);
     Ok(Some(header))
 }
 
-/// Ce que le labo montre d'un modèle.
-pub fn header(card: &Card) -> ModelHeader {
-    ModelHeader {
-        created_at: card.created_at,
-        parameters: card.parameters(),
-        steps: card.steps,
-        evaluation: rows(&card.evaluation),
-    }
-}
-
-fn rows(rows: &[aimlabs_detector::EvaluationRow]) -> Vec<api::EvaluationRow> {
-    let row = |row: &aimlabs_detector::EvaluationRow| api::EvaluationRow {
-        from_metres: row.from_metres,
-        to_metres: row.to_metres,
-        found: row.found,
-        head_error: row.head_error,
-        head_recall: row.head_recall,
-        head_false: row.head_false,
-        body_recall: row.body_recall,
-        body_false: row.body_false,
-    };
-    rows.iter().map(row).collect()
-}
-
 /// Dessine les images du lot numéro `step`, et prépare ce que le réseau devrait en dire.
-fn lesson(workshop: &mut Workshop, recipe: &Recipe, step: u32) -> Result<Batch, Error> {
-    let first = u64::from(step) * recipe.batch as u64;
-    Ok(recipe.prepare(step, &workshop.lessons(first..first + recipe.batch as u64)?))
+fn lesson(workshop: &mut Workshop, tutor: &Tutor, step: u32) -> Result<Batch, Error> {
+    let first = u64::from(step) * BATCH as u64;
+    Ok(tutor.prepare(step, &workshop.lessons(first..first + BATCH as u64)?))
 }
 
 /// Apprend les lots qui arrivent, jusqu'au dernier ou jusqu'à ce que `progress` dise d'arrêter.
@@ -186,7 +163,9 @@ fn follow(
         let steps_per_second = learned as f32 / told.elapsed().as_secs_f32();
         let mut answer = progress(TrainingProgress::Step { step, loss, steps_per_second });
         if judged && answer.is_continue() {
-            answer = progress(TrainingProgress::Evaluation { rows: rows(trainer.evaluate(exam)) });
+            answer = progress(TrainingProgress::Evaluation {
+                rows: trainer.evaluate(exam).iter().map(Into::into).collect(),
+            });
         }
         if answer.is_break() || saved.elapsed() > SAVE_EVERY {
             trainer.save(&files.unfinished)?;

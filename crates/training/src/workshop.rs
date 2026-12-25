@@ -46,14 +46,9 @@ impl Workshop {
         self.judge(numbers.map(|(number, range)| self.world.exam(number, range, place)).collect())
     }
 
-    /// Les mêmes images que [`Workshop::exam`], sans la cible : il n'y a personne à voir.
-    pub fn deserted(&mut self, place: Place, count: usize) -> Result<Vec<Sample>, Error> {
-        let whole = 0..count as u64;
-        let scene = |number| {
-            let range = RANGES[number as usize % RANGES.len()];
-            StudioScene { figures: Vec::new(), ..self.world.exam(number, range, place) }
-        };
-        self.judge(whole.map(scene).collect())
+    /// `count` images du même jeu, sans personne : tout ce que le modèle y voit est faux.
+    pub fn deserted(&mut self, count: usize) -> Result<Vec<Sample>, Error> {
+        self.judge((0..count as u64).map(|number| self.world.deserted(number)).collect())
     }
 
     fn judge(&mut self, scenes: Vec<StudioScene>) -> Result<Vec<Sample>, Error> {

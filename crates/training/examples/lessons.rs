@@ -41,12 +41,16 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     sheet.save(output)?;
 
-    let start = Instant::now();
-    let lots = 40;
-    for lot in 0..lots {
-        workshop.lessons(1000 + 64 * lot..1064 + 64 * lot)?;
+    // Les premières attendent que chaque personnage et chaque arme se chargent.
+    let mut lots = (0..).map(|lot| 1000 + 64 * lot..1064 + 64 * lot);
+    for lot in lots.by_ref().take(20) {
+        workshop.lessons(lot)?;
     }
-    println!("{:.0} leçons par seconde", (64 * lots) as f32 / start.elapsed().as_secs_f32());
+    let (start, count) = (Instant::now(), 100);
+    for lot in lots.take(count) {
+        workshop.lessons(lot)?;
+    }
+    println!("{:.0} leçons par seconde", (64 * count) as f32 / start.elapsed().as_secs_f32());
     Ok(())
 }
 

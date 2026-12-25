@@ -55,7 +55,7 @@ impl Cuda {
             let closure = move || {
                 let image = image.clone().reshape([1, side, side, 3]).cast(FloatDType::F32).div_scalar(255.0);
                 // La réponse revient sur seize bits : deux fois moins à rapporter en mémoire centrale.
-                net.forward(image.permute([0, 3, 1, 2])).cast(FloatDType::F16).reshape([-1])
+                net.forward(image).cast(FloatDType::F16).reshape([-1])
             };
             capture(&device, Box::new(closure))
         };

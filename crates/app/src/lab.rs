@@ -1,9 +1,11 @@
 //! Le labo : l'ouvrir pour le jeu, ou seul.
 
+use std::ffi::OsString;
+
 use aimlabs_assets::Catalog;
-use aimlabs_lab::api::{AgentInfo, WeaponInfo};
-use aimlabs_lab::{DEFAULT_PORT, Lab, LabOptions};
-use anyhow::Context;
+use aimlabs_detector::Model;
+use aimlabs_lab::api::{AgentInfo, ModelInfo, WeaponInfo};
+use aimlabs_lab::{DEFAULT_PORT, Lab, LabOptions, ModelHeader};
 use clap::Args;
 
 use crate::home::Home;
@@ -30,15 +32,34 @@ pub fn run(home: &Home, args: &LabArgs) -> anyhow::Result<()> {
 }
 
 pub fn open(home: &Home, catalog: &Catalog, port: u16) -> anyhow::Result<Lab> {
-    let program = std::env::current_exe().context("le programme ne sait pas où il est")?;
     Ok(Lab::open(LabOptions {
         data_dir: home.data.clone(),
         bots_dir: home.bots(),
         port,
         catalog: choices(catalog),
-        builtin_models: Vec::new(),
-        trainer: vec![program.into(), "detector".into(), "train".into()],
+        builtin_models: builtin_models(),
+        trainer: trainer(home),
     })?)
+}
+
+fn builtin_models() -> Vec<ModelInfo> {
+    let models = Model::BUILTIN.iter().filter_map(|name| Model::builtin(name).ok());
+    let info = |model: Model| {
+        let card = model.card();
+        let ModelHeader { created_at, parameters, steps, evaluation } = ModelHeader::from(card);
+        ModelInfo { id: card.name.clone(), created_at, builtin: true, parameters, steps, evaluation }
+    };
+    models.map(info).collect()
+}
+
+/// L'entraînement est un programme à part, que cargo compile à la première demande, comme les bots : le jeu n'a pas à
+/// porter de quoi calculer sur une carte NVIDIA.
+fn trainer(home: &Home) -> Vec<OsString> {
+    let mut command: Vec<OsString> = ["cargo", "run", "--release", "--quiet"].map(OsString::from).into();
+    command.extend(["--manifest-path".into(), home.manifest().into()]);
+    command.extend(["-p", "aimlabs-training", "--", "train", "--assets"].map(OsString::from));
+    command.push(home.assets().into());
+    command
 }
 
 /// Ce que l'interface propose : tous les personnages, et les armes qu'on peut tenir.

@@ -32,6 +32,7 @@ const SINK: f32 = 0.6;
 /// Les suites de tirages : une image d'examen ne ressemble à aucune leçon.
 const LESSONS: u64 = 1;
 const EXAMS: u64 = 2;
+const DESERTED: u64 = 3;
 
 /// Ce que les scènes peuvent montrer.
 pub struct World {
@@ -125,9 +126,12 @@ impl World {
             }
             None => [dice.between(-PI, PI), dice.between(-0.6, 0.4)],
         };
-        let hands = dice.chance(0.7);
         let look = if dice.chance(0.4) { Look::default() } else { dice.look() };
-        self.shoot(dice, set, focal, [yaw, pitch], hands, look)
+        // Les gestes qui amènent les bras du joueur au milieu de l'écran : il ne faut pas les prendre pour quelqu'un.
+        let gestures =
+            [Gesture::Idle, Gesture::Fire, Gesture::Reload, Gesture::Reload, Gesture::Equip, Gesture::Inspect];
+        let gestures = if dice.chance(0.8) { &gestures[..] } else { &[] };
+        self.shoot(dice, set, focal, [yaw, pitch], gestures, look)
     }
 
     /// Le jeu tel qu'on y joue sur un écran 1440p : une cible à une distance de `from` à `to` mètres, le réticule près de sa
@@ -143,7 +147,19 @@ impl World {
         let person = &set.people[set.subject];
         let offset = dice.disc((0.3 * focal / distance).max(3.0));
         let view = toward(set.eye, point_of(person, HEAD), offset / focal);
-        self.shoot(dice, set, focal, view, true, Look::default())
+        let gestures = [Gesture::Idle, Gesture::Idle, Gesture::Fire, Gesture::Fire, Gesture::Reload];
+        self.shoot(dice, set, focal, view, &gestures, Look::default())
+    }
+
+    /// Le même jeu, sans personne : le joueur regarde ailleurs, ou manie son arme.
+    pub fn deserted(&self, number: u64) -> StudioScene {
+        let dice = &mut Dice(Pcg32::new(number, DESERTED));
+        let distance = dice.spread(4.0, 40.0);
+        let mut set = if dice.chance(0.5) { self.arena(dice, distance, 0.5) } else { self.range(dice, distance, 0.5) };
+        set.people.clear();
+        let view = [dice.between(-0.6, 0.6), dice.between(-0.2, 0.1)];
+        let gestures = [Gesture::Idle, Gesture::Fire, Gesture::Reload, Gesture::Equip, Gesture::Inspect];
+        self.shoot(dice, set, focal(JUDGED_LINES), view, &gestures, Look::default())
     }
 
     /// Une cible à découvert, à `distance` mètres du joueur. Avec un `stray` nul, il n'a pas bougé du départ et elle lui fait
@@ -236,25 +252,24 @@ impl World {
         Figure { pose, ..standing(dice.pick(&self.agents).clone(), place, facing + turn) }
     }
 
-    fn shoot(&self, dice: &mut Dice, set: Set, focal: f32, view: [f32; 2], hands: bool, look: Look) -> StudioScene {
+    /// La scène vue d'ici, les bras du joueur au milieu d'un de ces gestes, ou absents.
+    fn shoot(
+        &self,
+        dice: &mut Dice,
+        set: Set,
+        focal: f32,
+        [yaw, pitch]: [f32; 2],
+        gestures: &[Gesture],
+        look: Look,
+    ) -> StudioScene {
         let now = f64::from(dice.between(5.0, 60.0));
-        let gestures = [
-            Gesture::Idle,
-            Gesture::Idle,
-            Gesture::Fire,
-            Gesture::Fire,
-            Gesture::Reload,
-            Gesture::Equip,
-            Gesture::Inspect,
-        ];
-        let hands = hands.then(|| Hands {
+        let hands = (!gestures.is_empty()).then(|| Hands {
             agent: dice.pick(&self.agents).clone(),
             weapon: dice.pick(&self.weapons).clone(),
-            gesture: *dice.pick(&gestures),
+            gesture: *dice.pick(gestures),
             since: now - f64::from(dice.between(0.0, 3.0)),
         });
         let Set { eye, walls, people: figures, .. } = set;
-        let [yaw, pitch] = view;
         StudioScene { now, eye, yaw, pitch, focal, figures, walls, hands, look }
     }
 }

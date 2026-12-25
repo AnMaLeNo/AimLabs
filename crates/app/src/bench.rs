@@ -1,13 +1,19 @@
 //! Une épreuve lancée du terminal, sans fenêtre : de quoi comparer deux versions d'un programme, ou dix réglages.
 
+use std::cell::Cell;
+use std::ops::ControlFlow;
+use std::rc::Rc;
 use std::str::FromStr;
+use std::time::{Duration, Instant};
 
 use aimlabs_assets::Catalog;
 use aimlabs_core::bench::{
     AimConfig, AimHeight, BenchConfig, Case, CrossingConfig, CrossingSpeeds, CrossingSuccess, SituationsConfig,
 };
 use aimlabs_core::params::ParamValue;
-use aimlabs_game::{GameOptions, Surface, Trial};
+use aimlabs_game::{GameOptions, Surface, Trial, Watch};
+use aimlabs_lab::BotWatch;
+use aimlabs_lab::api::BotProgramState;
 use anyhow::{Context, bail};
 use clap::{Args, Subcommand};
 use serde::Deserialize;
@@ -133,6 +139,8 @@ pub fn run(home: &Home, args: BenchArgs) -> anyhow::Result<()> {
     if bot.is_none() && !ceiling {
         eprintln!("L'épreuve commencera quand un programme de visée se connectera.");
     }
+    let lost = Rc::new(Cell::new(false));
+    let watch = bot.as_ref().map(|bot| stop_without(lab.watch_bot(bot), lost.clone()));
     let run = aimlabs_game::run(
         &lab,
         GameOptions {
@@ -143,9 +151,12 @@ pub fn run(home: &Home, args: BenchArgs) -> anyhow::Result<()> {
             interface: None,
             bot,
             trial: Some(Trial { bench, oracle: ceiling }),
-            watch: None,
+            watch,
         },
     )?;
+    if lost.get() {
+        bail!("le programme s'est arrêté avant la fin de l'épreuve ; ce qu'il a dit est plus haut");
+    }
     let run = run.context("l'épreuve s'est arrêtée avant d'avoir rien mesuré")?;
     if json {
         println!("{}", serde_json::to_string_pretty(&run)?);
@@ -153,6 +164,24 @@ pub fn run(home: &Home, args: BenchArgs) -> anyhow::Result<()> {
         runs::print(&run);
     }
     Ok(())
+}
+
+/// Ferme le jeu quand le programme qui passe l'épreuve n'est plus là : il l'attendrait sans fin.
+fn stop_without(bot: BotWatch, lost: Rc<Cell<bool>>) -> Watch {
+    let mut started = false;
+    let mut looked = Instant::now();
+    Box::new(move |_| {
+        if looked.elapsed() < Duration::from_millis(200) {
+            return ControlFlow::Continue(());
+        }
+        looked = Instant::now();
+        match bot.state() {
+            BotProgramState::Building | BotProgramState::Running => started = true,
+            BotProgramState::Failed { .. } => lost.set(true),
+            BotProgramState::Stopped => lost.set(started),
+        }
+        if lost.get() { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }
+    })
 }
 
 /// L'épreuve par défaut, avec ce que la ligne de commande y change.

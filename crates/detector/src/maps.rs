@@ -2,6 +2,7 @@
 
 use half::f16;
 
+pub(crate) use crate::plan::PLANES;
 use crate::seen::{Rect, Span};
 
 /// Côté d'une case, en pixels.
@@ -27,7 +28,7 @@ pub(crate) const PLACE: usize = HEADED + 1;
 pub(crate) const AXES: usize = PLACE + 2;
 /// Pour une case où il y a quelqu'un : où est son repère, comme `PLACE` mais de loin, en [`VOTE_UNIT`].
 pub(crate) const VOTE: usize = AXES + 2;
-pub(crate) const PLANES: usize = VOTE + 2;
+const _: () = assert!(VOTE + 2 == PLANES);
 
 /// Les votes vont jusqu'à toute la largeur de l'image : en pixels, ils écraseraient le reste à l'apprentissage.
 pub(crate) const VOTE_UNIT: f32 = 32.0;
