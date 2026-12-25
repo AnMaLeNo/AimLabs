@@ -1,0 +1,26 @@
+[package]
+name = "aimlabs-assets"
+description = "Les personnages et les armes : le catalogue, la forme exacte de chaque personnage, leur téléchargement."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+aimlabs-core.workspace = true
+glam.workspace = true
+gltf = { version = "1.4", default-features = false, features = ["names", "utils"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+ureq = "3.6"
+webp-lossy = { version = "0.2", features = ["vp8l"] }
+
+[dev-dependencies]
+font8x8 = "0.3"
+image = { version = "0.25", default-features = false, features = ["png", "webp"] }
+tempfile = "3"
+
+[lints]
+workspace = true
