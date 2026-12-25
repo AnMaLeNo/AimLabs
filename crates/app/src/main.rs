@@ -1,9 +1,11 @@
 //! `aimlabs` : le jeu, son labo, et leur ligne de commande.
 
 mod assets;
+mod bench;
 mod bots;
 mod home;
 mod lab;
+mod play;
 mod runs;
 
 use std::path::PathBuf;
@@ -19,7 +21,7 @@ struct Cli {
     #[command(flatten)]
     place: Place,
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
 }
 
 /// Où sont les choses.
@@ -32,6 +34,10 @@ struct Place {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Ouvre le jeu (c'est aussi ce que fait aimlabs tout court)
+    Play(play::PlayArgs),
+    /// Passe une épreuve et dit ce qu'elle a mesuré
+    Bench(Box<bench::BenchArgs>),
     /// Ouvre l'interface sans le jeu : relire des résultats, entraîner le détecteur
     Lab(lab::LabArgs),
     /// Liste les résultats gardés, ou montre celui qu'on nomme
@@ -64,7 +70,9 @@ fn main() -> ExitCode {
 
 fn run(cli: Cli) -> anyhow::Result<()> {
     let home = Home::find(cli.place.data)?;
-    match cli.command {
+    match cli.command.unwrap_or_else(|| Command::Play(play::PlayArgs::default())) {
+        Command::Play(args) => play::run(&home, args),
+        Command::Bench(args) => bench::run(&home, *args),
         Command::Lab(args) => lab::run(&home, &args),
         Command::Runs(args) => runs::run(&home, &args),
         Command::NewBot(args) => bots::create(&home, &args),
