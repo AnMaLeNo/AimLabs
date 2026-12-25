@@ -81,7 +81,7 @@ impl Frame {
 
     /// Le point de l'image où est le réticule.
     pub fn center(&self) -> [f32; 2] {
-        [f32::from(self.header.width) / 2.0, f32::from(self.header.height) / 2.0]
+        self.viewpoint().center()
     }
 
     /// Focale de l'image, en pixels : un point à `x` pixels du centre est à `atan(x / focale)` de l'axe.
@@ -108,18 +108,19 @@ impl Frame {
         Angles { yaw: self.yaw(), pitch: self.pitch() }
     }
 
-    /// La direction, dans le monde, de ce que l'image montre en ce point. Elle ne dépend pas de la rotation de la vue :
-    /// d'une image à l'autre, elle ne change que si la cible bouge (ou si le joueur se déplace).
-    pub fn direction(&self, x: f32, y: f32) -> Angles {
-        let (yaw, pitch) = angles_of(self.aim().view().rotation() * self.geometry().direction(x, y));
-        Angles { yaw: yaw.to_degrees(), pitch: pitch.to_degrees() }
+    /// D'où elle est vue : de quoi passer d'un de ses points à une direction dans le monde, sans garder ses pixels.
+    pub fn viewpoint(&self) -> Viewpoint {
+        Viewpoint { image: self.geometry(), aim: self.aim() }
     }
 
-    /// Le point de l'image qui montre cette direction du monde, l'inverse de [`Frame::direction`]. Il peut être hors de
-    /// l'image ; `None` si la direction est derrière le joueur.
+    /// Voir [`Viewpoint::direction`].
+    pub fn direction(&self, x: f32, y: f32) -> Angles {
+        self.viewpoint().direction(x, y)
+    }
+
+    /// Voir [`Viewpoint::locate`].
     pub fn locate(&self, direction: Angles) -> Option<[f32; 2]> {
-        let seen = self.aim().view().rotation().inverse() * direction.view().forward();
-        (seen.z < 0.0).then(|| self.geometry().project(seen).into())
+        self.viewpoint().locate(direction)
     }
 
     /// Où sont les cibles, si les règles permettent de le savoir.
@@ -130,6 +131,39 @@ impl Frame {
     /// Le jeu dit qu'une cible est sous le réticule. Toujours faux quand les règles ne donnent pas la vérité.
     pub fn on_target(&self) -> bool {
         self.truth.as_ref().is_some_and(|truth| truth.on_target.is_some())
+    }
+}
+
+/// D'où une image est vue : sa géométrie, et là où pointait le réticule.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Viewpoint {
+    pub image: ImageGeometry,
+    pub aim: Angles,
+}
+
+impl Viewpoint {
+    /// Le point de l'image où est le réticule.
+    pub fn center(&self) -> [f32; 2] {
+        [self.image.width as f32 / 2.0, self.image.height as f32 / 2.0]
+    }
+
+    /// Ce que couvre un pixel au milieu de l'image, en degrés.
+    pub fn degrees_per_pixel(&self) -> f32 {
+        1.0f32.atan2(self.image.focal).to_degrees()
+    }
+
+    /// La direction, dans le monde, de ce que l'image montre en ce point. Elle ne dépend pas de la rotation de la vue :
+    /// d'une image à l'autre, elle ne change que si la cible bouge (ou si le joueur se déplace).
+    pub fn direction(&self, x: f32, y: f32) -> Angles {
+        let (yaw, pitch) = angles_of(self.aim.view().rotation() * self.image.direction(x, y));
+        Angles { yaw: yaw.to_degrees(), pitch: pitch.to_degrees() }
+    }
+
+    /// Le point de l'image qui montre cette direction du monde, l'inverse de [`Viewpoint::direction`]. Il peut être hors de
+    /// l'image ; `None` si la direction est derrière le joueur.
+    pub fn locate(&self, direction: Angles) -> Option<[f32; 2]> {
+        let seen = self.aim.view().rotation().inverse() * direction.view().forward();
+        (seen.z < 0.0).then(|| self.image.project(seen).into())
     }
 }
 
@@ -149,7 +183,8 @@ impl Angles {
         [right, other.pitch - self.pitch]
     }
 
-    fn view(self) -> View {
+    /// Une vue qui regarde par là, l'œil à l'origine.
+    pub fn view(self) -> View {
         let (yaw, pitch) = (self.yaw.to_radians(), self.pitch.to_radians());
         View { eye: Vec3::ZERO, yaw, pitch, vertical_fov: VERTICAL_FOV_DEGREES.to_radians() }
     }
