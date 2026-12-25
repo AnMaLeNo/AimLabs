@@ -33,6 +33,8 @@ pub struct Shape {
     tree: Tree,
     surface: Vec<Vec3>,
     outline: Vec<Vec3>,
+    /// Les coins de la boîte qui contient tout le corps.
+    corners: [Vec3; 8],
     head_outline: Vec<Vec3>,
     head: Head,
     height: f32,
@@ -52,32 +54,26 @@ pub struct Head {
 impl Shape {
     /// `zones` donne la partie du corps de chaque triangle. Panique si un triangle cite un point absent.
     pub fn new(positions: &[Vec3], triangles: &[[u32; 3]], zones: &[Zone]) -> Self {
+        let corners = |corners: &[u32; 3]| corners.map(|index| positions[index as usize]);
         let tree = Tree::new(
-            triangles
-                .iter()
-                .zip(zones)
-                .map(|(corners, zone)| Triangle::new(corners.map(|index| positions[index as usize]), *zone))
-                .collect(),
+            triangles.iter().zip(zones).map(|(triangle, zone)| Triangle::new(corners(triangle), *zone)).collect(),
         );
-        let points: Vec<Vec3> = triangles.iter().flatten().map(|index| positions[*index as usize]).collect();
+        let points = used(positions, triangles.iter());
+        let farthest = |distance: fn(&Vec3) -> f32| points.iter().map(distance).fold(0.0, f32::max);
         let mut shape = Self {
             surface: spread_over(tree.triangles()),
             outline: outline(&points),
+            corners: box_corners(&points),
             head_outline: Vec::new(),
             head: Head::default(),
-            height: points.iter().map(|point| point.y).fold(0.0, f32::max),
-            half_width: points.iter().map(|point| point.x.abs()).fold(0.0, f32::max),
-            reach: points.iter().map(|point| point.x.hypot(point.z)).fold(0.0, f32::max),
+            height: farthest(|point| point.y),
+            half_width: farthest(|point| point.x.abs()),
+            reach: farthest(|point| point.x.hypot(point.z)),
             aim: [Vec3::ZERO; AimHeight::ALL.len()],
             tree,
         };
-        let head_points: Vec<Vec3> = triangles
-            .iter()
-            .zip(zones)
-            .filter(|(_, zone)| **zone == Zone::Head)
-            .flat_map(|(corners, _)| corners.map(|index| positions[index as usize]))
-            .collect();
-        shape.find_head(&head_points);
+        let head = triangles.iter().zip(zones).filter(|(_, zone)| **zone == Zone::Head).map(|(triangle, _)| triangle);
+        shape.find_head(&used(positions, head));
         shape.aim = AimHeight::ALL.map(|height| shape.find_aim_point(height));
         shape
     }
@@ -152,6 +148,10 @@ impl Shape {
         &self.outline
     }
 
+    pub(crate) fn corners(&self) -> &[Vec3; 8] {
+        &self.corners
+    }
+
     pub(crate) fn head_outline(&self) -> &[Vec3] {
         &self.head_outline
     }
@@ -181,8 +181,12 @@ impl Shape {
             .filter(|point| point.truncate().cmpge(corner).all() && point.truncate().cmple(opposite).all())
             .collect();
         let depth = inside.iter().map(|point| point.z).sum::<f32>() / inside.len().max(1) as f32;
-        self.head =
-            Head { center: (seen.iter().sum::<Vec2>() / seen.len() as f32).extend(depth), size: opposite - corner };
+        // Le milieu de ce qu'on voit de la tête, ou le point de la tête qui en est le plus près si c'est un creux.
+        let middle = seen.iter().sum::<Vec2>() / seen.len() as f32;
+        let nearest = seen.iter().copied().min_by(|a, b| a.distance(middle).total_cmp(&b.distance(middle)));
+        let middle =
+            if self.front(middle.x, middle.y) == Some(Zone::Head) { middle } else { nearest.unwrap_or(middle) };
+        self.head = Head { center: middle.extend(depth), size: opposite - corner };
         self.head_outline = outline(&inside);
     }
 
@@ -206,6 +210,13 @@ impl Shape {
         let first = hits.next().unwrap_or(0.0);
         Vec3::new((first + hits.last().unwrap_or(first)) / 2.0, y, 0.0)
     }
+}
+
+/// Les points que citent ces triangles, une fois chacun.
+fn used<'a>(positions: &[Vec3], triangles: impl Iterator<Item = &'a [u32; 3]>) -> Vec<Vec3> {
+    let mut cited = vec![false; positions.len()];
+    triangles.flatten().for_each(|index| cited[*index as usize] = true);
+    positions.iter().zip(cited).filter_map(|(point, cited)| cited.then_some(*point)).collect()
 }
 
 /// Un point par part égale de l'aire totale. Les triangles étant rangés par voisinage, les points se répartissent.
@@ -232,10 +243,24 @@ fn outline(points: &[Vec3]) -> Vec<Vec3> {
         let (sin, cos) = (golden * index as f32).sin_cos();
         let radius = (1.0 - y * y).sqrt();
         let direction = Vec3::new(radius * cos, y, radius * sin);
-        let farthest = points.iter().copied().max_by(|a, b| a.dot(direction).total_cmp(&b.dot(direction)));
-        kept.extend(farthest.filter(|point| !kept.contains(point)));
+        let mut farthest = (f32::NEG_INFINITY, None);
+        for point in points {
+            let distance = point.dot(direction);
+            if distance > farthest.0 {
+                farthest = (distance, Some(*point));
+            }
+        }
+        kept.extend(farthest.1.filter(|point| !kept.contains(point)));
     }
     kept
+}
+
+fn box_corners(points: &[Vec3]) -> [Vec3; 8] {
+    let (low, high) = bounds(points);
+    std::array::from_fn(|corner| {
+        let side = |axis: usize| if corner >> axis & 1 == 0 { low[axis] } else { high[axis] };
+        Vec3::new(side(0), side(1), side(2))
+    })
 }
 
 fn bounds(points: &[Vec3]) -> (Vec3, Vec3) {

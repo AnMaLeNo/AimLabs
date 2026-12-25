@@ -106,9 +106,10 @@ impl Target {
         }
     }
 
-    /// La met où elle est à cet instant.
+    /// La met où elle est à cet instant. Abattue, elle reste où elle est tombée ; relevée, elle est là où son trajet
+    /// l'aurait menée.
     pub(crate) fn place(&mut self, now: f64) {
-        self.position = self.motion.at(now);
+        self.position = self.motion.at(self.down.map_or(now, |down| down.since));
         self.yaw = if self.faces_start { (-self.position.x).atan2(-self.position.z) } else { 0.0 };
         if let Some(down) = self.down {
             let fallen = ((now - down.since) / TILT).clamp(0.0, 1.0) as f32;
@@ -209,9 +210,23 @@ impl Scene {
                 .all(|(_, other)| other.ray(eye, way).is_none_or(|(part, _)| part >= 1.0))
     }
 
+    /// Un seul mur cache toute la cible. L'ombre d'une boîte est convexe : si les coins de celle qui contient le corps y
+    /// sont, le corps y est.
+    fn behind_one_wall(&self, target: &Target, eye: Vec3) -> bool {
+        self.walls.iter().any(|wall| {
+            target.shape.corners().iter().all(|corner| {
+                let way = target.to_world(*corner) - eye;
+                wall.ray(eye, way).is_some_and(|(part, _)| part < 1.0)
+            })
+        })
+    }
+
     /// Part de cette cible que rien ne cache, de 0 à 1.
     pub fn visible_share(&self, index: usize, eye: Vec3) -> f32 {
         let target = &self.targets[index];
+        if self.behind_one_wall(target, eye) {
+            return 0.0;
+        }
         let points = target.shape.surface();
         let clear = points.iter().filter(|point| self.clear(eye, target.to_world(**point), index)).count();
         clear as f32 / points.len().max(1) as f32
@@ -223,6 +238,7 @@ impl Scene {
         let target = &self.targets[index];
         let to_camera = view.rotation().inverse();
         target.touchable()
+            && !self.behind_one_wall(target, view.eye)
             && target.shape.outline().iter().chain(target.shape.surface()).any(|point| {
                 let point = target.to_world(*point);
                 let seen = to_camera * (point - view.eye);

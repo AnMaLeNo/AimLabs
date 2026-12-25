@@ -67,6 +67,10 @@ impl Bounds {
         Self { min: self.min.min(point), max: self.max.max(point) }
     }
 
+    fn and(self, other: Self) -> Self {
+        Self { min: self.min.min(other.min), max: self.max.max(other.max) }
+    }
+
     fn of(triangles: &[Triangle]) -> Self {
         triangles.iter().flat_map(Triangle::corners).fold(Self::EMPTY, Self::with)
     }
@@ -111,28 +115,38 @@ pub(super) struct Tree {
 }
 
 impl Tree {
-    pub fn new(mut triangles: Vec<Triangle>) -> Self {
-        let root = Node { bounds: Bounds::of(&triangles), first: 0, count: triangles.len() as u32 };
+    pub fn new(triangles: Vec<Triangle>) -> Self {
+        // On trie les milieux, pas les triangles : c'est quatre fois moins à déplacer.
+        let mut order: Vec<(Vec3, u32)> = triangles.iter().map(Triangle::centre).zip(0..).collect();
+        let root = Node { bounds: Bounds::EMPTY, first: 0, count: triangles.len() as u32 };
         let mut nodes = vec![root];
-        let mut to_split = vec![0];
-        while let Some(index) = to_split.pop() {
-            let Node { first, count, .. } = nodes[index];
-            if count as usize <= LEAF {
-                continue;
+        let mut index = 0;
+        while let Some(&Node { first, count, .. }) = nodes.get(index) {
+            if count as usize > LEAF {
+                let start = first as usize;
+                let mine = &mut order[start..start + count as usize];
+                let spread = mine.iter().fold(Bounds::EMPTY, |bounds, (centre, _)| bounds.with(*centre));
+                let axis = (spread.max - spread.min).max_position();
+                let half = count / 2;
+                mine.select_nth_unstable_by(half as usize, |(a, _), (b, _)| a[axis].total_cmp(&b[axis]));
+                nodes[index] = Node { bounds: Bounds::EMPTY, first: nodes.len() as u32, count: 0 };
+                nodes.push(Node { bounds: Bounds::EMPTY, first, count: half });
+                nodes.push(Node { bounds: Bounds::EMPTY, first: first + half, count: count - half });
             }
-            let start = first as usize;
-            let mine = &mut triangles[start..start + count as usize];
-            let spread = mine.iter().map(Triangle::centre).fold(Bounds::EMPTY, Bounds::with);
-            let axis = (spread.max - spread.min).max_position();
-            let half = mine.len() / 2;
-            mine.select_nth_unstable_by(half, |a, b| a.centre()[axis].total_cmp(&b.centre()[axis]));
-            let (left, right) = mine.split_at(half);
-
-            let branches = nodes.len();
-            nodes.push(Node { bounds: Bounds::of(left), first, count: half as u32 });
-            nodes.push(Node { bounds: Bounds::of(right), first: first + half as u32, count: count - half as u32 });
-            nodes[index] = Node { first: branches as u32, count: 0, ..nodes[index] };
-            to_split.extend([branches, branches + 1]);
+            index += 1;
+        }
+        let triangles: Vec<Triangle> = order.iter().map(|(_, index)| triangles[*index as usize]).collect();
+        // Les branches viennent après leur nœud : en remontant, elles ont déjà leur boîte.
+        for index in (0..nodes.len()).rev() {
+            let Node { first, count, .. } = nodes[index];
+            let first = first as usize;
+            nodes[index].bounds = if count > 0 {
+                Bounds::of(&triangles[first..first + count as usize])
+            } else if triangles.is_empty() {
+                Bounds::EMPTY
+            } else {
+                nodes[first].bounds.and(nodes[first + 1].bounds)
+            };
         }
         Self { nodes, triangles }
     }

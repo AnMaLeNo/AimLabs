@@ -25,6 +25,8 @@ const NEAR: f32 = 12.0;
 const FAR: f32 = 30.0;
 /// De combien une cible à découvert est en avant des murs, en mètres.
 const IN_FRONT: f32 = 1.5;
+/// Angle entre le réticule et l'autre personne quand elle est « loin », en degrés.
+const FAR_APART: f32 = 35.0;
 /// Hauteur que regarde le joueur qui attend, au milieu des murs, en mètres.
 const RESTING_EYES: f32 = 1.35;
 
@@ -170,9 +172,10 @@ fn plan(case: Case, number: u32, shape: &Shape, chance: &mut Chance) -> Planned 
                 look: holding(stop.x, chest, stop.z),
                 before: Some(hidden),
                 bystander: match case {
-                    // À l'opposé, à découvert.
+                    // À découvert, loin du réticule mais encore à l'écran, du côté du milieu.
                     Case::PeekOtherFar => {
-                        Some(Vec3::new(-stop.x.signum() * 35.0_f32.to_radians().tan() * -open, 0.0, open))
+                        let angle = (stop.x / -stop.z).atan() - stop.x.signum() * FAR_APART.to_radians();
+                        Some(Vec3::new(angle.tan() * -open, 0.0, open))
                     }
                     // Un mètre plus loin que l'endroit où la cible s'arrête, et un peu derrière.
                     Case::PeekOtherNear => Some(Vec3::new(edge.out(1.5), 0.0, arena.lane() - 0.7)),
