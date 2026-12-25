@@ -1,0 +1,199 @@
+//! L'image du jeu, dessinée pour de vrai.
+
+#[path = "../examples/support/mod.rs"]
+mod support;
+
+use std::time::Instant;
+
+use aimlabs_assets::Catalog;
+use aimlabs_core::shape::Shape;
+use aimlabs_core::sim::Wall;
+use aimlabs_core::view::focal;
+use aimlabs_scene::{Figure, Gesture, Hands, Look, Picture, Pose, Scene, ShotTrace, Studio, StudioScene};
+use bevy::math::UVec2;
+use glam::{EulerRot, Quat, Vec3};
+use image::{Rgba, RgbaImage};
+use support::Camera;
+
+fn catalog() -> Catalog {
+    Catalog::open(support::ASSETS).expect("le catalogue du dépôt")
+}
+
+fn figure(agent: &str, position: Vec3, pose: Pose) -> Figure {
+    Figure { agent: agent.into(), position, yaw: 0.0, shown: true, pose, tilt: 0.0, sink: 0.0, since_hit: None }
+}
+
+/// Part des pixels qui diffèrent nettement d'une image à l'autre.
+fn difference(a: &RgbaImage, b: &RgbaImage) -> f32 {
+    let far = |(a, b): (&Rgba<u8>, &Rgba<u8>)| (0..3).any(|channel| a.0[channel].abs_diff(b.0[channel]) > 24);
+    a.pixels().zip(b.pixels()).filter(|pair| far(*pair)).count() as f32 / a.pixels().len() as f32
+}
+
+#[test]
+#[ignore = "carte graphique"]
+fn the_image_has_the_size_asked_for_and_shows_the_sky_over_the_ground() {
+    let mut camera = Camera::new(Catalog::default(), UVec2::new(320, 180));
+    let image = camera.shoot(&Picture::default());
+    assert_eq!(image.dimensions(), (320, 180));
+    let (above, below) = (image.get_pixel(160, 10), image.get_pixel(100, 170));
+    assert!(above[2] > above[0] && above[2] > 120, "le ciel est bleu : {above:?}");
+    assert!(below[0].abs_diff(below[2]) < 40 && below[0] < 130, "le sol est gris : {below:?}");
+    camera.resize(UVec2::new(500, 300));
+    assert_eq!(camera.shoot(&Picture::default()).dimensions(), (500, 300));
+}
+
+#[test]
+#[ignore = "carte graphique"]
+fn a_mannequin_stands_in_while_a_model_loads() {
+    let mut camera = Camera::new(catalog(), UVec2::new(320, 180));
+    let empty = camera.shoot(&Picture::default());
+    let near = Vec3::new(0.0, 0.0, -3.0);
+    let picture = Picture { figures: vec![figure("jett", near, Pose::Neutral)], ..Picture::default() };
+    let waiting = camera.shoot(&picture);
+    assert!(camera.app.world().resource::<Scene>().loading() > 0, "l'image n'a pas attendu le modèle");
+    assert!(difference(&waiting, &empty) > 0.01, "quelqu'un tient sa place");
+    let ready = camera.shoot_when_ready(&picture);
+    assert!(difference(&ready, &waiting) > 0.01, "puis le voilà");
+    let unknown = Picture { figures: vec![figure("personne", near, Pose::Neutral)], ..picture };
+    assert!(difference(&camera.shoot(&unknown), &waiting) < 0.001, "un inconnu reste un mannequin");
+}
+
+#[test]
+#[ignore = "carte graphique"]
+fn a_target_that_is_hit_turns_red_and_falls() {
+    let mut camera = Camera::new(catalog(), UVec2::new(320, 180));
+    let mut picture =
+        Picture { figures: vec![figure("sage", Vec3::new(0.0, 0.0, -3.0), Pose::Neutral)], ..Picture::default() };
+    let redness = |image: &RgbaImage| image.pixels().filter(|p| p[0] > 150 && p[1] < 110 && p[2] < 110).count();
+    let standing = camera.shoot_when_ready(&picture);
+    picture.figures[0].since_hit = Some(0.01);
+    let hit = camera.shoot(&picture);
+    assert!(redness(&hit) > 10 * redness(&standing).max(50), "{} puis {}", redness(&standing), redness(&hit));
+    picture.figures[0].since_hit = Some(0.5);
+    assert!(difference(&camera.shoot(&picture), &standing) < 0.001, "elle ne rougit qu'un instant");
+    picture.figures[0].tilt = std::f32::consts::FRAC_PI_2;
+    let fallen = camera.shoot(&picture);
+    assert!(difference(&fallen, &standing) > 0.02);
+    picture.figures[0].sink = 0.6;
+    assert!(difference(&camera.shoot(&picture), &fallen) > 0.002, "elle s'enfonce");
+}
+
+#[test]
+#[ignore = "carte graphique"]
+fn a_shot_flashes_then_leaves_a_mark() {
+    let mut camera = Camera::new(catalog(), UVec2::new(640, 360));
+    let hands = Hands { agent: "jett".into(), weapon: "vandal".into(), gesture: Gesture::Idle, since: 0.0 };
+    let mut picture = Picture { hands: Some(hands), ..Picture::default() };
+    picture.view.pitch = -1.2;
+    let quiet = camera.shoot_when_ready(&picture);
+    let ahead = Quat::from_rotation_x(picture.view.pitch) * Vec3::NEG_Z;
+    let to = picture.view.eye + ahead * (picture.view.eye.y / -ahead.y);
+    let shot = Picture { shots: vec![ShotTrace { to, scenery: Some(Vec3::Y) }], ..picture.clone() };
+    let flash = camera.shoot(&shot);
+    let later = camera.shoot(&Picture { now: 1.0, ..picture.clone() });
+    let forgotten = camera.shoot(&Picture { now: 30.0, ..picture });
+    let middle = |image: &RgbaImage| u32::from(image.get_pixel(320, 180)[0]);
+    assert!(difference(&flash, &quiet) > 0.002, "un éclair et une traînée");
+    assert!(middle(&later) + 20 < middle(&quiet), "une marque noire sous le réticule");
+    assert!(middle(&forgotten).abs_diff(middle(&quiet)) < 5, "elle s'est effacée");
+}
+
+/// Le détecteur apprend sur les images du studio et sert sur celles du jeu : ce sont les mêmes.
+#[test]
+#[ignore = "carte graphique"]
+fn the_studio_draws_the_middle_of_what_the_player_sees() {
+    const SIDE: u32 = 256;
+    let size = UVec2::new(2560, 1440);
+    let catalog = catalog();
+    let mut picture = Picture {
+        now: 1.0,
+        figures: vec![
+            figure("sage", Vec3::new(-0.3, 0.0, -9.0), Pose::Neutral),
+            figure("omen", Vec3::new(0.6, 0.0, -11.0), Pose::Idle),
+        ],
+        walls: vec![Wall { center: Vec3::new(-1.1, 1.0, -8.0), size: Vec3::new(1.0, 2.0, 0.3) }],
+        hands: Some(Hands { agent: "jett".into(), weapon: "vandal".into(), gesture: Gesture::Inspect, since: 0.0 }),
+        ..Picture::default()
+    };
+    picture.view.pitch = -0.08;
+    let whole = Camera::new(catalog.clone(), size).shoot_when_ready(&picture);
+    let scene = StudioScene {
+        now: picture.now,
+        eye: picture.view.eye,
+        yaw: picture.view.yaw,
+        pitch: picture.view.pitch,
+        focal: focal(size.y),
+        figures: picture.figures,
+        walls: picture.walls,
+        hands: picture.hands,
+        look: Look::default(),
+    };
+    let image = &Studio::open(catalog, SIDE).unwrap().render(&[scene]).unwrap()[0];
+    let corner = (size - SIDE) / 2;
+    let gaps = (0..SIDE * SIDE).zip(image.rgb.as_chunks::<3>().0).map(|(pixel, studio)| {
+        let game = whole.get_pixel(corner.x + pixel % SIDE, corner.y + pixel / SIDE);
+        (0..3).map(|channel| game[channel].abs_diff(studio[channel])).max().unwrap()
+    });
+    let mut gaps: Vec<u8> = gaps.collect();
+    gaps.sort_unstable();
+    let at = |part: f32| gaps[(part * (gaps.len() - 1) as f32) as usize];
+    println!("écart de couleur : médiane {}, 99 % {}, pire {}", at(0.5), at(0.99), at(1.0));
+    // Le grain n'est pas au même endroit, et les cases des deux cartes des ombres ne tombent pas au même endroit non plus.
+    assert!(at(0.5) <= 1 && at(0.99) <= 6, "médiane {}, 99 % {}", at(0.5), at(0.99));
+}
+
+/// Dans la vitrine tout le monde bouge : la forme que la scène donne au jeu est celle qu'elle dessine.
+#[test]
+#[ignore = "carte graphique"]
+fn who_moves_is_touched_where_he_is_drawn() {
+    const SIDE: u32 = 256;
+    let catalog = catalog();
+    let agents: Vec<String> = catalog.agents.keys().cloned().collect();
+    let mut camera = Camera::new(catalog.clone(), UVec2::splat(16));
+    let mut studio = Studio::open(catalog.clone(), SIDE).unwrap();
+    let mut slowest = 0.0_f64;
+    for (index, agent) in agents.iter().enumerate() {
+        let now = 0.7 + index as f64;
+        let figures = vec![figure(agent, Vec3::new(0.0, 0.0, -4.0), Pose::Idle)];
+        let picture = Picture { now, figures: figures.clone(), ..Picture::default() };
+        camera.shoot_when_ready(&picture);
+        let neutral = catalog.shape(agent).unwrap();
+        let neutral = Shape::new(&neutral.positions, &neutral.triangles, &neutral.zones);
+        let start = Instant::now();
+        let shape = camera.app.world().resource::<Scene>().posed_shape(&picture, 0, &neutral).unwrap();
+        slowest = slowest.max(start.elapsed().as_secs_f64() * 1e3);
+
+        let (eye, pitch, focal) = (picture.view.eye, -0.12, 330.0);
+        let scene = StudioScene {
+            now,
+            eye,
+            yaw: 0.0,
+            pitch,
+            focal,
+            figures,
+            walls: Vec::new(),
+            hands: None,
+            look: Look::default(),
+        };
+        let image = &studio.render(&[scene]).unwrap()[0];
+        let rotation = Quat::from_euler(EulerRot::YXZ, 0.0, pitch, 0.0);
+        let expected = |x: i32, y: i32| {
+            let half = SIDE as f32 / 2.0;
+            let way = rotation * Vec3::new(x as f32 + 0.5 - half, half - y as f32 - 0.5, -focal);
+            let ground = if way.y < 0.0 { -eye.y / way.y } else { f32::INFINITY };
+            let hit = shape.ray(eye - Vec3::new(0.0, 0.0, -4.0), way);
+            hit.filter(|(distance, _)| *distance < ground).map(|(_, zone)| (zone, 0))
+        };
+        let side = SIDE as i32;
+        let (mut wrong, mut seen) = (0, 0);
+        for (x, y) in (0..side * side).map(|pixel| (pixel % side, pixel / side)) {
+            let hit = expected(x, y);
+            let around = (-1..=1).flat_map(|dy| (-1..=1).map(move |dx| (x + dx, y + dy)));
+            let mut inside = around.filter(|(x, y)| (0..side).contains(x) && (0..side).contains(y));
+            seen += usize::from(hit.is_some());
+            wrong += usize::from(!inside.any(|(x, y)| image.at((y * side + x) as usize) == hit));
+        }
+        assert!(seen > 2500 && wrong * 1000 < seen, "{agent} : {wrong} pixels en désaccord sur {seen}");
+    }
+    println!("la forme la plus longue à poser : {slowest:.2} ms");
+}
