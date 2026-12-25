@@ -260,6 +260,7 @@ fn snapshot(settings: Settings) -> GameSnapshot {
         place: Place { x: 0.0, z: 0.0, yaw: 0.0 },
         view: [1920, 1080],
         vertical_fov: 70.5,
+        keyboard: BTreeMap::new(),
         gpu: "Carte d'essai".into(),
         fps: 240.0,
         resting: false,
