@@ -6,7 +6,7 @@ use aimlabs_lab::Lab;
 use crate::clock::Clock;
 use crate::engine::{Engine, Graphics};
 use crate::pace::Pace;
-use crate::play::{Opening, Play};
+use crate::play::{Ending, Opening, Play};
 use crate::{FrameTimes, GameError, GameOptions, next_image};
 
 pub fn run(lab: &Lab, options: GameOptions, size: [u32; 2]) -> Result<Option<Run>, GameError> {
@@ -36,8 +36,8 @@ pub fn run(lab: &Lab, options: GameOptions, size: [u32; 2]) -> Result<Option<Run
         }
         pace.wait(play.offscreen_fps());
     };
-    play.close(ending.as_ref().err());
-    ending
+    let last = play.close(ending.as_ref().err());
+    Ending::at_closing(ending, last.filter(|_| sitting))
 }
 
 /// Une image de plus. Rend celles que la carte graphique a finies entre-temps : gardées, elles s'empileraient sans fin.

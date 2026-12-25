@@ -2,6 +2,7 @@
 
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use bevy::tasks::block_on;
 use bytemuck::NoUninit;
@@ -15,6 +16,10 @@ use crate::model::texture::Texture;
 const CHUNK: usize = 4 << 20;
 /// Ce qui ne vaut pas un envoi : quelques nombres, qui partent avec l'image suivante du jeu.
 const SMALL: usize = 4 << 10;
+/// Une carte graphique qui n'a pas rendu la navette au bout de ce temps ne répond plus.
+const PATIENCE: Duration = Duration::from_secs(5);
+/// On regarde la navette elle-même au moins aussi souvent.
+const GLANCE: Duration = Duration::from_millis(1);
 
 /// Envoie de grosses données morceau par morceau, un seul en route à la fois. D'un bloc, elles retiendraient l'image que le
 /// jeu dessine en même temps.
@@ -151,10 +156,20 @@ impl Uploader {
             let _ = done.try_send(());
         });
         let wait = wgpu::PollType::Wait { submission_index: Some(submission), timeout: None };
-        // Le rappel peut avoir été pris par un autre fil qui interroge la carte graphique : on l'attend lui, pas la fin de la
-        // copie. Si elle ne répond plus, il n'y a plus rien à dessiner non plus.
+        // Si elle ne répond plus, il n'y a plus rien à dessiner non plus.
         if self.gpu.device.poll(wait).is_ok() {
-            let _ = ferry.ready.recv();
+            ferry.wait();
+        }
+    }
+}
+
+impl Ferry {
+    /// Attend de pouvoir y écrire de nouveau. Le rappel peut être pris par un autre fil qui interroge la carte graphique,
+    /// donc venir après la fin de la copie, et wgpu en oublie : il ne fait que réveiller plus tôt.
+    fn wait(&self) {
+        let start = Instant::now();
+        while self.buffer.slice(..).get_mapped_range_mut().is_err() && start.elapsed() < PATIENCE {
+            let _ = self.ready.recv_timeout(GLANCE);
         }
     }
 }

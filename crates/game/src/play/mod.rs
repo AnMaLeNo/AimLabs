@@ -683,8 +683,8 @@ impl<'lab> Play<'lab> {
     }
 
     /// Le jeu se ferme, parce qu'on le lui demande ou qu'il ne peut pas continuer. Une épreuve en cours s'arrête là, et tout
-    /// ce qui se garde est confié au labo.
-    pub fn close(mut self, failure: Option<&GameError>) {
+    /// ce qui se garde est confié au labo. Rend l'épreuve qui vient de finir ainsi.
+    pub fn close(mut self, failure: Option<&GameError>) -> Option<Ending> {
         if self.sitting.is_some() {
             let failed = |error: &GameError| Interruption::GameFailed { why: error.to_string() };
             self.sim.stop_bench(failure.map_or(Interruption::Stopped, failed));
@@ -693,6 +693,7 @@ impl<'lab> Play<'lab> {
         self.hand_over(false);
         self.record();
         self.lab.detach_game();
+        self.take_ending()
     }
 
     /// Le pont, pour qui a des images à lui remettre.

@@ -11,7 +11,7 @@ use crate::api::{LogLine, LogSource};
 use crate::lock;
 use crate::notices::Notices;
 
-/// Au-delà, les plus anciennes lignes s'en vont.
+/// Au-delà, les plus anciennes lignes s'en vont, sauf les notes.
 const LINES: usize = 2000;
 /// Au-delà, la fin d'une ligne est coupée.
 const LINE_CHARS: usize = 2000;
@@ -30,13 +30,16 @@ struct Lines {
     kept: VecDeque<Kept>,
     /// Combien de lignes ont été écrites en tout : le numéro de la prochaine.
     written: u64,
+    /// Le numéro qui suit la dernière ligne partie faute de place.
+    gone: u64,
     /// Combien de fois le journal est reparti de zéro.
     restarts: u64,
 }
 
 struct Kept {
+    number: u64,
     line: LogLine,
-    /// Elle reste quand un autre programme est lancé.
+    /// Une note : elle reste quand un autre programme est lancé, et quand la place manque.
     lasting: bool,
 }
 
@@ -84,9 +87,13 @@ impl Journal {
         }
         let mut lines = lock(&self.lines);
         if lines.kept.len() == LINES {
-            lines.kept.pop_front();
+            let oldest = lines.kept.iter().position(|kept| !kept.lasting).unwrap_or(0);
+            if let Some(kept) = lines.kept.remove(oldest) {
+                lines.gone = lines.gone.max(kept.number + 1);
+            }
         }
-        lines.kept.push_back(Kept { line: LogLine { from, text }, lasting });
+        let number = lines.written;
+        lines.kept.push_back(Kept { number, line: LogLine { from, text }, lasting });
         lines.written += 1;
         drop(lines);
         self.changed.send_replace(());
@@ -94,14 +101,13 @@ impl Journal {
 
     fn since(&self, place: &mut Option<Place>) -> Option<News> {
         let lines = lock(&self.lines);
-        let oldest = lines.written - lines.kept.len() as u64;
         let end = Place { restarts: lines.restarts, next: lines.written };
-        let from = place.filter(|place| place.restarts == lines.restarts && place.next >= oldest);
+        let from = place.filter(|place| place.restarts == lines.restarts && place.next >= lines.gone);
         if from == Some(end) {
             return None;
         }
         *place = Some(end);
-        let known = from.map_or(0, |place| (place.next - oldest) as usize);
+        let known = from.map_or(0, |place| lines.kept.partition_point(|kept| kept.number < place.next));
         let lines = lines.kept.iter().skip(known).map(|kept| kept.line.clone()).collect();
         Some(News { reset: from.is_none(), lines })
     }
@@ -182,6 +188,23 @@ mod tests {
         assert!(news.reset);
         assert_eq!(news.lines.len(), LINES);
         assert_eq!(news.lines[0].text, "5");
+    }
+
+    #[test]
+    fn a_note_outlives_a_talkative_program() {
+        let journal = Arc::new(Journal::default());
+        journal.write(LogSource::Output, "avant");
+        journal.note("un fichier était abîmé");
+        let mut place = None;
+        journal.since(&mut place);
+        for number in 0..LINES {
+            journal.write(LogSource::Output, &number.to_string());
+            // Qui suit de près ne revoit jamais une ligne, et n'en manque aucune.
+            let news = journal.since(&mut place).unwrap();
+            assert_eq!((news.reset, texts(&news)), (false, vec![number.to_string().as_str()]));
+        }
+        let kept = journal.since(&mut None).unwrap();
+        assert_eq!((kept.lines.len(), texts(&kept)[..2].to_vec()), (LINES, vec!["un fichier était abîmé", "1"]));
     }
 
     #[test]

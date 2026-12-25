@@ -146,6 +146,9 @@ function Stopped({ bench: { bench, why }, onDismiss }: { bench: StoppedBench; on
 function GameState({ crowded }: { crowded: boolean }) {
   const connection = useLive((state) => state.connection);
   const game = useLive(({ ready, snapshot }) => (ready ? snapshot !== null : null));
+  const locked = useLocked() !== null;
+  // Il répond, mais pas à ce navigateur : la page demande son code.
+  if (locked) return null;
   if (connection === "lost") return game === null ? <State>Labo injoignable</State> : null;
   if (game === null) return null;
   return game ? <Pulse crowded={crowded} /> : <State>Aucun jeu ouvert</State>;
