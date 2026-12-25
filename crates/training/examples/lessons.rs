@@ -9,7 +9,7 @@ use std::error::Error;
 use std::time::Instant;
 
 use aimlabs_detector::train::Sample;
-use aimlabs_training::{Place, Workshop};
+use aimlabs_training::{LINES, Place, Workshop};
 use image::{Rgb, RgbImage};
 
 const ASSETS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/ka");
@@ -24,8 +24,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut workshop = Workshop::open(ASSETS, SIDE)?;
     let count = COLUMNS * ROWS;
     let samples = if arguments.next().is_some() {
-        let mut samples = workshop.exam(Place::Range, count as usize / 10)?;
-        samples.extend(workshop.exam(Place::Arena, count as usize / 10)?);
+        let mut samples = workshop.exam(Place::Range, LINES, count as usize / 10)?;
+        samples.extend(workshop.exam(Place::Arena, LINES, count as usize / 10)?);
         samples
     } else {
         workshop.lessons(first..first + u64::from(count))?

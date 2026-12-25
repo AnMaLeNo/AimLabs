@@ -16,8 +16,11 @@ use rand::RngExt;
 use rand::seq::IndexedRandom;
 use rand_pcg::Pcg32;
 
-/// Le nombre de lignes de l'écran pour lequel la justesse d'un modèle est donnée.
-const JUDGED_LINES: u32 = 1440;
+/// Le nombre de lignes des écrans : ceux du commerce, puis ce qu'il en reste quand un programme de visée demande au jeu de
+/// réduire son image. Une image réduite n'est pas tout à fait celle d'un écran moins fin, mais un modèle s'y trompe autant sur
+/// l'une que sur l'autre.
+const SCREENS: [f32; 2] = [720.0, 2160.0];
+const REDUCED: [f32; 2] = [180.0, 720.0];
 /// À quelles distances de l'œil on apprend à voir quelqu'un, en mètres.
 const NEAREST: f32 = 2.5;
 const FARTHEST: f32 = 110.0;
@@ -112,7 +115,8 @@ impl World {
         for person in &mut set.people {
             dice.hurt(person);
         }
-        let focal = focal(dice.spread(720.0, 2160.0) as u32);
+        let [from, to] = if dice.chance(0.25) { REDUCED } else { SCREENS };
+        let focal = focal(dice.spread(from, to) as u32);
         let subject = set.people.get(set.subject).filter(|_| dice.chance(0.9));
         let [yaw, pitch] = match subject {
             Some(person) => {
@@ -134,16 +138,16 @@ impl World {
         self.shoot(dice, set, focal, [yaw, pitch], gestures, look)
     }
 
-    /// Le jeu tel qu'on y joue sur un écran 1440p : une cible à une distance de `from` à `to` mètres, le réticule près de sa
-    /// tête.
-    pub fn exam(&self, number: u64, [from, to]: [f32; 2], place: Place) -> StudioScene {
+    /// Le jeu tel qu'on y joue sur un écran de `lines` lignes : une cible à une distance de `from` à `to` mètres, le réticule
+    /// près de sa tête.
+    pub fn exam(&self, number: u64, [from, to]: [f32; 2], place: Place, lines: u32) -> StudioScene {
         let dice = &mut Dice(Pcg32::new(number, EXAMS));
         let distance = dice.spread(from, to);
         let set = match place {
             Place::Range => self.range(dice, distance, 0.1),
             Place::Arena => self.arena(dice, distance, 0.1),
         };
-        let focal = focal(JUDGED_LINES);
+        let focal = focal(lines);
         let person = &set.people[set.subject];
         let offset = dice.disc((0.3 * focal / distance).max(3.0));
         let view = toward(set.eye, point_of(person, HEAD), offset / focal);
@@ -152,14 +156,14 @@ impl World {
     }
 
     /// Le même jeu, sans personne : le joueur regarde ailleurs, ou manie son arme.
-    pub fn deserted(&self, number: u64) -> StudioScene {
+    pub fn deserted(&self, number: u64, lines: u32) -> StudioScene {
         let dice = &mut Dice(Pcg32::new(number, DESERTED));
         let distance = dice.spread(4.0, 40.0);
         let mut set = if dice.chance(0.5) { self.arena(dice, distance, 0.5) } else { self.range(dice, distance, 0.5) };
         set.people.clear();
         let view = [dice.between(-0.6, 0.6), dice.between(-0.2, 0.1)];
         let gestures = [Gesture::Idle, Gesture::Fire, Gesture::Reload, Gesture::Equip, Gesture::Inspect];
-        self.shoot(dice, set, focal(JUDGED_LINES), view, &gestures, Look::default())
+        self.shoot(dice, set, focal(lines), view, &gestures, Look::default())
     }
 
     /// Une cible à découvert, à `distance` mètres du joueur. Avec un `stray` nul, il n'a pas bougé du départ et elle lui fait
@@ -421,7 +425,7 @@ mod tests {
         let world = world();
         assert_eq!(world.lesson(7, SIDE), world.lesson(7, SIDE));
         assert_ne!(world.lesson(7, SIDE), world.lesson(8, SIDE));
-        let exam = |number| world.exam(number, RANGES[0], Place::Arena);
+        let exam = |number| world.exam(number, RANGES[0], Place::Arena, 1440);
         assert_eq!(exam(7), exam(7));
         assert_ne!(exam(7), exam(8));
     }
@@ -466,7 +470,7 @@ mod tests {
         for number in 0..200 {
             let range = RANGES[number as usize % RANGES.len()];
             for place in [Place::Range, Place::Arena] {
-                let scene = world.exam(number, range, place);
+                let scene = world.exam(number, range, place, 1440);
                 let [figure] = &scene.figures[..] else { panic!("une seule cible") };
                 let away = (figure.position - scene.eye).with_y(0.0).length();
                 assert!((range[0] * 0.8..range[1] * 1.2).contains(&away), "{away} m pour {range:?}");

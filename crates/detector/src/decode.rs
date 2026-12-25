@@ -9,10 +9,12 @@ use crate::seen::{Head, Person, Rect, Seen, probability};
 
 /// Le plus de personnes rendues pour une image.
 const CROWD: usize = 32;
-/// Un sommet moins sûr que cela n'est pas retenu : un logarithme de cote, soit une probabilité de 0,2.
-const FAINTEST: f32 = -1.386;
-/// Il faut voir au moins tant de points de quelqu'un pour qu'il existe sans sommet.
-const FEW_POINTS: u32 = 4;
+/// Un sommet moins sûr que cela n'est pas retenu : un logarithme de cote, soit une probabilité de 0,35. Plus bas, quelqu'un
+/// dont on voit mal où est la tête en aurait deux.
+const FAINTEST: f32 = -0.62;
+/// Pour exister sans sommet, il faut être aussi sûr que cela en l'un de ses points au moins : une probabilité de 0,95. Plus
+/// bas, le réseau voit des gens dans les mains du joueur.
+const SURE: f32 = 2.944;
 
 /// Lit les sorties du réseau, l'une après l'autre, sans rien allouer une fois lancé.
 #[derive(Debug, Default)]
@@ -46,8 +48,6 @@ struct Anchor {
     votes: u32,
     /// Ce qu'on voit de son corps, en points : à gauche, en haut, à droite, en bas. Vide tant qu'aucun point n'est à lui.
     body: [usize; 4],
-    /// Combien de points de son bord on a comptés.
-    points: u32,
 }
 
 impl Decoder {
@@ -57,7 +57,7 @@ impl Decoder {
         self.gather_strays(maps);
         self.people.clear();
         for (number, anchor) in self.anchors.iter().enumerate() {
-            if anchor.is_summit || anchor.points >= FEW_POINTS {
+            if anchor.is_summit || anchor.score >= SURE {
                 self.people.push(anchor.person(maps, &self.owners, number as u8));
             }
         }
@@ -197,7 +197,7 @@ impl Default for Anchor {
     /// Celui de quelqu'un dont on ne sait encore rien.
     fn default() -> Self {
         let body = [usize::MAX, usize::MAX, 0, 0];
-        Self { x: 0.0, y: 0.0, head: None, score: FAINTEST, is_summit: false, votes: 0, body, points: 0 }
+        Self { x: 0.0, y: 0.0, head: None, score: FAINTEST, is_summit: false, votes: 0, body }
     }
 }
 
@@ -245,7 +245,6 @@ impl Anchor {
                 let [left, top, right, bottom] = self.body;
                 self.body = [left.min(x), top.min(y), right.max(x), bottom.max(y)];
                 self.score = self.score.max(value);
-                self.points += 1;
             }
         }
     }
@@ -330,7 +329,7 @@ mod tests {
     const GRID: usize = 16;
     const SIDE: f32 = (GRID * CELL) as f32;
     /// Une réponse nette, dans un sens ou dans l'autre.
-    const SURE: f32 = 6.0;
+    const CLEAR: f32 = 6.0;
 
     /// Ce que répondrait un réseau parfait devant des personnages en carton : un rectangle, et une ellipse pour la tête.
     struct Cardboard {
@@ -345,7 +344,7 @@ mod tests {
         /// Du premier, devant, au dernier, derrière.
         fn new(figures: &[Figure]) -> Self {
             let mut values = vec![0.0; PLANES * GRID * GRID];
-            values[..ANCHOR * GRID * GRID].fill(-SURE);
+            values[..ANCHOR * GRID * GRID].fill(-CLEAR);
             values[ANCHOR * GRID * GRID..(ANCHOR + 1) * GRID * GRID].fill(-9.0);
             let mut drawn = Self { values, decoder: Decoder::default() };
             for (body, head) in figures.iter().rev() {
@@ -373,9 +372,9 @@ mod tests {
                     if inside > -1.0 || on_head {
                         let point = y % POINTS * POINTS + x % POINTS;
                         let (cell_x, cell_y) = (x / POINTS, y / POINTS);
-                        let value = if on_head { SURE } else { (4.0 * inside).clamp(-SURE, SURE) };
+                        let value = if on_head { CLEAR } else { (4.0 * inside).clamp(-CLEAR, CLEAR) };
                         self.set(PERSON + point, cell_x, cell_y, value);
-                        self.set(HEAD + point, cell_x, cell_y, if on_head { SURE } else { -SURE });
+                        self.set(HEAD + point, cell_x, cell_y, if on_head { CLEAR } else { -CLEAR });
                         if value > 0.0 {
                             let [middle_x, middle_y] = middle_of([cell_x, cell_y]);
                             self.set(VOTE, cell_x, cell_y, (aim_x - middle_x) / VOTE_UNIT);
@@ -389,7 +388,7 @@ mod tests {
             self.set(ANCHOR, x, y, 3.0);
             self.set(PLACE, x, y, aim_x - middle_x);
             self.set(PLACE + 1, x, y, aim_y - middle_y);
-            self.set(HEADED, x, y, if head.is_some() { SURE } else { -SURE });
+            self.set(HEADED, x, y, if head.is_some() { CLEAR } else { -CLEAR });
             if let Some([.., half_width, half_height]) = head {
                 self.set(AXES, x, y, half_width.ln());
                 self.set(AXES + 1, x, y, half_height.ln());
@@ -493,7 +492,7 @@ mod tests {
         // Deux cases plus loin, un autre sommet désigne le même point.
         let (x, y) = (10, 6);
         let [middle_x, middle_y] = middle_of([x, y]);
-        for (plane, value) in [(ANCHOR, 2.0), (PLACE, 33.0 - middle_x), (PLACE + 1, 25.0 - middle_y), (HEADED, SURE)] {
+        for (plane, value) in [(ANCHOR, 2.0), (PLACE, 33.0 - middle_x), (PLACE + 1, 25.0 - middle_y), (HEADED, CLEAR)] {
             drawn.set(plane, x, y, value);
         }
         assert_eq!(drawn.seen().people.len(), 1);
@@ -508,8 +507,8 @@ mod tests {
             ([28.0, 8.0, 36.0, 20.0], None),
         ]);
         // Aucun sommet pour les deux derniers.
-        drawn.set(ANCHOR, 13, 6, -SURE);
-        drawn.set(ANCHOR, 8, 3, -SURE);
+        drawn.set(ANCHOR, 13, 6, -CLEAR);
+        drawn.set(ANCHOR, 8, 3, -CLEAR);
         let seen = drawn.seen();
         assert_eq!(seen.people.len(), 3);
         let at = |x: f32| *seen.people.iter().find(|person| person.body.contains(x, person.aim()[1])).unwrap();
