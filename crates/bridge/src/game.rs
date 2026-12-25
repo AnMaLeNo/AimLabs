@@ -19,6 +19,8 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub enum Error {
     #[error("adresse du jeu incomprise : « {0} ». Il faut un hôte, ou un hôte et un port : 192.168.1.181:7777")]
     Address(String),
+    #[error("option inconnue : « {0} ». Ce programme ne connaît que --game et --help")]
+    Argument(String),
     #[error("ce qui répond en {0} n'est pas AimLabs")]
     NotTheGame(String),
     #[error("programme mal déclaré : {0}")]

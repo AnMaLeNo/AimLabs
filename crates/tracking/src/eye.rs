@@ -1,11 +1,13 @@
 //! L'œil d'un programme de visée : le détecteur, avec le modèle choisi dans l'interface.
 
-use aimlabs_bridge::Frame;
+use std::borrow::Cow;
+
+use aimlabs_bridge::{DrawnShape, Frame, Tone};
 use aimlabs_detector::{Detector, Engine, Error, Model};
 
 use crate::people::{Part, Sighting};
 
-/// Le côté d'une image que le détecteur accepte est un multiple de ce nombre, et ne dépasse pas l'autre.
+/// Le côté d'une image que le détecteur accepte est un multiple du premier, et ne dépasse pas le second.
 const GRAIN: u32 = 32;
 const LARGEST: u32 = 1024;
 
@@ -50,20 +52,8 @@ impl Eye {
 
     /// Regarde le plus grand carré que le détecteur accepte au milieu de l'image : elle en est un, sauf sur un petit écran.
     pub fn look(&mut self, frame: &Frame) -> Result<Glance, Error> {
-        let (width, height) = (frame.width(), frame.height());
-        let side = (width.min(height) / GRAIN * GRAIN).min(LARGEST);
-        let [left, top] = [(width - side) / 2, (height - side) / 2];
-        let cropped: Vec<u8>;
-        let pixels = if (width, height) == (side, side) {
-            frame.pixels()
-        } else {
-            let columns = 3 * left as usize..3 * (left + side) as usize;
-            let rows = frame.rows().skip(top as usize).take(side as usize);
-            cropped = rows.flat_map(|row| &row[columns.clone()]).copied().collect();
-            &cropped
-        };
-        let seen = self.detector.look(pixels, side)?;
-        let [left, top] = [left as f32, top as f32];
+        let (pixels, side, [left, top]) = middle(frame);
+        let seen = self.detector.look(&pixels, side)?;
         let people = seen.people.iter().map(|person| Sighting {
             body: [person.body.x + left, person.body.y + top, person.body.width, person.body.height],
             head: person.head.map(|head| [head.x + left, head.y + top, head.half_width, head.half_height]),
@@ -79,5 +69,65 @@ impl Glance {
     pub fn center(&self, part: Part) -> f32 {
         let [person, head] = self.center;
         if part == Part::Head { head } else { person }
+    }
+
+    /// De quoi montrer ce qu'il voit par-dessus la partie.
+    pub fn outlines(&self) -> Vec<DrawnShape> {
+        let outline =
+            |[x, y, width, height]: [f32; 4], tone, label| DrawnShape::Box { x, y, width, height, tone, label };
+        let outlines = self.people.iter().flat_map(|person| {
+            let head = person.head.map(|[x, y, half_width, half_height]| {
+                let around = [x - half_width, y - half_height, 2.0 * half_width, 2.0 * half_height];
+                outline(around, Tone::Head, String::new())
+            });
+            let body = outline(person.body, Tone::Seen, format!("{:.0} %", 100.0 * person.confidence));
+            [Some(body), head].into_iter().flatten()
+        });
+        outlines.collect()
+    }
+}
+
+/// Le carré que le détecteur peut regarder au milieu de cette image : ses pixels, son côté, et son coin dans l'image.
+fn middle(frame: &Frame) -> (Cow<'_, [u8]>, u32, [f32; 2]) {
+    let (width, height) = (frame.width(), frame.height());
+    let side = (width.min(height) / GRAIN * GRAIN).min(LARGEST);
+    if (width, height) == (side, side) {
+        return (Cow::Borrowed(frame.pixels()), side, [0.0; 2]);
+    }
+    let [left, top] = [(width - side) / 2, (height - side) / 2];
+    let columns = 3 * left as usize..3 * (left + side) as usize;
+    let rows = frame.rows().skip(top as usize).take(side as usize);
+    let pixels = rows.flat_map(|row| &row[columns.clone()]).copied().collect();
+    (Cow::Owned(pixels), side, [left as f32, top as f32])
+}
+
+#[cfg(test)]
+mod tests {
+    use aimlabs_bridge::{Angles, ImageGeometry};
+
+    use super::*;
+
+    /// Une image dont chaque pixel dit sa colonne et sa ligne.
+    fn frame(width: u32, height: u32) -> Frame {
+        let pixels = (0..height).flat_map(|y| (0..width).flat_map(move |x| [x as u8, y as u8, 0])).collect();
+        Frame::new(ImageGeometry { width, height, focal: 300.0 }, Angles { yaw: 0.0, pitch: 0.0 }, pixels)
+    }
+
+    #[test]
+    fn a_square_is_looked_at_as_it_is() {
+        let frame = frame(96, 96);
+        let (pixels, side, corner) = middle(&frame);
+        assert!(matches!(pixels, Cow::Borrowed(_)) && (side, corner) == (96, [0.0; 2]));
+    }
+
+    #[test]
+    fn a_small_screen_leaves_a_smaller_square_in_the_middle() {
+        let frame = frame(120, 90);
+        let (pixels, side, corner) = middle(&frame);
+        assert_eq!((side, corner), (64, [28.0, 13.0]));
+        assert_eq!(
+            (pixels.len(), &pixels[..3], &pixels[pixels.len() - 3..]),
+            (3 * 64 * 64, &[28, 13, 0][..], &[91, 76, 0][..])
+        );
     }
 }

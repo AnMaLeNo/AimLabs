@@ -101,7 +101,7 @@ pub struct BotStatus {
     pub values: BTreeMap<String, ParamValue>,
     /// Ce qu'il regarde. `None` tant que le jeu ne lui a pas préparé d'image.
     pub view: Option<View>,
-    /// Images reçues pendant la dernière seconde.
+    /// Images qu'il a fini de regarder pendant la dernière seconde : un programme lent en reçoit bien davantage.
     pub frames_per_second: f32,
     pub latency: Option<Latency>,
     /// Commandes reçues depuis sa connexion.

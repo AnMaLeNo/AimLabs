@@ -65,6 +65,7 @@ Du labo : la liste des programmes, bouton Lancer. D'un terminal :
 ```sh
 cargo run --release -p debutant                          # le jeu est sur cette machine
 cargo run --release -p debutant -- --game 192.168.1.181  # ou ailleurs (port 7777 si on ne le dit pas)
+cargo run --release -p debutant -- --help                # ses options, et ce qu'on peut y régler
 ```
 
 Sans `--game`, le programme regarde la variable `AIMLABS_GAME`, puis cette machine. Il attend le jeu s'il n'est pas lancé et se reconnecte s'il redémarre.

@@ -60,16 +60,18 @@ fn main() -> anyhow::Result<()> {
         let seen = eye.look(&frame)?;
         let on_it = seen.center(part) >= 0.5;
         let decision = aimer.look(frame.time(), &frame.viewpoint(), &seen.people, on_it, tuning);
+        let mut shapes = seen.outlines();
         if let Some([x, y]) = decision.aim.and_then(|aim| frame.locate(aim)) {
             game.aim_at(&frame, x, y)?;
             if decision.fire {
                 game.fire()?;
             }
-            game.draw(&frame, [DrawnShape::Point { x, y, tone: Tone::Predicted }])?;
+            shapes.push(DrawnShape::Point { x, y, tone: Tone::Predicted });
         }
         if on_it {
             game.mark(&frame)?;
         }
+        game.draw(&frame, shapes)?;
     }
     Ok(())
 }

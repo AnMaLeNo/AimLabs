@@ -6,8 +6,8 @@ mod trigger;
 
 use std::time::Instant;
 
-use aimlabs_bridge::{Bot, DrawnShape, Tone, Vision};
-use aimlabs_tracking::{Eye, Glance, Part};
+use aimlabs_bridge::{Bot, Vision};
+use aimlabs_tracking::{Eye, Part};
 use trigger::{Decision, Look, Trigger, Tuning};
 
 /// Le carré qu'il regarde, en pixels de l'écran, et celui où on le réduit pour que le détecteur aille vite.
@@ -67,20 +67,7 @@ fn main() -> anyhow::Result<()> {
         if look.center >= tuning.confidence {
             game.mark(&frame)?;
         }
-        game.draw(&frame, drawing(&seen))?;
+        game.draw(&frame, seen.outlines())?;
     }
     Ok(())
-}
-
-/// Ce qu'il voit, dessiné par-dessus la partie.
-fn drawing(seen: &Glance) -> Vec<DrawnShape> {
-    let frame = |[x, y, width, height]: [f32; 4], tone, label| DrawnShape::Box { x, y, width, height, tone, label };
-    let people = seen.people.iter().flat_map(|person| {
-        let head = person.head.map(|[x, y, half_width, half_height]| {
-            frame([x - half_width, y - half_height, 2.0 * half_width, 2.0 * half_height], Tone::Head, String::new())
-        });
-        let body = frame(person.body, Tone::Seen, format!("{:.0} %", 100.0 * person.confidence));
-        head.into_iter().chain([body])
-    });
-    people.collect()
 }

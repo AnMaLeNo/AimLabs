@@ -38,7 +38,10 @@ fn main() {
     let clock = move || start.elapsed().as_secs_f64();
     match std::env::args().nth(1).as_deref() {
         Some("jeu") => play(&Server::open(PORT, true, clock).unwrap(), clock, rate, seconds),
-        Some("bot") => answer(Bot::new("Mesure").sees(vision), |_| {}),
+        Some("bot") => {
+            let game = common::option("--game", format!("127.0.0.1:{PORT}"));
+            answer(Bot::new("Mesure").sees(vision).game(&game), |_| {});
+        }
         _ => {
             let server = Server::open(0, false, clock).unwrap();
             let bot = Bot::new("Mesure").sees(vision).game(&server.address().to_string());

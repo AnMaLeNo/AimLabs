@@ -19,8 +19,8 @@ const AWAITED: usize = 1000;
 pub(super) struct Timings {
     awaited: VecDeque<Awaited>,
     decisions: VecDeque<Decision>,
-    /// Les instants des images reçues par le programme depuis une seconde.
-    received: VecDeque<f64>,
+    /// Les instants, depuis une seconde, où le programme en a eu fini avec une image.
+    finished: VecDeque<f64>,
 }
 
 struct Awaited {
@@ -53,13 +53,6 @@ impl Timings {
         self.awaited.push_back(Awaited { id, time, captured_at, decided_at: None });
     }
 
-    pub fn received(&mut self, at: f64) {
-        self.received.push_back(at);
-        while self.received.front().is_some_and(|first| at - first > 1.0) {
-            self.received.pop_front();
-        }
-    }
-
     pub fn decided(&mut self, id: u64, at: f64) {
         if let Ok(index) = self.awaited.binary_search_by_key(&id, |awaited| awaited.id) {
             self.awaited[index].decided_at.get_or_insert(at);
@@ -67,6 +60,10 @@ impl Timings {
     }
 
     pub fn thought(&mut self, thought: Thought, at: f64) {
+        self.finished.push_back(at);
+        while self.finished.front().is_some_and(|first| at - first > 1.0) {
+            self.finished.pop_front();
+        }
         while let Some(awaited) = self.awaited.pop_front_if(|awaited| awaited.id <= thought.frame) {
             if awaited.id == thought.frame {
                 let decision = Decision {
@@ -83,9 +80,9 @@ impl Timings {
         }
     }
 
-    /// Images reçues par le programme pendant la dernière seconde.
+    /// Images que le programme a fini de regarder pendant la dernière seconde.
     pub fn frames_per_second(&self, now: f64) -> f32 {
-        self.received.iter().rev().take_while(|at| now - **at <= 1.0).count() as f32
+        self.finished.iter().rev().take_while(|at| now - **at <= 1.0).count() as f32
     }
 
     pub fn recent(&self, now: f64) -> Vec<Decision> {
@@ -178,7 +175,6 @@ mod tests {
         let mut timings = Timings::default();
         for id in 0..10 {
             timings.sent(&picture(id, id as f64));
-            timings.received(id as f64);
             timings.thought(Thought { frame: id, think_us: 100 }, id as f64);
         }
         assert_eq!(timings.recent(9.0).len(), 4);

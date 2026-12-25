@@ -293,7 +293,6 @@ impl Shared {
             Said::Alive => {}
             Said::Received(id) => {
                 client.in_flight.retain(|sent| *sent > id);
-                client.timings.received(at);
                 self.to_send.notify_all();
             }
             Said::Commands { seen, commands } => {
