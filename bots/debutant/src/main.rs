@@ -40,8 +40,11 @@ fn main() -> Result<()> {
                 // On désigne un point de CETTE image : le jeu retrouve où il est, même si la vue a tourné depuis.
                 game.aim_at(&frame, head.x, head.y)?;
             }
-            if game.toggle("fire") && head.distance(reticle) < head.radius {
-                game.fire()?;
+            if head.distance(reticle) < head.radius {
+                game.mark(&frame)?; // « la cible est sous le réticule » : une épreuve peut ne juger que cela
+                if game.toggle("fire") {
+                    game.fire()?;
+                }
             }
         }
         // Montrer ce qu'on voit est la façon la plus rapide de comprendre pourquoi on rate.

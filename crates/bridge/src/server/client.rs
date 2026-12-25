@@ -36,6 +36,7 @@ const LINGER_TIME: Duration = Duration::from_millis(500);
 pub(super) struct Client {
     /// Distingue cette connexion des autres : les fils d'un programme parti ne touchent pas à celui qui l'a remplacé.
     pub serial: u64,
+    pub name: Arc<str>,
     pub hello: Hello,
     pub remote: bool,
     pub stream: TcpStream,
@@ -73,6 +74,7 @@ impl Client {
     ) -> Self {
         Self {
             serial,
+            name: hello.name.as_str().into(),
             hello,
             remote,
             stream,
@@ -167,7 +169,13 @@ impl Said {
                 Self::Commands { seen: u64::from_le_bytes(*seen), commands }
             }
             Kind::Thought => Self::Thought(Thought::from_bytes(body.try_into().map_err(|_| malformed())?)),
-            Kind::Drawing => Self::Drawing(wire::from_json(body)?),
+            Kind::Drawing => {
+                let drawing: Drawing = wire::from_json(body)?;
+                if !drawing.shapes.iter().all(wire::is_drawable) {
+                    return Err(malformed());
+                }
+                Self::Drawing(drawing)
+            }
             Kind::Vision => Self::Vision(wire::from_json(body)?),
             Kind::Log => Self::Log(String::from_utf8_lossy(body).into_owned()),
             _ => return Err(wire::invalid(format!("un programme n'envoie pas de message {kind:?}"))),

@@ -34,8 +34,37 @@ const WATCH_TIME: Duration = Duration::from_secs(1);
 /// Le pont, côté jeu : il écoute, tient un programme à la fois et mesure ses latences.
 ///
 /// À chaque image, le jeu prend les commandes ([`take_commands`](Self::take_commands)), demande quoi découper
-/// ([`view`](Self::view)) et, quand le GPU a fini, dépose les pixels ([`show`](Self::show)), du fil qu'il veut. Quand ses
-/// réglages changent, il les redonne en entier : le pont voit lui-même ce que le programme doit apprendre.
+/// ([`view`](Self::view)) et, quand le GPU a fini, dépose les pixels ([`show`](Self::show)). Il peut le faire de plusieurs
+/// fils. Quand ses réglages changent, il les redonne en entier : le pont voit lui-même ce que le programme doit apprendre.
+///
+/// ```no_run
+/// # use aimlabs_bridge::{Picture, Server, wire::DEFAULT_PORT};
+/// # let (start, screen, focal, rgba) = (std::time::Instant::now(), [1920, 1080], 703.7, vec![0u8; 0]);
+/// let clock = move || start.elapsed().as_secs_f64();
+/// let server = Server::open(DEFAULT_PORT, false, clock)?;
+/// // À chaque image, dans la boucle du jeu :
+/// let (time, commands) = (clock(), server.take_commands());
+/// let view = server.view(screen, focal);
+/// // Plus tard, quand le GPU a rendu ce rectangle :
+/// if let Some(view) = view {
+///     let picture = Picture {
+///         id: 1,
+///         time,
+///         captured_at: clock(),
+///         image: view.image,
+///         yaw: 0.0,
+///         pitch: 0.0,
+///         armed: true,
+///         truth: None,
+///     };
+///     server.show(picture, |pixels| {
+///         for (rgb, rgba) in pixels.chunks_exact_mut(3).zip(rgba.chunks_exact(4)) {
+///             rgb.copy_from_slice(&rgba[..3]);
+///         }
+///     });
+/// }
+/// # Ok::<(), std::io::Error>(())
+/// ```
 pub struct Server {
     shared: Arc<Shared>,
 }
@@ -195,6 +224,11 @@ impl Server {
         lock(&self.shared.state).client.is_some()
     }
 
+    /// Le nom du programme connecté. À demander à chaque image plutôt que [`status`](Self::status), qui fait des calculs.
+    pub fn bot_name(&self) -> Option<Arc<str>> {
+        lock(&self.shared.state).client.as_ref().map(|client| Arc::clone(&client.name))
+    }
+
     /// Les commandes reçues depuis le dernier appel, avec leur instant d'arrivée, dans l'ordre.
     pub fn take_commands(&self) -> Vec<TimedCommand> {
         std::mem::take(&mut lock(&self.shared.state).commands).into()
@@ -239,7 +273,7 @@ impl Server {
         drop(forgotten);
     }
 
-    /// Le programme connecté.
+    /// Le programme connecté et ses mesures, pour l'interface : quelques fois par seconde suffisent.
     pub fn status(&self) -> Option<BotStatus> {
         let now = (self.shared.clock)();
         let (mut status, decisions) = {

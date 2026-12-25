@@ -34,6 +34,12 @@ impl Clock {
     }
 }
 
+/// Le jeu s'en sert de sa boucle et du fil qui attend le GPU.
+const _: fn() = || {
+    fn shared<T: Send + Sync>() {}
+    shared::<Server>();
+};
+
 fn server() -> (Server, Clock) {
     let clock = Clock::default();
     let read = clock.clone();
@@ -130,11 +136,12 @@ impl Raw {
 #[test]
 fn a_program_introduces_itself_and_receives_images() {
     let (server, clock) = server();
-    assert!(server.status().is_none() && server.view(SCREEN, FOCAL).is_none());
+    assert!(server.status().is_none() && server.bot_name().is_none() && server.view(SCREEN, FOCAL).is_none());
     let mut game = bot(&server).toggle("fire", "Tirer", "", true).connect().unwrap();
     until("connecté", || server.is_connected());
     let status = server.status().unwrap();
     assert_eq!((status.name.as_str(), status.version.as_str(), status.remote), ("Essai", "1.0", false));
+    assert_eq!(server.bot_name().as_deref(), Some("Essai"));
     assert_eq!(status.params.len(), 1);
 
     clock.set(12.5);
@@ -472,10 +479,11 @@ fn a_port_scan_does_not_keep_a_program_out() {
 #[test]
 fn a_program_that_misspeaks_is_cut_and_told_why() {
     let (server, _) = server();
-    let faults: [(Kind, &[u8]); 5] = [
+    let faults: [(Kind, &[u8]); 6] = [
         (Kind::Commands, &[0; 9]),
         (Kind::Received, &[0; 3]),
         (Kind::Drawing, b"{\"frame\":"),
+        (Kind::Drawing, br#"{"frame":1,"shapes":[{"kind":"point","x":1e300,"y":0,"tone":"seen"}]}"#),
         (Kind::Welcome, b"{}"),
         (Kind::Vision, b"\"tout\""),
     ];

@@ -157,8 +157,9 @@ impl Drop for Link {
 }
 
 fn connect(address: &str) -> io::Result<TcpStream> {
-    let mut failure = io::ErrorKind::NotFound.into();
-    for address in address.to_socket_addrs()? {
+    let unknown = || io::Error::new(io::ErrorKind::NotFound, "aucune machine ne porte ce nom");
+    let mut failure = unknown();
+    for address in address.to_socket_addrs().map_err(|_| unknown())? {
         match TcpStream::connect_timeout(&address, CONNECT_TIME) {
             Ok(stream) => return Ok(stream),
             Err(error) => failure = error,
@@ -174,13 +175,15 @@ fn explain(error: &io::Error) -> String {
             "rien n'écoute à cette adresse. Est-il lancé ? D'une autre machine, ses réglages le permettent-ils ?".into()
         }
         io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => "cette machine ne répond pas".into(),
+        io::ErrorKind::UnexpectedEof | io::ErrorKind::ConnectionReset => "il a coupé avant de répondre".into(),
+        io::ErrorKind::NotFound => error.to_string(),
         // macOS répond ainsi à un programme qui n'a pas le droit au réseau local, même si la machine est là.
         io::ErrorKind::HostUnreachable if cfg!(target_os = "macos") => {
             "cette machine est injoignable. Si elle est allumée, macOS interdit sans doute le réseau local à ce programme : \
              Réglages Système, Confidentialité et sécurité, Réseau local, puis autorise l'app qui le lance (le Terminal)"
                 .into()
         }
-        _ => error.to_string(),
+        _ => format!("connexion impossible ({error})"),
     }
 }
 
@@ -239,6 +242,13 @@ fn read_frame(input: &mut impl Read, length: usize, buffers: &Buffers, scratch: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn waiting_for_the_game_says_why() {
+        let nobody = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().to_string();
+        assert!(explain(&connect(&nobody).unwrap_err()).contains("rien n'écoute"));
+        assert!(explain(&connect("cette-machine.invalid:7777").unwrap_err()).contains("ne porte ce nom"));
+    }
 
     #[test]
     fn an_image_that_lies_about_its_length_is_refused() {

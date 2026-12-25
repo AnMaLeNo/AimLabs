@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 aimlabs-core.workspace = true
 gethostname = "1"
+glam.workspace = true
 qoi = "0.4"
 serde.workspace = true
 serde_json.workspace = true

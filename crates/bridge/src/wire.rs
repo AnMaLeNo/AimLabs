@@ -19,7 +19,7 @@ use std::io::{self, IoSlice, Read, Write};
 use std::net::TcpStream;
 use std::time::Duration;
 
-use aimlabs_core::bot::BotCommand;
+use aimlabs_core::bot::{BotCommand, DrawnShape};
 use aimlabs_core::params::{ParamKind, ParamSpec, ParamValue};
 use aimlabs_core::settings::Rules;
 use serde::de::DeserializeOwned;
@@ -227,7 +227,7 @@ pub enum Goodbye {
     Refused { reason: String },
 }
 
-/// L'en-tête d'une image : 64 octets.
+/// L'en-tête d'une image : 64 octets. La place de chaque champ se lit dans [`FrameHeader::to_bytes`] ; le reste est à zéro.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct FrameHeader {
     /// Numéro de l'image, croissant ; les commandes s'y réfèrent.
@@ -337,6 +337,16 @@ pub fn command_from_bytes(bytes: &[u8; COMMAND_SIZE]) -> io::Result<BotCommand> 
         6 => Ok(BotCommand::Mark { frame }),
         other => Err(invalid(format!("commande inconnue : {other}"))),
     }
+}
+
+/// Un dessin dont tous les nombres en sont : le jeu ne saurait que faire d'une boîte à l'infini.
+pub fn is_drawable(shape: &DrawnShape) -> bool {
+    let numbers = match *shape {
+        DrawnShape::Box { x, y, width, height, .. } => [x, y, width, height],
+        DrawnShape::Point { x, y, .. } => [x, y, 0.0, 0.0],
+        DrawnShape::Line { from: [x0, y0], to: [x1, y1], .. } => [x0, y0, x1, y1],
+    };
+    numbers.iter().all(|number| number.is_finite())
 }
 
 /// Le programme en a fini avec une image : 16 octets.

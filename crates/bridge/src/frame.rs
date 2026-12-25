@@ -1,6 +1,8 @@
 //! Une image reçue du jeu, et les angles qu'elle permet de mesurer.
 
 use aimlabs_core::bot::{ImageGeometry, Truth};
+use aimlabs_core::view::{VERTICAL_FOV_DEGREES, View, angles_of};
+use glam::Vec3;
 
 use crate::buffers::Buffer;
 use crate::wire::FrameHeader;
@@ -109,27 +111,15 @@ impl Frame {
     /// La direction, dans le monde, de ce que l'image montre en ce point. Elle ne dépend pas de la rotation de la vue :
     /// d'une image à l'autre, elle ne change que si la cible bouge (ou si le joueur se déplace).
     pub fn direction(&self, x: f32, y: f32) -> Angles {
-        let [center_x, center_y] = self.center();
-        let (right, up, ahead) = (f64::from(x - center_x), f64::from(center_y - y), f64::from(self.focal()));
-        let (sin, cos) = f64::from(self.pitch()).to_radians().sin_cos();
-        // Le tangage incline la caméra autour de son axe droite-gauche ; le lacet tourne ensuite autour de la verticale.
-        let (level, height) = (ahead * cos - up * sin, ahead * sin + up * cos);
-        let yaw = f64::from(self.yaw()) - right.atan2(level).to_degrees();
-        let pitch = height.atan2(right.hypot(level)).to_degrees();
-        Angles { yaw: yaw as f32, pitch: pitch as f32 }
+        let (yaw, pitch) = angles_of(self.aim().view().rotation() * self.geometry().direction(x, y));
+        Angles { yaw: yaw.to_degrees(), pitch: pitch.to_degrees() }
     }
 
     /// Le point de l'image qui montre cette direction du monde, l'inverse de [`Frame::direction`]. Il peut être hors de
     /// l'image ; `None` si la direction est derrière le joueur.
     pub fn locate(&self, direction: Angles) -> Option<[f32; 2]> {
-        let yaw = f64::from(self.yaw() - direction.yaw).to_radians();
-        let (rise, level) = f64::from(direction.pitch).to_radians().sin_cos();
-        let (right, level) = (level * yaw.sin(), level * yaw.cos());
-        let (sin, cos) = f64::from(self.pitch()).to_radians().sin_cos();
-        let (ahead, up) = (level * cos + rise * sin, rise * cos - level * sin);
-        let scale = f64::from(self.focal()) / ahead;
-        let [center_x, center_y] = self.center();
-        (ahead > 0.0).then_some([center_x + (right * scale) as f32, center_y - (up * scale) as f32])
+        let seen = self.aim().view().rotation().inverse() * direction.view().forward();
+        (seen.z < 0.0).then(|| self.geometry().project(seen).into())
     }
 
     /// Où sont les cibles, si les règles permettent de le savoir.
@@ -143,7 +133,8 @@ impl Frame {
     }
 }
 
-/// Une direction dans le monde, en degrés : `yaw` croît vers la gauche, `pitch` vers le haut.
+/// Une direction dans le monde, en degrés : `yaw` croît vers la gauche, `pitch` vers le haut. Deux directions se comparent
+/// par [`turn_to`](Self::turn_to), jamais par leurs lacets : 181° et −179° sont la même.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Angles {
     pub yaw: f32,
@@ -156,6 +147,11 @@ impl Angles {
     pub fn turn_to(self, other: Self) -> [f32; 2] {
         let right = (self.yaw - other.yaw + 180.0).rem_euclid(360.0) - 180.0;
         [right, other.pitch - self.pitch]
+    }
+
+    fn view(self) -> View {
+        let (yaw, pitch) = (self.yaw.to_radians(), self.pitch.to_radians());
+        View { eye: Vec3::ZERO, yaw, pitch, vertical_fov: VERTICAL_FOV_DEGREES.to_radians() }
     }
 }
 
