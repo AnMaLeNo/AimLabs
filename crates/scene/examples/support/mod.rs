@@ -5,6 +5,7 @@
 pub mod play;
 
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use aimlabs_assets::Catalog;
@@ -18,6 +19,14 @@ use bevy::render::render_resource::{
 };
 use bevy::render::renderer::{RenderContext, RenderDevice, RenderGraph, RenderGraphSystems};
 use image::RgbaImage;
+
+/// La carte graphique pour un seul test à la fois. Ouvrir une carte pendant qu'un autre fil en ferme une fait parfois planter
+/// le chargeur Vulkan : il relit la liste de toutes celles du programme sans se protéger (vu dans la version 1.4.341). Le jeu
+/// et l'entraînement n'en ouvrent qu'une, ils n'y sont pas exposés.
+pub fn alone() -> MutexGuard<'static, ()> {
+    static CARD: Mutex<()> = Mutex::new(());
+    CARD.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 pub const ASSETS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/ka");
 
