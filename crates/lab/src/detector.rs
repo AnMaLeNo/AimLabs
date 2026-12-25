@@ -56,10 +56,15 @@ pub struct Detector {
     builtin: Vec<ModelInfo>,
     /// La commande qui entraîne, à laquelle s'ajoute ce qui est demandé.
     trainer: Vec<OsString>,
-    models: Mutex<Folder<ModelHeader>>,
-    training: Mutex<Option<TrainingStatus>>,
+    state: Mutex<State>,
     running: tokio::sync::Mutex<Option<Running>>,
     shown: watch::Sender<DetectorOverview>,
+}
+
+#[derive(Default)]
+struct State {
+    models: Folder<ModelHeader>,
+    training: Option<TrainingStatus>,
 }
 
 struct Running {
@@ -73,8 +78,7 @@ impl Detector {
             disk,
             builtin,
             trainer,
-            models: Mutex::default(),
-            training: Mutex::default(),
+            state: Mutex::default(),
             running: tokio::sync::Mutex::default(),
             shown: watch::Sender::default(),
         })
@@ -86,9 +90,7 @@ impl Detector {
 
     /// Relit les en-têtes qui ont changé et rend l'ensemble. Lit le disque.
     pub fn refresh(&self) -> DetectorOverview {
-        lock(&self.models)
-            .refresh(files(&self.disk.path(Disk::MODELS), "json"), |_, header| self.disk.read_json(header));
-        self.show()
+        self.change(|_| {})
     }
 
     /// Lance un entraînement. Un seul à la fois : ils se disputeraient la carte graphique.
@@ -188,14 +190,19 @@ impl Detector {
     }
 
     fn set_training(&self, training: Option<TrainingStatus>) {
-        *lock(&self.training) = training;
-        self.show();
+        self.change(|state| state.training = training);
     }
 
-    fn show(&self) -> DetectorOverview {
+    /// Change l'état, relit les en-têtes et montre l'ensemble. D'un seul tenant : de deux changements faits en même temps,
+    /// le plus ancien ne doit pas être montré le dernier.
+    fn change(&self, change: impl FnOnce(&mut State)) -> DetectorOverview {
+        let mut state = lock(&self.state);
+        change(&mut state);
+        let headers = files(&self.disk.path(Disk::MODELS), "json");
+        state.models.refresh(headers, |_, header| self.disk.read_json(header));
         // Ceux du jeu, puis les plus récents d'abord.
         let mut models = self.builtin.clone();
-        models.extend(lock(&self.models).iter().map(|(id, header)| ModelInfo {
+        models.extend(state.models.iter().map(|(id, header)| ModelInfo {
             id: id.to_owned(),
             created_at: header.created_at,
             builtin: false,
@@ -204,7 +211,7 @@ impl Detector {
             evaluation: header.evaluation.clone(),
         }));
         models[self.builtin.len()..].sort_by_key(|model| Reverse(model.created_at));
-        let overview = DetectorOverview { models, training: lock(&self.training).clone() };
+        let overview = DetectorOverview { models, training: state.training.clone() };
         self.shown.send_if_modified(|shown| {
             let news = *shown != overview;
             shown.clone_from(&overview);
@@ -255,10 +262,7 @@ impl Follower {
         match end {
             // Arrêté exprès : celui qui l'a demandé efface l'état.
             None => {}
-            Some(Some(0)) => {
-                *lock(&self.detector.training) = None;
-                self.detector.refresh();
-            }
+            Some(Some(0)) => self.detector.set_training(None),
             Some(code) => {
                 let how = code.map_or("tué par le système".into(), |code| format!("code {code}"));
                 let last_words = Vec::from(self.last_words).join("\n");

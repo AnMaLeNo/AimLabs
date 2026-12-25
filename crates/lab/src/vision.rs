@@ -59,29 +59,40 @@ pub async fn follow(lab: Arc<Shared>) {
     pace.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut last = None;
     loop {
-        audience.present().await;
+        if audience.is_empty() {
+            forget(shown, &mut last);
+            audience.present().await;
+        }
         pace.tick().await;
-        let Some(game) = lab.game.get().filter(|_| !audience.is_empty()) else {
-            // Le prochain qui regardera ne doit pas commencer par une vieille image.
-            shown.send_replace(None);
-            last = None;
-            continue;
-        };
         let before = last.take();
-        let (seen, image) = spawn_blocking(move || look(&*game, before)).await.unwrap_or_default();
-        last = seen;
-        if image.is_some() {
-            shown.send_replace(image);
+        let looked = match lab.game.get() {
+            Some(game) => spawn_blocking(move || look(&*game, before)).await.ok().flatten(),
+            None => None,
+        };
+        match looked {
+            Some((seen, image)) => {
+                last = Some(seen);
+                if image.is_some() {
+                    shown.send_replace(image);
+                }
+            }
+            None => forget(shown, &mut last),
         }
     }
 }
 
-/// Ce que le jeu montre maintenant, et de quoi l'envoyer si c'est nouveau.
-fn look(game: &dyn Game, before: Option<Seen>) -> (Option<Seen>, Option<Bytes>) {
-    let Some(VisionFrame { id, width, height, pixels, armed, shapes }) = game.vision() else { return (before, None) };
+/// Le prochain qui regardera ne doit pas commencer par une vieille image.
+fn forget(shown: &watch::Sender<Option<Bytes>>, last: &mut Option<Seen>) {
+    *last = None;
+    shown.send_if_modified(|shown| shown.take().is_some());
+}
+
+/// Ce que le jeu montre maintenant, et de quoi l'envoyer si c'est nouveau. `None` : il n'a rien à montrer.
+fn look(game: &dyn Game, before: Option<Seen>) -> Option<(Seen, Option<Bytes>)> {
+    let VisionFrame { id, width, height, pixels, armed, shapes } = game.vision()?;
     let seen = Seen { id, meta: VisionMeta { width, height, armed, shapes } };
     let image = if before.as_ref() == Some(&seen) { None } else { encode(&seen.meta, &pixels) };
-    (Some(seen), image)
+    Some((seen, image))
 }
 
 /// Un message de `/api/vision` : la longueur de l'en-tête, l'en-tête en JSON, puis le JPEG. `None` si l'image du jeu n'a

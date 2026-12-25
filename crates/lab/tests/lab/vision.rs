@@ -7,10 +7,13 @@ use aimlabs_core::bot::{DrawnShape, Tone};
 use aimlabs_lab::api::VisionMeta;
 use aimlabs_lab::{Bytes, VisionFrame};
 
-use crate::world::World;
+use crate::world::{FakeGame, World, eventually};
 
 fn frame(id: u64) -> VisionFrame {
-    let (width, height) = (64, 48);
+    sized(id, 64, 48)
+}
+
+fn sized(id: u64, width: u32, height: u32) -> VisionFrame {
     let pixels: Bytes = (0..width * height * 3).map(|index| (index * 7) as u8).collect();
     VisionFrame { id, width, height, pixels, armed: true, shapes: vec![point(id as f32)] }
 }
@@ -30,6 +33,16 @@ fn read(message: &[u8]) -> (VisionMeta, [u32; 2]) {
     (serde_json::from_slice(header).unwrap(), [number(7), number(5)])
 }
 
+/// Attend que le labo ne demande plus d'image au jeu.
+fn nobody_watches(game: &FakeGame) {
+    let asked = || game.visions_asked.load(Ordering::Relaxed);
+    eventually("plus personne ne demande d'image", || {
+        let before = asked();
+        std::thread::sleep(Duration::from_millis(200));
+        asked() == before
+    });
+}
+
 #[test]
 fn the_page_sees_what_the_program_sees() {
     let world = World::new();
@@ -47,15 +60,41 @@ fn the_page_sees_what_the_program_sees() {
     // Rien ne change plus, mais une autre page qui s'ouvre voit tout de suite la dernière image.
     let mut late = world.client.socket("/api/vision").unwrap();
     assert_eq!(read(&late.image()).0.shapes.len(), 2);
+}
 
-    // Un autre jeu s'ouvre : personne ne revoit l'image du premier.
+#[test]
+fn an_old_image_is_never_shown_to_a_newcomer() {
+    let world = World::new();
+    let game = world.attach();
+    let show = |frame| *game.vision.lock().unwrap() = frame;
+    let watch = || world.client.socket("/api/vision").unwrap();
+    for round in 0..12 {
+        // Assez grande pour que la page parte souvent pendant qu'on la compresse.
+        show(Some(sized(2 * round, 1920, 1080)));
+        let mut page = watch();
+        page.image();
+        show(Some(sized(1000 + round, 1920, 1080)));
+        std::thread::sleep(Duration::from_millis(5 * round));
+        drop(page);
+        // Personne ne regarde plus, et le programme de visée s'en va.
+        show(None);
+        nobody_watches(&game);
+        let mut late = watch();
+        std::thread::sleep(Duration::from_millis(100));
+        show(Some(frame(2 * round + 1)));
+        assert_eq!(read(&late.image()).0.shapes, [point((2 * round + 1) as f32)]);
+    }
+    // De même quand c'est le jeu qui change.
+    show(Some(frame(100)));
+    let mut page = watch();
+    page.image();
     world.lab.detach_game();
     std::thread::sleep(Duration::from_millis(200));
-    let mut later = world.client.socket("/api/vision").unwrap();
+    let mut late = watch();
     let game = world.attach();
     std::thread::sleep(Duration::from_millis(200));
-    *game.vision.lock().unwrap() = Some(frame(7));
-    assert_eq!(read(&later.image()).0.shapes, [point(7.0)]);
+    *game.vision.lock().unwrap() = Some(frame(101));
+    assert_eq!(read(&late.image()).0.shapes, [point(101.0)]);
 }
 
 #[test]
@@ -83,12 +122,7 @@ fn at_most_fifteen_images_a_second_and_none_without_a_viewer() {
     show.join().unwrap();
 
     drop(vision);
-    let asked = || game.visions_asked.load(Ordering::Relaxed);
-    crate::world::eventually("plus personne ne demande d'image", || {
-        let before = asked();
-        std::thread::sleep(Duration::from_millis(300));
-        asked() == before
-    });
+    nobody_watches(&game);
 }
 
 #[test]
