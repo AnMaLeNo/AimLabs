@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { GAME, LAB, run } from "../test/world";
-import { benchDifferences, benchKey, type Config, counts, DEFAULTS, describeBench, lineUp, namesFrom, objections, presetOf, sameBench, withPreset } from "./bench";
+import { benchDifferences, benchKey, type Config, counts, DEFAULTS, describeBench, headlineBound, lineUp, namesFrom, objections, presetOf, sameBench, withPreset } from "./bench";
 
 const names = namesFrom(LAB);
 const { crossing, situations, aim } = DEFAULTS;
@@ -48,6 +48,9 @@ describe("ce qui change d'un résultat à l'autre", () => {
     const list = (amount: number) => [{ label: "Images du jeu", value: `${amount}`, amount }];
     expect(lineUp([list(410), list(402)])).toEqual([]);
     expect(lineUp([list(410), list(240)])).toHaveLength(1);
+    // Deux durées que l'écran arrondit pareil : les montrer côte à côte n'apprendrait rien.
+    const think = (amount: number) => [{ label: "Réflexion", value: "0,0 ms", amount }];
+    expect(lineUp([think(0.03), think(0.033)])).toEqual([]);
   });
 
   it("laisse de côté celui que la question ne concerne pas", () => {
@@ -55,6 +58,16 @@ describe("ce qui change d'un résultat à l'autre", () => {
     expect(lineUp([bot, null, bot])).toEqual([]);
     expect(lineUp([bot, null, [{ label: "Anticiper", value: "non" }]])).toEqual([{ label: "Anticiper", values: ["oui", null, "non"] }]);
   });
+});
+
+it("une limite trouvée au bout des vitesses essayées n'est qu'une borne", () => {
+  const found = (...values: number[]) => ({
+    bench: crossing,
+    result: { kind: "crossing" as const, series: values.map((value) => ({ height: "chest" as const, distance: 10, limit: { value, low: value, high: value }, reach: 1.5, passes: [] })) },
+  });
+  expect(headlineBound(found(40, 60))).toBeNull();
+  expect(headlineBound(found(40, 100))).toBe("au moins");
+  expect(headlineBound(found(0.5, 12))).toBe("au plus");
 });
 
 describe("les réglages prêts", () => {

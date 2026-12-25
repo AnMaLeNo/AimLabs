@@ -186,9 +186,9 @@ export function lineUp(lists: readonly (readonly Field[] | null)[], everything =
 }
 
 function alike(fields: readonly (Field | undefined)[]): boolean {
+  if (new Set(fields.map((field) => field?.value)).size === 1) return true;
   const amounts = fields.map((field) => field?.amount);
-  if (amounts.every((amount) => amount !== undefined)) return Math.max(...amounts) - Math.min(...amounts) <= SAME_WITHIN * Math.max(...amounts.map(Math.abs));
-  return new Set(fields.map((field) => field?.value)).size === 1;
+  return amounts.every((amount) => amount !== undefined) && Math.max(...amounts) - Math.min(...amounts) <= SAME_WITHIN * Math.max(...amounts.map(Math.abs));
 }
 
 /** Ce qui distingue ces épreuves. Vide : leurs résultats se comparent. */
