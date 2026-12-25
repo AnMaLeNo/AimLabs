@@ -3,7 +3,7 @@
 use bytemuck::Zeroable;
 use wgpu::{CompareFunction, PrimitiveTopology, VertexFormat};
 
-use super::{COLOR, DEPTH, Layouts, SAMPLES, SHADOW};
+use super::{COLOR, DEPTH, Layouts, SAMPLES, SHADOW, ZONES};
 use crate::gpu::Gpu;
 use crate::model::mesh::{ShapeVertex, SurfaceVertex};
 
@@ -28,6 +28,10 @@ pub(super) struct Pipelines {
     pub hands: wgpu::RenderPipeline,
     pub clear_hands: wgpu::RenderPipeline,
     pub sprite: wgpu::RenderPipeline,
+    pub zone: wgpu::RenderPipeline,
+    pub hands_zone: wgpu::RenderPipeline,
+    pub wall_zone: wgpu::RenderPipeline,
+    pub ground_zone: wgpu::RenderPipeline,
 }
 
 /// Ce qui distingue un pipeline d'image d'un autre.
@@ -105,37 +109,57 @@ impl Pipelines {
             })
         };
 
-        let shadow_layout = layout(&[&layouts.view]);
-        let shadow = |vertex: &str, buffers: &[Option<wgpu::VertexBufferLayout>]| {
+        let (list, strip) = (PrimitiveTopology::TriangleList, PrimitiveTopology::TriangleStrip);
+
+        // Sans surface : pour les ombres, la profondeur seule ; pour le studio, les zones.
+        let bare_layout = layout(&[&layouts.view]);
+        let zones = [Some(ZONES.into())];
+        let bare = |vertex: &str, model: bool, fragment: Option<&str>| {
+            let (format, depth_compare) = match fragment {
+                None => (SHADOW, CompareFunction::LessEqual),
+                Some(_) => (DEPTH, CompareFunction::GreaterEqual),
+            };
+            let buffers = [Some(shape_buffer.clone())];
             gpu.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(vertex),
-                layout: Some(&shadow_layout),
+                layout: Some(&bare_layout),
                 vertex: wgpu::VertexState {
                     module: &module,
                     entry_point: Some(vertex),
                     compilation_options: Default::default(),
-                    buffers,
+                    buffers: if model { &buffers } else { &[] },
                 },
-                primitive: Default::default(),
+                primitive: wgpu::PrimitiveState {
+                    topology: if vertex == "ground_vertex" { strip } else { list },
+                    ..Default::default()
+                },
                 depth_stencil: Some(wgpu::DepthStencilState {
-                    format: SHADOW,
+                    format,
                     depth_write_enabled: Some(true),
-                    depth_compare: Some(CompareFunction::LessEqual),
+                    depth_compare: Some(depth_compare),
                     stencil: Default::default(),
                     bias: Default::default(),
                 }),
                 multisample: Default::default(),
-                fragment: None,
+                fragment: fragment.map(|fragment| wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some(fragment),
+                    compilation_options: Default::default(),
+                    targets: &zones,
+                }),
                 multiview_mask: None,
                 cache: None,
             })
         };
 
         let made = |vertex, fragment, topology| Recipe { vertex, fragment, model: false, topology, clear: false };
-        let (list, strip) = (PrimitiveTopology::TriangleList, PrimitiveTopology::TriangleStrip);
         Self {
-            figure_shadow: shadow("shadow_vertex", &[Some(shape_buffer.clone())]),
-            wall_shadow: shadow("wall_shadow_vertex", &[]),
+            figure_shadow: bare("shadow_vertex", true, None),
+            wall_shadow: bare("wall_shadow_vertex", false, None),
+            zone: bare("zone_vertex", true, Some("zone_fragment")),
+            hands_zone: bare("hands_zone_vertex", true, Some("nobody_fragment")),
+            wall_zone: bare("wall_vertex", false, Some("nobody_fragment")),
+            ground_zone: bare("ground_vertex", false, Some("nobody_fragment")),
             sky: image(made("sky_vertex", "sky_fragment", list)),
             ground: image(made("ground_vertex", "ground_fragment", strip)),
             wall: image(made("wall_vertex", "wall_fragment", list)),

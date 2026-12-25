@@ -1,182 +1,125 @@
-//! La mise en scène : ce que décrit une [`Picture`], traduit en ce que la carte graphique doit dessiner.
+//! Le jeu : ce que décrit une [`Picture`], et ce qui reste des images d'avant.
 
-use std::sync::Arc;
-
-use aimlabs_assets::Catalog;
 use aimlabs_core::settings::Stage as Terrain;
 use aimlabs_core::shape::Shape;
-use aimlabs_core::sim::Wall;
-use glam::{Affine3A, Quat, Vec2, Vec3};
+use glam::{Vec2, Vec3};
 
+use crate::cast::{Cast, Shot};
 use crate::effects::Effects;
-use crate::gpu::Gpu;
-use crate::hands::{Grasp, stretch};
-use crate::library::Library;
 use crate::look::Look;
-use crate::mannequin;
-use crate::model::Model;
-use crate::picture::{Figure, Picture};
-use crate::render::Layouts;
-use crate::render::frame::{Ball, Camera, Drawn, Frame, Instance, Placement, Shadows, Tile, View, ViewUniform};
-
-/// Durée du rougissement d'un personnage touché, en secondes, et part de rouge à l'instant de la balle.
-const FLASH: f32 = 0.18;
-const FLASH_SHARE: f32 = 0.65;
-
-/// Une boule qui contient un personnage debout, quelle que soit sa pose.
-const FIGURE_CENTER: f32 = 1.05;
-const FIGURE_RADIUS: f32 = 1.35;
+use crate::picture::{Gesture, Hands, Picture};
+use crate::render::frame::{Camera, Frame, Tile};
 
 /// Les armes de la vitrine : à combien de mètres elles sont alignées, et l'écart entre deux.
 const WEAPONS_DISTANCE: f32 = 6.0;
 const WEAPONS_SPACING: f32 = 1.1;
 
+/// Sans arme dessinée, une balle part d'un peu plus bas que l'œil.
+const HIP: Vec3 = Vec3::new(0.12, -0.14, -0.6);
+
 pub(crate) struct Stage {
-    library: Library,
-    mannequin: Arc<Model>,
-    grasp: Grasp,
+    cast: Cast,
+    look: Look,
     effects: Effects,
+    strikes: Strikes,
     /// Le terrain de l'image précédente.
     terrain: Option<Terrain>,
-    look: Look,
+}
+
+/// Les coups portés avec l'arme en main.
+#[derive(Default)]
+struct Strikes {
+    count: usize,
+    /// Quand le dernier a commencé.
+    last: Option<f64>,
 }
 
 impl Stage {
-    pub fn new(catalog: Catalog, gpu: &Gpu, layouts: Arc<Layouts>) -> Self {
-        Self {
-            mannequin: Arc::new(mannequin::build(gpu, &layouts)),
-            library: Library::new(catalog, gpu, layouts),
-            grasp: Grasp::default(),
-            effects: Effects::default(),
-            terrain: None,
-            look: Look::default(),
-        }
+    pub fn new(cast: Cast) -> Self {
+        let (look, effects, strikes) = (Look::default(), Effects::default(), Strikes::default());
+        Self { cast, look, effects, strikes, terrain: None }
     }
 
+    /// Combien de modèles sont encore en route.
     pub fn loading(&self) -> usize {
-        self.library.loading()
+        self.cast.library.loading()
     }
 
-    pub fn posed_shape(&self, picture: &Picture, figure: usize, neutral: &Shape) -> Option<Shape> {
-        let figure = picture.figures.get(figure)?;
-        (figure.pose == crate::picture::Pose::Neutral).then(|| neutral.clone())
+    pub fn take_troubles(&self) -> Vec<String> {
+        self.cast.library.take_troubles()
     }
 
     /// Une image de `size` pixels, avec toute la carte des ombres pour elle.
     pub fn frame(&mut self, picture: &Picture, size: [u32; 2], shadow_map: [u32; 2]) -> Frame {
-        let mut frame = Frame::default();
         let half_height = (picture.view.vertical_fov / 2.0).tan();
         let camera = Camera {
             eye: picture.view.eye,
             rotation: picture.view.rotation(),
-            half_field: Vec2::new(half_height * size[0] as f32 / size[1] as f32, half_height),
+            half_field: Vec2::new(size[0] as f32 / size[1] as f32, 1.0) * half_height,
         };
-        let walls = frame.add_walls(&picture.walls);
-        let mut casters: Vec<Ball> = picture.walls.iter().map(around_wall).collect();
-        let mut figures = Vec::new();
-        for (number, figure) in (0..).zip(&picture.figures).filter(|(_, figure)| figure.shown) {
-            let placement = standing(figure);
-            let center = placement.transform_point3(Vec3::Y * FIGURE_CENTER);
-            casters.push(Ball { center, radius: FIGURE_RADIUS });
-            let flash = flash(figure);
-            let (model, instance) = match self.library.body(&figure.agent) {
-                Some(body) => {
-                    let joints = body.joints(figure.pose, picture.now);
-                    (body.model.clone(), frame.add(&joints, placement, number, flash))
-                }
-                None => (self.mannequin.clone(), frame.add(&[Affine3A::IDENTITY], placement, number, flash)),
-            };
-            figures.push(Drawn { model, instance, spares: false });
-        }
-        let props = if picture.stage == Terrain::Showcase { self.lay_weapons(&mut frame) } else { Vec::new() };
-        let eye = Affine3A::from_rotation_translation(camera.rotation, camera.eye);
-        let hands = picture
-            .hands
-            .as_ref()
-            .and_then(|hands| self.grasp.pose(&mut self.library, hands, picture.now, eye, picture.view.vertical_fov));
-        // Sans arme dessinée, une balle part d'un peu plus bas que l'œil.
-        let muzzle = hands.as_ref().and_then(|pose| pose.muzzle);
-        let muzzle = muzzle.unwrap_or_else(|| eye.transform_point3(Vec3::new(0.12, -0.14, -0.6)));
-        if self.terrain.replace(picture.stage) != Some(picture.stage) {
+        let changed = self.terrain.replace(picture.stage) != Some(picture.stage);
+        if changed {
             self.effects.clear();
         }
-        frame.sprites = self.effects.show(picture.now, muzzle, &picture.shots);
-        let hands = hands.map(|pose| {
-            let arms = frame.add(&pose.arms_joints, pose.arms_placement, 0, 0.0);
-            let weapon = frame.add(&pose.weapon_joints, pose.weapon_placement, 0, 0.0);
-            vec![
-                Drawn { model: pose.arms.model.clone(), instance: arms, spares: false },
-                Drawn { model: pose.weapon.model.clone(), instance: weapon, spares: pose.spares },
-            ]
-        });
+        let shot = Shot {
+            now: picture.now,
+            camera,
+            figures: &picture.figures,
+            walls: &picture.walls,
+            hands: picture.hands.as_ref(),
+            strikes: self.strikes.follow(picture.hands.as_ref()),
+            props: if picture.stage == Terrain::Showcase { self.laid_weapons() } else { Vec::new() },
+            look: &self.look,
+        };
         let whole = |[width, height]: [u32; 2]| Tile { x: 0, y: 0, width, height };
-        let shadows = Shadows::fit(self.look.toward_sun, &casters, whole(shadow_map), shadow_map);
-        let sprites = frame.sprites.len() as u32;
-        frame.views.push(View {
-            uniform: ViewUniform::new(&camera, &self.look, stretch(picture.view.vertical_fov), shadows),
-            tile: whole(size),
-            shadows: whole(shadow_map),
-            walls,
-            figures,
-            props,
-            hands: hands.unwrap_or_default(),
-            sprites: 0..sprites,
-        });
+        let mut frame = Frame::default();
+        let muzzle = self.cast.compose(&mut frame, &shot, whole(size), whole(shadow_map), shadow_map);
+        let muzzle = muzzle.unwrap_or_else(|| camera.eye + camera.rotation * HIP);
+        frame.sprites = self.effects.show(picture.now, muzzle, &picture.shots);
+        frame.views[0].sprites = 0..frame.sprites.len() as u32;
         frame
     }
-}
 
-impl Stage {
-    /// Toutes les armes au sol, entre le joueur et les personnages de la vitrine.
-    fn lay_weapons(&mut self, frame: &mut Frame) -> Vec<Drawn> {
-        let ids: Vec<String> = self.library.catalog().weapons.keys().cloned().collect();
-        let left = (ids.len() as f32 - 1.0) / 2.0 * WEAPONS_SPACING;
-        let places = (0..).map(|index: u16| Vec3::new(f32::from(index) * WEAPONS_SPACING - left, 0.0, -WEAPONS_DISTANCE));
-        let laid = ids.iter().zip(places).filter_map(|(id, place)| Some((self.library.laid_weapon(id)?, place)));
-        let drawn = laid.map(|(weapon, place)| {
-            let placement = Affine3A::from_translation(place) * weapon.placement.affine();
-            let instance = frame.add(&weapon.joints, placement, 0, 0.0);
-            Drawn { model: weapon.model.clone(), instance, spares: false }
-        });
-        drawn.collect()
+    pub fn posed_shape(&self, picture: &Picture, figure: usize, neutral: &Shape) -> Option<Shape> {
+        let figure = picture.figures.get(figure)?;
+        let body = self.cast.library.ready_body(&figure.agent)?;
+        match body.still(figure.pose) {
+            Some(_) => Some(neutral.clone()),
+            None => neutral.posed(body.posed(&body.moving(picture.now))),
+        }
+    }
+
+    /// Toutes les armes, alignées entre le joueur et les personnages de la vitrine.
+    fn laid_weapons(&self) -> Vec<(String, Vec3)> {
+        let weapons = &self.cast.library.catalog().weapons;
+        let left = (weapons.len() as f32 - 1.0) / 2.0 * WEAPONS_SPACING;
+        let place = |index: u16| Vec3::new(f32::from(index) * WEAPONS_SPACING - left, 0.0, -WEAPONS_DISTANCE);
+        weapons.keys().cloned().zip((0..).map(place)).collect()
     }
 }
 
-impl Frame {
-    /// Ajoute un modèle dont les os sont là, et rend le numéro de son instance.
-    fn add(&mut self, joints: &[Affine3A], placement: Affine3A, figure: u32, flash: f32) -> u32 {
-        let first_joint = self.joints.len() as u32;
-        self.joints.extend(joints.iter().map(|&joint| Placement::from(joint)));
-        self.instances.push(Instance { placement: placement.into(), first_joint, figure, flash, unused: 0 });
-        self.instances.len() as u32 - 1
-    }
-
-    fn add_walls(&mut self, walls: &[Wall]) -> std::ops::Range<u32> {
-        let first = self.instances.len() as u32;
-        self.instances.extend(walls.iter().map(|wall| Instance {
-            placement: Affine3A::from_scale_rotation_translation(wall.size, Quat::IDENTITY, wall.center).into(),
-            first_joint: 0,
-            figure: 0,
-            flash: 0.0,
-            unused: 0,
-        }));
-        first..self.instances.len() as u32
+impl Strikes {
+    /// Combien de coups ont précédé celui que montrent les mains.
+    fn follow(&mut self, hands: Option<&Hands>) -> usize {
+        if let Some(hands) = hands.filter(|hands| hands.gesture == Gesture::Fire) {
+            if self.last.replace(hands.since).is_some_and(|last| last != hands.since) {
+                self.count += 1;
+            }
+        }
+        self.count
     }
 }
 
-/// Où est un personnage. Abattu, il bascule en arrière autour de ses talons, puis s'enfonce.
-fn standing(figure: &Figure) -> Affine3A {
-    let position = figure.position - Vec3::Y * figure.sink;
-    Affine3A::from_rotation_translation(
-        Quat::from_rotation_y(figure.yaw) * Quat::from_rotation_x(-figure.tilt),
-        position,
-    )
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-fn flash(figure: &Figure) -> f32 {
-    figure.since_hit.map_or(0.0, |since| FLASH_SHARE * (1.0 - since / FLASH).clamp(0.0, 1.0))
-}
-
-fn around_wall(wall: &Wall) -> Ball {
-    Ball { center: wall.center, radius: wall.size.length() / 2.0 }
+    #[test]
+    fn each_strike_is_counted_once() {
+        let mut strikes = Strikes::default();
+        let hands = |gesture, since| Hands { agent: String::new(), weapon: String::new(), gesture, since };
+        let mut seen = |gesture, since| strikes.follow(Some(&hands(gesture, since)));
+        assert_eq!([seen(Gesture::Idle, 0.0), seen(Gesture::Fire, 1.0), seen(Gesture::Fire, 1.0)], [0, 0, 0]);
+        assert_eq!([seen(Gesture::Fire, 1.5), seen(Gesture::Idle, 2.0), seen(Gesture::Fire, 3.0)], [1, 1, 2]);
+    }
 }

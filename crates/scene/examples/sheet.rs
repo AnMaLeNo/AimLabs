@@ -9,17 +9,18 @@ mod support;
 
 use aimlabs_assets::Catalog;
 use aimlabs_assets::catalog::Held;
+use aimlabs_core::hit::Zone;
 use aimlabs_core::settings::{Act, ArenaSettings, DEGREES_PER_COUNT, Loadout, Settings, Stage};
-use aimlabs_core::sim::View;
+use aimlabs_core::sim::{View, Wall};
 use aimlabs_core::view::angles_of;
-use aimlabs_scene::{Figure, Gesture, Hands, Picture, Pose};
+use aimlabs_scene::{Figure, Gesture, Hands, Look, Picture, Pose, Studio, StudioImage, StudioScene};
 use bevy::math::UVec2;
-use glam::{Vec2, Vec3};
-use image::{RgbaImage, imageops};
+use glam::{Quat, Vec2, Vec3};
+use image::{Rgba, RgbaImage, imageops};
 use support::Camera;
 use support::play::Play;
 
-const USAGE: &str = "sheet agents|faces|neutral|gestures|stages|weapons FICHIER [NOMS…]";
+const USAGE: &str = "sheet agents|faces|neutral|gestures|stages|weapons|studio FICHIER [NOMS…]";
 
 fn main() {
     let mut arguments = std::env::args().skip(1);
@@ -35,6 +36,7 @@ fn main() {
         "gestures" => gestures(catalog, &names),
         "stages" => stages(catalog),
         "weapons" => weapons(catalog),
+        "studio" => studio(catalog),
         _ => panic!("{USAGE}"),
     };
     image.save(&file).expect("un fichier où écrire");
@@ -92,6 +94,69 @@ fn gestures(catalog: Catalog, names: &[String]) -> RgbaImage {
         }
     }
     grid(&tiles, 6)
+}
+
+/// Des images du studio, chacune au-dessus de ses zones : la tête en rouge, les bras en bleu, le corps en gris, plus ou moins
+/// clairs selon le personnage.
+fn studio(catalog: Catalog) -> RgbaImage {
+    const SIDE: u32 = 256;
+    let agents: Vec<String> = catalog.agents.keys().cloned().collect();
+    let scenes: Vec<StudioScene> = (0..12_u8)
+        .map(|index| {
+            let part = f32::from(index) / 12.0;
+            let agent = |shift: usize| &agents[(usize::from(index) * 5 + shift) % agents.len()];
+            let near = Vec3::new(0.2 - part, 0.0, -3.0 - 20.0 * part);
+            let mut walls = vec![Wall { center: near + Vec3::new(1.3, 1.0, 0.9), size: Vec3::new(1.8, 2.0, 0.3) }];
+            walls.truncate(usize::from(index % 2));
+            let mut look = Look::default();
+            look.toward_sun = Quat::from_rotation_y(part * 6.0) * look.toward_sun;
+            look.sun *= 0.4 + part;
+            look.ground.light = look.ground.light.lerp(Vec3::new(0.3, 0.2, 0.1), part);
+            look.fog = 0.02 * part;
+            let mut figures = vec![
+                figure(agent(0), near, if index % 3 == 0 { Pose::Idle } else { Pose::Neutral }),
+                figure(agent(1), near + Vec3::new(-0.9, 0.0, -2.0), Pose::Neutral),
+            ];
+            figures[1].yaw = 1.5;
+            let hands =
+                Hands { agent: agent(2).clone(), weapon: "vandal".into(), gesture: Gesture::Reload, since: 0.0 };
+            StudioScene {
+                now: 1.0,
+                eye: Vec3::new(0.0, 1.65, 0.0),
+                yaw: 0.03,
+                pitch: -0.1,
+                focal: (100.0 * -near.z).min(700.0),
+                figures,
+                walls,
+                hands: (index % 4 == 3).then_some(hands),
+                look,
+            }
+        })
+        .collect();
+    let images = Studio::open(catalog, SIDE).expect("un studio").render(&scenes).expect("des images");
+    let color = |image: &StudioImage, pixel: usize| {
+        let Some((zone, figure)) = image.at(pixel) else { return Rgba([20, 22, 26, 255]) };
+        let [red, green, blue] = match zone {
+            Zone::Head => [255, 82, 64],
+            Zone::Arm => [90, 166, 255],
+            Zone::Body => [200, 194, 184],
+        };
+        let shade = |channel: u16| (channel * (10 - 3 * figure as u16) / 10) as u8;
+        Rgba([shade(red), shade(green), shade(blue), 255])
+    };
+    let tiles: Vec<[RgbaImage; 2]> = images
+        .iter()
+        .map(|image| {
+            let pixel = |x: u32, y: u32| (y * SIDE + x) as usize;
+            let shown = RgbaImage::from_fn(SIDE, SIDE, |x, y| {
+                let [red, green, blue] = image.rgb.as_chunks::<3>().0[pixel(x, y)];
+                Rgba([red, green, blue, 255])
+            });
+            [shown, RgbaImage::from_fn(SIDE, SIDE, |x, y| color(image, pixel(x, y)))]
+        })
+        .collect();
+    let rows = tiles.chunks(6).flat_map(|row| [0, 1].map(|kind| row.iter().map(move |tile| tile[kind].clone())));
+    grid(&rows.flatten().collect::<Vec<_>>(), 6)
 }
 
 /// Les armes au sol de la vitrine, vues d'au-dessus.

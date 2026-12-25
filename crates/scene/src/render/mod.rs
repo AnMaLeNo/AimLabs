@@ -54,6 +54,8 @@ pub(crate) struct Renderer {
     shadows: Attachment,
     shadow_map: wgpu::BindGroup,
     canvas: Option<Canvas>,
+    /// La profondeur des zones, qui n'ont qu'un échantillon par pixel.
+    zone_depth: Option<Attachment>,
     /// L'écart entre deux vues dans leur tampon.
     stride: u32,
 }
@@ -196,6 +198,7 @@ impl Renderer {
             sprites,
             shadows,
             canvas: None,
+            zone_depth: None,
             stride,
         }
     }
@@ -267,6 +270,55 @@ impl Renderer {
             pass.set_bind_group(1, &self.shadow_map, &[]);
             view.tile.open(&mut pass);
             self.draw_view(&mut pass, view);
+        }
+    }
+
+    /// Écrit dans `output`, au format [`ZONES`], ce que montre chaque pixel des vues de `frame`. À appeler après
+    /// [`Renderer::draw`], qui a envoyé leur contenu.
+    pub fn draw_zones(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: &Frame,
+        output: &TextureView,
+        size: [u32; 2],
+    ) {
+        let depth = match self.zone_depth.take() {
+            Some(depth) if depth.size == size => depth,
+            _ => {
+                let usage = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TRANSIENT_ATTACHMENT;
+                Attachment { view: attachment(&self.gpu, "profondeur des zones", size, DEPTH, 1, usage), size }
+            }
+        };
+        let depth = self.zone_depth.insert(depth);
+        let zones = wgpu::RenderPassColorAttachment {
+            view: output,
+            depth_slice: None,
+            resolve_target: None,
+            ops: Operations { load: LoadOp::Clear(wgpu::Color::TRANSPARENT), store: StoreOp::Store },
+        };
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("zones"),
+            color_attachments: &[Some(zones)],
+            depth_stencil_attachment: Some(depth_attachment(&depth.view, 0.0, StoreOp::Discard)),
+            ..Default::default()
+        });
+        for (view, offset) in frame.views.iter().zip((0..).step_by(self.stride as usize)) {
+            pass.set_bind_group(0, &self.content, &[offset]);
+            view.tile.open(&mut pass);
+            pass.set_pipeline(&self.pipelines.zone);
+            for drawn in &view.figures {
+                drawn.model.bind_shape(&mut pass);
+                pass.draw_indexed(0..drawn.model.touchable, 0, drawn.instance..drawn.instance + 1);
+            }
+            pass.set_pipeline(&self.pipelines.hands_zone);
+            for drawn in &view.hands {
+                drawn.model.bind_shape(&mut pass);
+                pass.draw_indexed(0..drawn.model.touchable, 0, drawn.instance..drawn.instance + 1);
+            }
+            pass.set_pipeline(&self.pipelines.wall_zone);
+            pass.draw(WALL_VERTICES, view.walls.clone());
+            pass.set_pipeline(&self.pipelines.ground_zone);
+            pass.draw(0..4, 0..1);
         }
     }
 
@@ -348,11 +400,7 @@ fn depth_attachment(view: &TextureView, far: f32, store: StoreOp) -> wgpu::Rende
     }
 }
 
-fn bind_content(
-    gpu: &Gpu,
-    layouts: &Layouts,
-    [views, instances, joints, sprites]: [&Refilled; 4],
-) -> wgpu::BindGroup {
+fn bind_content(gpu: &Gpu, layouts: &Layouts, [views, instances, joints, sprites]: [&Refilled; 4]) -> wgpu::BindGroup {
     let view =
         wgpu::BufferBinding { buffer: views, offset: 0, size: wgpu::BufferSize::new(size_of::<ViewUniform>() as u64) };
     let resources = [

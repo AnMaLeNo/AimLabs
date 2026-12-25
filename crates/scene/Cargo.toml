@@ -19,6 +19,7 @@ glam.workspace = true
 gltf = { version = "1.4", default-features = false, features = ["names", "utils"] }
 image-webp = "0.2"
 rayon = "1"
+thiserror.workspace = true
 # La même version que Bevy : on dessine avec sa carte graphique.
 wgpu = { version = "30.0.2", default-features = false, features = ["wgsl", "vulkan", "metal", "dx12"] }
 
