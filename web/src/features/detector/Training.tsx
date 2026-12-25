@@ -1,0 +1,162 @@
+import { type FormEvent, useId, useState } from "react";
+
+import { useStartTraining, useStopTraining } from "../../api/hooks";
+import type { ModelInfo, TrainingStatus } from "../../api/types";
+import { Figure } from "../../charts/Figure";
+import { linear, niceTop, ticks } from "../../charts/scale";
+import { useActive } from "../../charts/useActive";
+import { duration, fixed, percent, plain, withUnit } from "../../domain/format";
+import { Button, ConfirmButton } from "../../ui/Button";
+import { Notice } from "../../ui/Notice";
+import { NumberField } from "../../ui/NumberField";
+import { Picker } from "../../ui/Picker";
+import { useSize } from "../../ui/useSize";
+
+const SCRATCH = "";
+
+/** Apprendre un nouveau modèle, d'ici. */
+export function TrainingForm({ models }: { models: readonly ModelInfo[] }) {
+  const id = useId();
+  const start = useStartTraining();
+  const [name, setName] = useState("");
+  const [steps, setSteps] = useState(20_000);
+  const [from, setFrom] = useState(models[0]?.id ?? SCRATCH);
+  const taken = models.some((model) => model.id === name.trim());
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    start.mutate({ name: name.trim(), steps, from: from === SCRATCH ? null : from });
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-3">
+      <div>
+        <label htmlFor={id} className="mb-0.5 block text-xs text-ink-2">
+          Nom du nouveau modèle
+        </label>
+        <input
+          id={id}
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          required
+          autoComplete="off"
+          spellCheck={false}
+          placeholder="loin-v3"
+          aria-invalid={taken}
+          className="h-[1.95rem] w-full rounded-sm border border-line-strong bg-page px-2.5 font-[540] placeholder:text-ink-3 focus:border-focus focus:outline-none max-sm:h-11"
+        />
+        {taken && <p className="mt-1 text-sm text-kill-ink">Il y a déjà un modèle de ce nom.</p>}
+      </div>
+      <Picker
+        label="Partir de"
+        value={from}
+        groups={[{ items: [{ value: SCRATCH, label: "Zéro" }, ...models.map((model) => ({ value: model.id, label: model.id }))] }]}
+        columns={3}
+        onChange={setFrom}
+      />
+      <NumberField label="Pas d’entraînement" value={steps} min={1000} max={1_000_000} step={1000} onChange={setSteps} />
+      <p className="text-sm text-ink-3">Partir d’un modèle existant demande bien moins de pas que partir de zéro.</p>
+      <Button type="submit" look="action" icon="play" className="w-full" disabled={name.trim() === "" || taken || start.isPending}>
+        Lancer l’entraînement
+      </Button>
+      {start.error && <Notice error>{start.error.message}</Notice>}
+    </form>
+  );
+}
+
+/** L'entraînement pendant qu'il tourne : où il en est, et son erreur qui descend. */
+export function TrainingLive({ training }: { training: TrainingStatus }) {
+  const stop = useStopTraining();
+  const { request, step, stepsPerSecond, loss, failure } = training;
+  const left = stepsPerSecond > 0 ? (request.steps - step) / stepsPerSecond : null;
+  return (
+    <section aria-labelledby="training" className="border-b border-line pb-5">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h2 id="training" className="text-lg">
+            {failure ? "L’entraînement de" : "Il apprend :"} {request.name}
+            {failure && " s’est arrêté"}
+          </h2>
+          <p className="tabular text-sm text-ink-2">
+            {request.from ? `Parti de ${request.from}. ` : "Parti de zéro. "}
+            {plain(step, 0)} pas sur {plain(request.steps, 0)}
+            {!failure && `, ${withUnit(fixed(stepsPerSecond, 0), "pas/s")}${left === null ? "" : `, encore ${duration(left)}`}`}.
+          </p>
+        </div>
+        {failure ? (
+          <Button onClick={() => stop.mutate()}>Fermer</Button>
+        ) : (
+          <ConfirmButton icon="stop" confirm="Arrêter et perdre ce qu’il a appris ?" onConfirm={() => stop.mutate()}>
+            Arrêter
+          </ConfirmButton>
+        )}
+      </div>
+      {failure && <Notice error className="mt-2">{failure}</Notice>}
+      {stop.error && <Notice error className="mt-2">{stop.error.message}</Notice>}
+      <div role="progressbar" aria-label="Avancement de l’entraînement" aria-valuenow={Math.round((step / request.steps) * 100)} aria-valuemin={0} aria-valuemax={100} aria-valuetext={percent(step / request.steps)} className="my-3 h-1.5 bg-press">
+        <div className="h-full origin-left bg-horizon transition-transform duration-300" style={{ transform: `scaleX(${step / request.steps})` }} />
+      </div>
+      {loss.length > 1 && <LossCurve loss={loss} steps={request.steps} />}
+    </section>
+  );
+}
+
+const HEIGHT = 190;
+const PLOT = { left: 34, top: 8, bottom: 22 };
+
+/** L'erreur saute d'un pas à l'autre : le trait clair en est la moyenne glissante, c'est elle qui se lit. */
+function smooth(loss: readonly (readonly [number, number])[]): number[] {
+  let running = loss[0]?.[1] ?? 0;
+  return loss.map(([, value], index) => (running += (value - running) * Math.max(0.06, 1 / (index + 1))));
+}
+
+function LossCurve({ loss, steps }: { loss: readonly [number, number][]; steps: number }) {
+  const [ref, { width }] = useSize<HTMLDivElement>();
+  const { active, read, area } = useActive(loss.length);
+  const averages = smooth(loss);
+  const top = niceTop(Math.max(...averages) * 1.1, 4);
+  const x = linear([0, steps], [PLOT.left, Math.max(PLOT.left + 1, width - 12)]);
+  const y = linear([0, top], [HEIGHT - PLOT.bottom, PLOT.top]);
+  const path = (values: readonly number[]) => values.map((value, index) => `${index === 0 ? "M" : "L"}${x(loss[index]?.[0] ?? 0).toFixed(1)} ${Math.max(PLOT.top, y(value)).toFixed(1)}`).join("");
+  const index = active ?? loss.length - 1;
+  const at = loss[index]?.[0] ?? 0;
+  const average = averages[index] ?? 0;
+  return (
+    <Figure title="L’erreur au fil des pas" note="Tant qu’elle descend, il apprend encore." readout={`Au pas ${plain(at, 0)} : ${fixed(average, 3)}.`}>
+      <div
+        ref={ref}
+        role="group"
+        aria-label={`Erreur, de ${fixed(averages[0] ?? 0, 2)} à ${fixed(averages.at(-1) ?? 0, 2)}`}
+        {...area}
+        onPointerMove={(event) => {
+          const step = linear([PLOT.left, Math.max(PLOT.left + 1, width - 12)], [0, steps])(event.clientX - event.currentTarget.getBoundingClientRect().left);
+          const next = loss.findIndex(([known]) => known >= step);
+          read(next < 0 ? loss.length - 1 : next);
+        }}
+        style={{ height: HEIGHT }}
+      >
+        {width > 0 && (
+          <svg width={width} height={HEIGHT} aria-hidden="true" className="tabular block text-xs">
+            {ticks(0, top, 4).map((mark) => (
+              <g key={mark}>
+                <path d={`M${PLOT.left} ${Math.round(y(mark)) + 0.5}H${width - 12}`} stroke={mark === 0 ? "var(--color-line-strong)" : "var(--color-line)"} />
+                <text x={PLOT.left - 6} y={y(mark)} textAnchor="end" dominantBaseline="central" className="fill-ink-3">
+                  {plain(mark)}
+                </text>
+              </g>
+            ))}
+            {ticks(0, steps, 6).map((mark) => (
+              <text key={mark} x={x(mark)} y={HEIGHT - 5} textAnchor={mark === steps ? "end" : "middle"} className="fill-ink-3">
+                {plain(mark, 0)}
+              </text>
+            ))}
+            <path d={path(loss.map(([, value]) => value))} stroke="var(--color-horizon)" strokeOpacity="0.35" fill="none" />
+            <path d={path(averages)} stroke="var(--color-horizon)" strokeWidth="2" strokeLinejoin="round" fill="none" />
+            {active !== null && <path d={`M${x(at)} ${PLOT.top}V${HEIGHT - PLOT.bottom}`} stroke="var(--color-ink-3)" />}
+            <circle cx={x(at)} cy={y(average)} r="4.5" fill="var(--color-ink)" stroke="var(--color-page)" strokeWidth="2" />
+          </svg>
+        )}
+      </div>
+    </Figure>
+  );
+}

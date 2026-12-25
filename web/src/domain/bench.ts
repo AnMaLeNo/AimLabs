@@ -1,4 +1,4 @@
-import type { AimHeight, BenchConfig, BenchStep, Case, CrossingSuccess, Headline, LabInfo, RunPlayer, RunSummary } from "../api/types";
+import type { AimHeight, BenchConfig, BenchStep, Case, CrossingSuccess, Headline, LabInfo, Rules, RunPlayer, RunSummary } from "../api/types";
 import { fixed, list, metres, percent, plain, plural, withUnit } from "./format";
 
 export type BenchKind = BenchConfig["kind"];
@@ -317,6 +317,29 @@ export function incomplete(bench: BenchConfig): string | null {
   if (bench.kind === "crossing" && bench.heights.length === 0) return "Choisis où passe le réticule sur le corps.";
   if (bench.kind === "aim" && bench.acquisitions === 0 && bench.trackingSpeeds.length === 0) return "Choisis des apparitions, un suivi, ou les deux.";
   return null;
+}
+
+export interface Objection {
+  text: string;
+  /** Ce qu'il faut changer aux règles pour la lever, et comment le dire sur un bouton. */
+  fix: { rules: Partial<Rules>; label: string } | null;
+  /** Rien ne pourrait réussir : autant ne pas lancer. */
+  blocking: boolean;
+}
+
+/** Ce qui gâcherait l'épreuve, dit avant de la lancer plutôt qu'après trois minutes. */
+export function objections(bench: BenchConfig, rules: Rules, bot: boolean): Objection[] {
+  const marksOnly = bench.kind === "crossing" && bench.success === "seen";
+  if (!bot)
+    return marksOnly
+      ? [{ text: "Sans bot, personne ne signale la cible. Lance un bot, ou juge les passages sur les balles.", fix: null, blocking: true }]
+      : [];
+  return [
+    !rules.fire && !marksOnly && { text: "Le bot n’a pas le droit de tirer : rien ne pourra réussir.", fix: { rules: { fire: true }, label: "L’autoriser à tirer" }, blocking: true },
+    !rules.look && bench.kind === "aim" && { text: "Le bot n’a pas le droit de tourner la vue : il ne rejoindra aucune cible.", fix: { rules: { look: true }, label: "L’autoriser à viser" }, blocking: true },
+    rules.truth && { text: "Le jeu dit au bot où sont les cibles. Le résultat servira à le mettre au point, il n’entrera pas au classement.", fix: { rules: { truth: false }, label: "Ne plus le lui dire" }, blocking: false },
+    rules.vision !== "native" && { text: "Son image est réduite : il passera l’épreuve avec ce handicap.", fix: { rules: { vision: "native" as const }, label: "Lui rendre l’image intacte" }, blocking: false },
+  ].filter((objection) => objection !== false);
 }
 
 // ------------------------------------------------------------------------------------------------ les résultats

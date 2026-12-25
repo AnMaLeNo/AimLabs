@@ -174,7 +174,8 @@ export function pastSessions(now: number, random: Random): BehaviorReport[] {
     const score = few ? null : 100 * Math.max(0, 1 - impossible - 0.5 * doubtful);
     const measures: Measure[] = (Object.keys(HUMAN) as MeasureId[]).map((id) => {
       const reference = HUMAN[id];
-      const value = few ? null : machine ? MACHINE[id] * random.between(0.9, 1.1) : Math.max(0, random.normal(reference.median, reference.spread * 0.75));
+      const most = id === "pressesOnTarget" ? 1 : Infinity;
+      const value = few ? null : Math.min(most, machine ? MACHINE[id] * random.between(0.9, 1.1) : Math.max(0, random.normal(reference.median, reference.spread * 0.75)));
       return { id, value, reference, deviation: value === null ? null : (value - reference.median) / reference.spread };
     });
     const away = measures.flatMap(({ deviation }) => (deviation === null ? [] : [Math.min(25, deviation ** 2)]));
