@@ -3,7 +3,7 @@
 use aimlabs_core::bench::{
     AimHeight, BenchConfig, BenchResult, Case, CrossingConfig, CrossingSeries, CrossingSpeeds, Headline, HeadlineUnit,
 };
-use aimlabs_core::run::{PlayerSummary, Run, RunSummary};
+use aimlabs_core::run::{PlayerSummary, Run, RunPlayer, RunSummary};
 use anyhow::Context;
 use clap::Args;
 
@@ -35,7 +35,7 @@ pub fn run(home: &Home, args: &RunsArgs) -> anyhow::Result<()> {
             }
             for run in runs {
                 let RunSummary { id, player, bench, headline, interrupted, .. } = &run;
-                let partial = if *interrupted { "  (interrompue)" } else { "" };
+                let partial = interrupted.as_ref().map_or(String::new(), |why| format!("  (interrompue : {why})"));
                 println!("{id}  {:<11} {:<14} {}{partial}", bench_name(bench), player_name(player), figure(headline));
             }
         }
@@ -45,9 +45,15 @@ pub fn run(home: &Home, args: &RunsArgs) -> anyhow::Result<()> {
 
 /// Ce qu'on veut lire à la fin d'une épreuve : le chiffre, puis de quoi le comprendre.
 pub fn print(run: &Run) {
-    let partial = if run.interrupted { ", interrompue" } else { "" };
+    let partial = run.interrupted.as_ref().map_or(String::new(), |why| format!(", interrompue : {why}"));
     println!("{} : {}{partial}", bench_name(&run.bench), figure(&run.headline));
     println!("  {}, {:.0} s, résultat {}", player_name(&PlayerSummary::from(&run.player)), run.seconds, run.id);
+    if let RunPlayer::Bot { values, .. } = &run.player
+        && !values.is_empty()
+    {
+        let values: Vec<String> = values.iter().map(|(id, value)| format!("{id}={value}")).collect();
+        println!("  réglages {}", values.join(" "));
+    }
     let conditions = &run.conditions;
     let [width, height] = conditions.view;
     println!("  {width}×{height} à {:.0} images/s, {}", conditions.fps, conditions.gpu);

@@ -39,14 +39,14 @@ use glam::DVec2;
 
 use crate::arena::Director;
 use crate::behavior::{Conditions, Recorder, RecordingChunk};
-use crate::bench::{BenchPlayer, Running};
+use crate::bench::{BenchPlayer, Interruption, Running};
 use crate::bot::{ImageGeometry, Truth};
 use crate::control::{BenchSnapshot, GameCommand, Stats};
 use crate::frames::Frames;
 use crate::params::ParamValue;
 use crate::player::{Stance, counts_to_turn};
 use crate::roster::Roster;
-use crate::settings::{Settings, Stage};
+use crate::settings::{Settings, Stage, WindowPlace};
 use crate::shape::Shape;
 use crate::stage;
 use crate::world::World;
@@ -70,6 +70,8 @@ pub struct Sim {
     /// Dans l'arène, ce qui fait jouer la cible.
     director: Option<Director>,
     bench: Option<Running>,
+    /// Une épreuve ne commence pas encore : ses modèles se chargent.
+    held: bool,
     /// Le premier pas a eu lieu : l'horloge du jeu est connue.
     started: bool,
     playing: bool,
@@ -96,6 +98,7 @@ impl Sim {
             world: World::new(),
             director: None,
             bench: None,
+            held: false,
             started: false,
             playing: false,
             armed: false,
@@ -165,8 +168,8 @@ impl Sim {
             GameCommand::SetRecording(recording) => self.change(|settings| settings.recording = recording),
             GameCommand::Reset => self.reset(),
             GameCommand::Arm(armed) => self.armed = armed,
-            GameCommand::StartBench { bench, oracle } => self.start_bench(bench, oracle)?,
-            GameCommand::StopBench => self.end_bench(true),
+            GameCommand::StartBench { bench, player } => self.start_bench(bench, player)?,
+            GameCommand::StopBench => self.end_bench(Some(Interruption::Stopped)),
             GameCommand::Resume
             | GameCommand::Pause
             | GameCommand::Quit
@@ -195,12 +198,12 @@ impl Sim {
         if name == self.bot.as_deref() {
             return;
         }
-        let was_there = self.bot.is_some();
-        self.bot = name.map(str::to_owned);
+        let left = std::mem::replace(&mut self.bot, name.map(str::to_owned));
         self.commands = CommandCount::default();
         self.world.gun.planned = None;
-        if was_there && self.bench.as_ref().is_some_and(|bench| bench.player() == BenchPlayer::Bot) {
-            self.end_bench(true);
+        if let Some(name) = left.filter(|_| self.bench.as_ref().is_some_and(|bench| bench.player() == BenchPlayer::Bot))
+        {
+            self.end_bench(Some(Interruption::BotLeft { name }));
         }
         self.call_roll();
         self.follow_recording();
@@ -247,17 +250,19 @@ impl Sim {
                 continue;
             }
 
-            if bench.is_some_and(|at| at <= next) {
+            // Un tir prévu passe avant tout ce qui arrive au même instant : la main du joueur simulé, qui bouge une fois par
+            // milliseconde, lui prendrait la cible.
+            if planned == Some(next) {
+                self.fire_as_planned();
+            } else if bench.is_some_and(|at| at <= next) {
                 let bench = self.bench.as_mut();
-                if bench.is_some_and(|bench| bench.run(&mut self.world, degrees_per_count)) {
-                    self.end_bench(false);
+                if bench.is_some_and(|bench| bench.run(&mut self.world)) {
+                    self.end_bench(None);
                 }
             } else if command == Some(next) {
                 if let Some(timed) = commands.next() {
                     self.obey(timed.command);
                 }
-            } else if planned == Some(next) {
-                self.fire_as_planned();
             } else if burst == Some(next) {
                 self.shoot(Shooter::Player);
             } else if rise.is_some_and(|at| at <= next) {
@@ -300,6 +305,11 @@ impl Sim {
         self.change(|settings| {
             settings.bot_params.insert(bot.to_owned(), values.clone());
         });
+    }
+
+    /// Retient où est la fenêtre du jeu : elle s'y rouvrira.
+    pub fn keep_window(&mut self, window: WindowPlace) {
+        self.change(|settings| settings.window = Some(window));
     }
 
     /// Ce que l'enregistreur a écrit depuis le dernier appel, à ajouter au fichier de la partie. À appeler de temps en
@@ -428,11 +438,13 @@ impl Sim {
         };
         self.world.player.start(Stance::Free, 0.0, 0.0);
         self.world.rebuild(scene);
+        self.recorder.cut(&self.world);
         self.stats = Stats::default();
     }
 
     fn reset(&mut self) {
         self.stats = Stats::default();
+        self.world.player.start(Stance::Free, 0.0, 0.0);
         for target in &mut self.world.scene.targets {
             target.stand_up();
         }
@@ -440,6 +452,7 @@ impl Sim {
             director.target_up(self.world.now);
         }
         self.world.look();
+        self.recorder.cut(&self.world);
     }
 
     /// Relève les cibles dont c'est l'heure.

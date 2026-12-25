@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::bench::BenchConfig;
+use crate::bench::{BenchConfig, BenchPlayer, Interruption};
 use crate::params::{ParamSpec, ParamValue};
 use crate::run::Latency;
 use crate::settings::{ArenaSettings, Controls, Display, Loadout, Network, RangeSettings, Rules, Settings, Stage};
@@ -26,19 +26,20 @@ pub enum GameCommand {
     SetDisplay(Display),
     SetNetwork(Network),
     SetRecording(bool),
-    /// Remet les cibles debout et les compteurs à zéro.
+    /// Ramène le joueur au départ, relève les cibles et remet les compteurs à zéro.
     Reset,
-    /// Arme ou désarme le programme de visée.
+    /// Arme ou désarme le bot.
     Arm(bool),
     SetBotParam {
         id: String,
         value: ParamValue,
     },
-    /// Remet les paramètres du programme connecté à leurs valeurs d'origine.
+    /// Remet les paramètres du bot connecté à leurs valeurs d'origine.
     ResetBotParams,
+    /// Celui qui doit la passer n'est pas toujours là : elle commence quand il y est, et que ses modèles sont chargés.
     StartBench {
         bench: BenchConfig,
-        oracle: bool,
+        player: BenchPlayer,
     },
     StopBench,
 }
@@ -50,19 +51,54 @@ pub enum GameCommand {
 pub struct GameSnapshot {
     pub settings: Settings,
     pub playing: bool,
+    /// Où est le joueur.
+    pub place: Place,
     /// Taille de l'image du joueur, en pixels.
     pub view: [u32; 2],
     /// Champ vertical de la vue, en degrés : [`crate::view::VERTICAL_FOV_DEGREES`].
     pub vertical_fov: f32,
     pub gpu: String,
     pub fps: f32,
+    /// Personne ne joue et aucun bot ne regarde : le jeu se repose à 60 images par seconde. Cette cadence ne dit rien de ce
+    /// dont il est capable.
+    pub resting: bool,
     pub stats: Stats,
     pub bot: Option<BotSnapshot>,
     pub bench: Option<BenchSnapshot>,
+    /// La dernière épreuve lancée, si elle s'est arrêtée avant la fin. Rien dès qu'une autre commence.
+    pub stopped: Option<StoppedBench>,
     /// Durée de la partie en cours d'enregistrement, en secondes.
     pub recording: Option<f32>,
-    /// Où un programme lancé sur une autre machine doit se connecter (`192.168.1.10:7777`), si c'est permis.
+    /// Où un bot lancé sur une autre machine doit se connecter (`192.168.1.10:7777`), si c'est permis.
     pub bot_addresses: Vec<String>,
+}
+
+/// Où est le joueur, vu de dessus. Au départ tout est à zéro, et il regarde vers les `z` négatifs.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export_to = "types.ts")]
+pub struct Place {
+    /// Mètres vers la droite.
+    pub x: f32,
+    /// Mètres vers l'arrière.
+    pub z: f32,
+    /// Où il regarde, en degrés : positif vers la gauche.
+    pub yaw: f32,
+}
+
+/// Une épreuve arrêtée avant la fin.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export_to = "types.ts")]
+pub struct StoppedBench {
+    /// Secondes depuis 1970.
+    #[ts(type = "number")]
+    pub at: u64,
+    pub bench: BenchConfig,
+    pub player: BenchPlayer,
+    pub why: Interruption,
+    /// Le résultat partiel qui en est gardé. Rien si elle n'avait encore rien mesuré.
+    pub run: Option<String>,
 }
 
 /// Les compteurs de la partie.
@@ -76,7 +112,7 @@ pub struct Stats {
     pub kills: u32,
 }
 
-/// Le programme de visée connecté.
+/// Le bot connecté.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export_to = "types.ts")]
@@ -119,8 +155,10 @@ pub struct BenchSnapshot {
 #[serde(tag = "kind", rename_all = "camelCase")]
 #[ts(export_to = "types.ts")]
 pub enum BenchStep {
-    /// Le programme n'est pas encore connecté.
+    /// Le bot n'est pas encore connecté.
     WaitingForBot,
+    /// Les modèles qu'elle montre se chargent : avant, elle ne montrerait que des mannequins.
+    Loading,
     /// Quelques secondes pour que tout se stabilise.
     Settling,
     Crossing {

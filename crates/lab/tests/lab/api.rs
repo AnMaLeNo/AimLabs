@@ -91,10 +91,13 @@ fn results_are_listed_read_and_removed() {
     let full: Run = world.client.get(&format!("/api/runs/{older}")).json();
     assert_eq!(full, Run { id: older.clone(), ..run(1_798_000_000, 0.5) });
     assert_eq!(list()[1], RunSummary::from(&full));
-    // La liste dit qui a joué, pas avec quels réglages.
-    let player = PlayerSummary::Bot { name: "Tireur".into(), version: "1".into(), remote: false };
-    assert_eq!(list()[1].player, player);
-    assert!(!world.client.get("/api/runs").text().contains("Confiance minimale"));
+    // La liste dit qui a joué, ce qu'il avait de changé et dans quelles conditions : de quoi ne classer ensemble que ce qui
+    // se compare. Les explications restent dans le résultat entier.
+    let line = &list()[1];
+    let changed = vec!["Confiance minimale : 0,35".into()];
+    assert_eq!(line.player, PlayerSummary::Bot { name: "Tireur".into(), version: "1".into(), changed, remote: false });
+    assert_eq!((line.view, line.gpu.as_str(), line.fps), ([1920, 1080], "Carte d'essai", 240.0));
+    assert!(!world.client.get("/api/runs").text().contains("il ne tire pas"));
 
     world.client.delete(&format!("/api/runs/{older}")).done();
     world.client.delete(&format!("/api/runs/{older}")).refusal(404);

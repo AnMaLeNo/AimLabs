@@ -248,7 +248,7 @@ export const DEFAULTS: { [K in BenchKind]: Config<K> } = {
   crossing: {
     kind: "crossing",
     success: "oneBullet",
-    speeds: { kind: "limit", passes: 24, slowest: 0.5, fastest: 400 },
+    speeds: { kind: "limit", passes: 24, slowest: 0.5, fastest: 1000 },
     distances: [5, 10, 20, 30],
     heights: ["chest"],
     target: "jett",
@@ -368,6 +368,8 @@ export function describeStep(step: BenchStep): string {
   switch (step.kind) {
     case "waitingForBot":
       return "En attente du bot";
+    case "loading":
+      return "Chargement des modèles";
     case "settling":
       return "Mise en place";
     case "crossing":

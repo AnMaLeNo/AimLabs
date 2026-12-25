@@ -204,11 +204,6 @@ impl Library {
         all(&self.held);
         all(&self.laid);
     }
-
-    /// Ce qui n'a pas pu être lu depuis le dernier appel : des phrases à montrer telles quelles.
-    pub fn take_troubles(&self) -> Vec<String> {
-        self.loader.take_troubles()
-    }
 }
 
 impl Shelf {

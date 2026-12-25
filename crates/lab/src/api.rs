@@ -61,6 +61,8 @@ pub struct WeaponInfo {
     /// Elle tire tant que le bouton est tenu.
     pub automatic: bool,
     pub shots_per_second: f32,
+    /// Jusqu'où elle touche, en mètres, si ce n'est pas une arme à feu : une épreuve la refuse.
+    pub reach: Option<f32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

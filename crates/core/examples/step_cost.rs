@@ -4,7 +4,7 @@ use std::f32::consts::{PI, TAU};
 use std::sync::Arc;
 use std::time::Instant;
 
-use aimlabs_core::bench::{BenchConfig, SituationsConfig};
+use aimlabs_core::bench::{BenchConfig, BenchPlayer, SituationsConfig};
 use aimlabs_core::bot::ImageGeometry;
 use aimlabs_core::control::GameCommand;
 use aimlabs_core::hit::Zone;
@@ -44,7 +44,7 @@ fn main() {
             let mut sim = Sim::new(roster(), Settings::default());
             let config = SituationsConfig { target: "agent-0".into(), ..SituationsConfig::default() };
             let bench = BenchConfig::Situations(config);
-            sim.apply(GameCommand::StartBench { bench, oracle: true }).expect("une épreuve jouable");
+            sim.apply(GameCommand::StartBench { bench, player: BenchPlayer::Oracle }).expect("une épreuve jouable");
             cost(sim, rate)
         });
         show(&format!("{name}, épreuve des situations"), costs);

@@ -57,7 +57,7 @@ cargo run --release -- runs                         # les résultats gardés
 
 ## Le bot sur une autre machine
 
-Dans les Réglages, autorise les programmes d'une autre machine ; l'interface donne l'adresse. Puis, là-bas, dans un clone du dépôt :
+Dans les Réglages, autorise les bots d'une autre machine ; l'interface donne l'adresse. Puis, là-bas, dans un clone du dépôt :
 
 ```sh
 cargo run --release -p debutant -- --game 192.168.1.10

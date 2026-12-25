@@ -1,6 +1,9 @@
 //! L'interface web : par-dessus la partie quand le système a une vue web à y poser, sinon dans le navigateur. Elle parle au
 //! jeu par le labo, jamais par ici : où qu'elle soit, c'est la même.
 
+use std::path::Path;
+#[cfg(any(target_os = "macos", windows))]
+use std::path::PathBuf;
 use std::process::Command;
 
 use aimlabs_lab::Served;
@@ -19,28 +22,35 @@ pub struct Page {
     browsing: bool,
     #[cfg(any(target_os = "macos", windows))]
     view: Option<View>,
+    /// Où la vue web range ses affaires.
+    #[cfg(any(target_os = "macos", windows))]
+    folder: PathBuf,
 }
 
 impl Page {
-    pub fn new(served: Option<Served>) -> Self {
+    pub fn new(served: Option<Served>, data_dir: &Path) -> Self {
+        #[cfg(not(any(target_os = "macos", windows)))]
+        let _ = data_dir;
         Self {
             served,
             open: false,
             browsing: false,
             #[cfg(any(target_os = "macos", windows))]
             view: None,
+            #[cfg(any(target_os = "macos", windows))]
+            folder: data_dir.join("webview"),
         }
     }
 
-    /// À chaque image : l'interface est ouverte, ou non. Vrai si elle est figée et que le joueur a frappé Échap pour en
-    /// sortir : c'est au jeu de reprendre la main.
+    /// À chaque image : l'interface est ouverte, ou non. Vrai si le joueur a frappé Échap pour en sortir et qu'elle ne s'en
+    /// occupera pas : c'est au jeu de reprendre la main.
     pub fn set_open(&mut self, open: bool, window: &Window) -> bool {
         let turns = open != std::mem::replace(&mut self.open, open);
         let Some(served) = &self.served else { return false };
         #[cfg(any(target_os = "macos", windows))]
         {
             if open && self.view.is_none() && !self.browsing {
-                self.view = View::create(window, &served.embedded_url);
+                self.view = View::create(window, &served.embedded_url, &self.folder);
             }
             if let Some(view) = &mut self.view {
                 view.set_shown(open, window);
@@ -78,6 +88,14 @@ impl Page {
         }
         #[cfg(not(any(target_os = "macos", windows)))]
         let _ = window;
+    }
+
+    /// La fenêtre est de nouveau devant : si l'interface est ouverte, le clavier est à elle.
+    pub fn take_keyboard(&self) {
+        #[cfg(windows)]
+        if let Some(view) = &self.view {
+            view.take_keyboard();
+        }
     }
 
     /// Échap vient d'être frappée dans notre fenêtre, où que soit le clavier.

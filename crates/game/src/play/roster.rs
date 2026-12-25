@@ -7,7 +7,7 @@ use aimlabs_assets::{Catalog, Error};
 use aimlabs_core::roster::{Roster, Weapon};
 use aimlabs_core::shape::Shape;
 
-/// Les armes à feu et la forme exacte de chaque personnage. Lire celle-ci prend du temps : les fils se les partagent.
+/// Les armes et la forme exacte de chaque personnage. Lire celle-ci prend du temps : les fils se les partagent.
 pub fn roster(catalog: &Catalog) -> Result<Roster, Error> {
     let todo = Mutex::new(catalog.agents.keys());
     let next = || todo.lock().ok()?.next();
@@ -35,6 +35,7 @@ pub fn roster(catalog: &Catalog) -> Result<Roster, Error> {
             shots_per_second: held.fire_rate,
             equip_seconds: held.equip_seconds,
             reload_seconds: held.reload_seconds,
+            range: held.reach().unwrap_or(Weapon::default().range),
         };
         Some((slug.clone(), weapon))
     });

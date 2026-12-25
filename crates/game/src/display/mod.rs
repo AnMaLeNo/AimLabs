@@ -44,6 +44,8 @@ pub struct Display {
     config: SurfaceConfiguration,
     /// La taille ou la synchronisation ont changé : c'est à dire au système.
     stale: bool,
+    /// La fenêtre n'a plus de taille : il n'y a rien à montrer, et rien à configurer.
+    hidden: bool,
     /// Temps entre deux images montrées, au moins, et l'instant de la dernière.
     gap: Duration,
     shown_at: Option<Instant>,
@@ -87,6 +89,7 @@ impl Display {
             surface,
             config,
             stale: true,
+            hidden: false,
         })
     }
 
@@ -97,6 +100,12 @@ impl Display {
         if scale != self.canvas.scale {
             self.canvas = Canvas::new(scale);
         }
+    }
+
+    /// Réduite, sous Windows, la fenêtre n'a plus de taille. Vulkan refuse alors de la reconfigurer, et chaque refus attend
+    /// que la carte graphique ait fini tout ce qu'elle fait : le bot en serait ralenti.
+    pub fn set_hidden(&mut self, hidden: bool) {
+        self.hidden = hidden;
     }
 
     /// Combien de fois par seconde l'écran se rafraîchit, s'il le dit.
@@ -116,6 +125,9 @@ impl Display {
     /// Montre l'image de la partie et le HUD, si l'écran a une image de libre ; sinon rend la main tout de suite. Vrai si
     /// le joueur verra cette image.
     pub fn show(&mut self, graphics: &Graphics, game: &ScreenTexture, hud: impl FnOnce() -> Hud) -> bool {
+        if self.hidden {
+            return false;
+        }
         let now = Instant::now();
         if !self.is_synchronized() && self.shown_at.is_some_and(|shown_at| now < shown_at + self.gap) {
             return false;
@@ -167,7 +179,7 @@ impl Display {
 
     /// Synchronisé, attend que l'écran ait une image de libre : une image de la partie pour une image d'écran.
     pub fn wait_for_turn(&mut self) {
-        if self.is_synchronized() {
+        if self.is_synchronized() && !self.hidden {
             self.turns.wait(SCREEN_PATIENCE);
         }
     }

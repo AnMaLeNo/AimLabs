@@ -57,7 +57,7 @@ mod tests {
     }
 
     fn seen_from(view: View, image: ImageGeometry) -> Frame {
-        Frame { id: 1, at: 0.0, view, on_target: None, image: Some(image) }
+        Frame { id: 1, at: 0.0, view, on_target: None, image: Some(image), marked: false }
     }
 
     /// Un carré de 384 pixels au milieu de l'écran, réduit de moitié.

@@ -129,7 +129,9 @@ fn heavy(started_at: u64) -> Run {
         success: true,
         on_target: vec![Span { from: -0.412_345, to: 0.387_654 }],
         seen: (0..6).map(|n| Span { from: n as f32 * 0.123, to: n as f32 * 0.123 + 0.061 }).collect(),
-        false_marks: vec![-0.512_34, 0.498_76],
+        beside: vec![Span { from: -0.512_34, to: -0.498_76 }],
+        right_marks: 41,
+        wrong_marks: 0,
         shots: vec![CrossingShot { at: 0.012_34, delay_ms: Some(21.37), hit: Some(Zone::Body) }],
         first_mark_ms: Some(14.2),
     };

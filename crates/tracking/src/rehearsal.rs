@@ -3,7 +3,7 @@
 //! deux fois le même résultat.
 
 use aimlabs_bridge::{Angles, BotCommand, ImageGeometry, TimedCommand, Viewpoint, Zone};
-use aimlabs_core::bench::{BenchConfig, BenchOutcome};
+use aimlabs_core::bench::{BenchConfig, BenchOutcome, BenchPlayer};
 use aimlabs_core::control::GameCommand;
 use aimlabs_core::roster::Roster;
 use aimlabs_core::settings::Settings;
@@ -58,7 +58,7 @@ pub fn rehearse(
     let mut sim = Sim::new(roster.clone(), Settings::default());
     sim.set_playing(true);
     sim.bot_connected(Some("répétition"));
-    sim.apply(GameCommand::StartBench { bench, oracle: false }).expect("une épreuve qui peut se jouer");
+    sim.apply(GameCommand::StartBench { bench, player: BenchPlayer::Bot }).expect("une épreuve qui peut se jouer");
 
     let mut chance = Pcg64Mcg::seed_from_u64(1);
     let mut now = 0.0;

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::bench::{BenchConfig, BenchResult, Headline};
+use crate::bench::{BenchConfig, BenchResult, Headline, Interruption};
 use crate::params::{ParamSpec, ParamValue};
 use crate::settings::Rules;
 
@@ -23,8 +23,9 @@ pub struct Run {
     pub bench: BenchConfig,
     pub result: BenchResult,
     pub headline: Headline,
-    /// L'épreuve a été arrêtée avant la fin : le résultat est partiel et n'entre pas au classement.
-    pub interrupted: bool,
+    /// Pourquoi l'épreuve s'est arrêtée avant la fin, s'il y a lieu : le résultat est alors partiel et n'entre pas au
+    /// classement.
+    pub interrupted: Option<Interruption>,
 }
 
 /// Qui a passé l'épreuve.
@@ -95,18 +96,31 @@ pub struct RunSummary {
     pub seconds: f32,
     pub player: PlayerSummary,
     pub rules: Rules,
+    /// Taille de l'image du joueur, en pixels.
+    pub view: [u32; 2],
+    pub gpu: String,
+    /// Images par seconde du jeu pendant l'épreuve. Un bot voit une cible d'autant plus tôt qu'il y en a : deux résultats ne se
+    /// comparent que si ce nombre est à peu près le même.
+    pub fps: f32,
     pub bench: BenchConfig,
     pub headline: Headline,
-    pub interrupted: bool,
+    pub interrupted: Option<Interruption>,
 }
 
-/// Qui a passé l'épreuve, en une ligne : ses paramètres sont dans le résultat entier.
+/// Qui a passé l'épreuve, en une ligne. Deux lignes égales ont été obtenues par le même programme, réglé pareil.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 #[ts(export_to = "types.ts")]
 pub enum PlayerSummary {
     Human,
-    Bot { name: String, version: String, remote: bool },
+    Bot {
+        name: String,
+        version: String,
+        /// Ses réglages qui n'étaient pas ceux d'origine, en clair et dans l'ordre où il les déclare : « Tirer : oui ».
+        changed: Vec<String>,
+        /// Il tournait sur une autre machine.
+        remote: bool,
+    },
     Oracle,
 }
 
@@ -114,8 +128,13 @@ impl From<&RunPlayer> for PlayerSummary {
     fn from(player: &RunPlayer) -> Self {
         match player {
             RunPlayer::Human => Self::Human,
-            RunPlayer::Bot { name, version, remote, .. } => {
-                Self::Bot { name: name.clone(), version: version.clone(), remote: *remote }
+            RunPlayer::Bot { name, version, params, values, remote } => {
+                let changed = |spec: &ParamSpec| {
+                    let value = values.get(&spec.id).filter(|value| **value != spec.default)?;
+                    Some(spec.told(value))
+                };
+                let changed = params.iter().filter_map(changed).collect();
+                Self::Bot { name: name.clone(), version: version.clone(), changed, remote: *remote }
             }
             RunPlayer::Oracle => Self::Oracle,
         }
@@ -130,9 +149,52 @@ impl From<&Run> for RunSummary {
             seconds: run.seconds,
             player: PlayerSummary::from(&run.player),
             rules: run.conditions.rules,
+            view: run.conditions.view,
+            gpu: run.conditions.gpu.clone(),
+            fps: run.conditions.fps,
             bench: run.bench.clone(),
             headline: run.headline,
-            interrupted: run.interrupted,
+            interrupted: run.interrupted.clone(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::params::ParamKind;
+
+    /// Le classement ne met ensemble que des lignes égales : un réglage changé, ou une autre machine, en font d'autres.
+    #[test]
+    fn two_lines_are_equal_when_the_same_bot_was_set_the_same() {
+        let toggle = |id: &str, label: &str, on| ParamSpec {
+            id: id.into(),
+            label: label.into(),
+            help: String::new(),
+            kind: ParamKind::Toggle,
+            default: ParamValue::Toggle(on),
+            key: None,
+        };
+        let line = |aim: bool, fire: bool, remote: bool| {
+            PlayerSummary::from(&RunPlayer::Bot {
+                name: "Débutant".into(),
+                version: "0.1.0".into(),
+                params: vec![toggle("aim", "Viser", true), toggle("fire", "Tirer", false)],
+                values: BTreeMap::from([
+                    ("aim".into(), ParamValue::Toggle(aim)),
+                    ("fire".into(), ParamValue::Toggle(fire)),
+                    ("gone".into(), ParamValue::Number(3.0)),
+                ]),
+                remote,
+            })
+        };
+        let changed =
+            |line: PlayerSummary| if let PlayerSummary::Bot { changed, .. } = line { changed } else { vec![] };
+        assert_eq!(changed(line(true, false, false)), [""; 0]);
+        assert_eq!(changed(line(true, true, false)), ["Tirer : oui"]);
+        assert_eq!(changed(line(false, true, false)), ["Viser : non", "Tirer : oui"]);
+        assert_eq!(line(true, true, false), line(true, true, false));
+        assert_ne!(line(true, true, false), line(true, false, false));
+        assert_ne!(line(true, true, false), line(true, true, true));
     }
 }
