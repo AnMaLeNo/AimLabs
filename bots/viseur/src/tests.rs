@@ -1,7 +1,7 @@
 //! Les épreuves, jouées en temps simulé : ce que voit le détecteur est calculé, le reste est la vraie simulation.
 
 use aimlabs_bridge::{Angles, BotCommand, ImageGeometry, Viewpoint, Zone};
-use aimlabs_core::bench::{AimConfig, AimResult, BenchConfig, BenchOutcome, BenchResult, SituationsConfig};
+use aimlabs_core::bench::{AimConfig, AimResult, BenchConfig, BenchOutcome, BenchResult};
 use aimlabs_core::roster::Roster;
 use aimlabs_tracking::rehearsal::{Conditions, rehearse};
 use aimlabs_tracking::{Part, Sighting};
@@ -120,11 +120,5 @@ fn measure() {
             let share = 100.0 * track.on_target;
             println!("  à {} m/s : dessus {share:.1} % du temps, écart moyen {:.3}°", track.speed, track.mean_error);
         }
-    }
-    let outcome = sit(BenchConfig::Situations(SituationsConfig::default()), SHARED_CARD, BODY);
-    println!("situations, corps : {:.0} %", 100.0 * outcome.headline.value);
-    let BenchResult::Situations(result) = outcome.result else { panic!() };
-    for trial in result.trials.iter().filter(|trial| !trial.success) {
-        println!("  raté : {trial:?}");
     }
 }
