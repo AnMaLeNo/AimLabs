@@ -46,8 +46,8 @@ fn fogged(color: vec3f, world: vec3f) -> vec3f {
     return mix(view.horizon, color, exp(-view.fog * distance(world, view.eye)));
 }
 
-// De la lumière à la couleur de l'écran, par la courbe ACES ajustée par Stephen Hill, puis un grain d'un demi-niveau qui
-// efface les bandes des dégradés.
+// De la lumière à la couleur de l'écran, par la courbe ACES ajustée par Stephen Hill (à l'exposition 0,6, une lumière de 1 y
+// entre telle quelle, comme dans three.js), puis un grain d'un demi-niveau qui efface les bandes des dégradés.
 fn shown(light: vec3f, pixel: vec2f) -> vec3f {
     let exposed = mat3x3f(
         0.59719, 0.07600, 0.02840,
