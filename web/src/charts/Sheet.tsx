@@ -105,6 +105,11 @@ function Row({ row, y, x, domain, labelWidth, width }: { row: SheetRow; y: numbe
           <Beyond key={index} mark={mark} x={x(inside(mark.at))} y={y} side={mark.at > high ? 1 : -1} />
         ),
       )}
+      {row.remark && (
+        <text x={x(inside(Math.max(0, ...row.body.map(({ to }) => to)))) + 9} y={y} dominantBaseline="central" className="fill-ink-3 stroke-page [paint-order:stroke]" strokeWidth="4">
+          {row.remark}
+        </text>
+      )}
       <text x={width} y={y} textAnchor="end" dominantBaseline="central" className={row.success ? "fill-ink" : "fill-ink-3"}>
         {row.note}
       </text>

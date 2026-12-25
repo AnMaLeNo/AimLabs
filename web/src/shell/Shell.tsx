@@ -1,9 +1,7 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router";
 
-import { useCommand, useLab, useLive, useLiveStore, useRuns } from "../api/hooks";
-import { RequestError } from "../api/http";
+import { useCommand, useKeptUpToDate, useLab, useLive, useLiveStore, useLocked } from "../api/hooks";
 import { useEscapeListener } from "../ui/escape";
 import { watchLayout } from "../ui/layout";
 import { useAwake } from "../ui/useAwake";
@@ -16,12 +14,11 @@ export function Shell() {
   const { pathname } = useLocation();
   const page = PAGES.findLast(({ path }) => (path === "/" ? pathname === "/" : pathname.startsWith(path)));
   const unreachable = useLive(({ ready, connection }) => !ready && connection === "lost");
-  const { error } = useLab();
-  const locked = error instanceof RequestError && error.status === 401;
+  const locked = useLocked();
   useLiveConnection();
   useEmbedding();
   useKeyboard();
-  useFreshLists();
+  useKeptUpToDate();
 
   useEffect(() => {
     document.title = page && page.path !== "/" ? `${page.name}, AimLabs` : "AimLabs";
@@ -32,7 +29,7 @@ export function Shell() {
       <TopBar />
       <Strip />
       <main className="min-h-0 overflow-y-auto overscroll-contain bg-page">
-        {locked ? <Locked reason={error.message} /> : unreachable ? <Unreachable /> : <Outlet />}
+        {locked ? <Locked reason={locked} /> : unreachable ? <Unreachable /> : <Outlet />}
       </main>
       <BottomBar />
     </div>
@@ -55,7 +52,7 @@ const isReload = ({ key, ctrlKey, metaKey }: KeyboardEvent) => key === "F5" || (
 
 /** Dans la fenêtre du jeu, la page laisse deviner la scène et ne se conduit pas comme un navigateur. */
 function useEmbedding() {
-  const embedded = useLab().data?.embedded ?? false;
+  const embedded = useLab()?.embedded ?? false;
   useEffect(() => {
     document.documentElement.toggleAttribute("data-embedded", embedded);
     if (!embedded) return;
@@ -76,7 +73,7 @@ function useKeyboard() {
   const navigate = useNavigate();
   const live = useLiveStore();
   const command = useCommand();
-  const embedded = useLab().data?.embedded ?? false;
+  const embedded = useLab()?.embedded ?? false;
 
   useEscapeListener(() => {
     const snapshot = live.getState().snapshot;
@@ -95,23 +92,4 @@ function useKeyboard() {
     return () => window.removeEventListener("keydown", listener);
   }, []);
   useEffect(watchLayout, []);
-}
-
-/** Relit ce qui est gardé quand le direct dit que cela a changé, et chaque fois qu'il se rebranche. */
-function useFreshLists() {
-  const queries = useQueryClient();
-  const live = useLiveStore();
-  const { data: runs } = useRuns();
-  const connection = useLive((state) => state.connection);
-  const lastRun = useLive((state) => state.lastRun);
-
-  useEffect(() => {
-    if (runs) live.noteRuns(runs);
-  }, [live, runs]);
-  useEffect(() => {
-    if (lastRun) void queries.invalidateQueries({ queryKey: ["runs"] });
-  }, [queries, lastRun]);
-  useEffect(() => {
-    if (connection === "open") void queries.invalidateQueries();
-  }, [queries, connection]);
 }

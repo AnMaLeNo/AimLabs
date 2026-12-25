@@ -31,6 +31,10 @@ npm run captures    # une image de chaque page, à trois tailles, dans tous ses 
 message à l'autre quand leur contenu n'a pas bougé ; un composant lit une petite partie de l'état avec `useLive` et ne
 se redessine que si elle change. Cachée (dans la fenêtre du jeu, pendant qu'on joue), la page ferme ses connexions.
 
+**Rien n'est deviné, rien n'est relu à intervalles.** Le nombre d'essais et la durée d'une épreuve viennent du jeu
+(`POST /api/bench/plan`). Un résultat ou une partie qui vient d'être gardé s'annonce par le direct et prend sa place dans
+la liste ; après une coupure, dont les annonces ne sont pas rejouées, tout se relit (`useKeptUpToDate`).
+
 **Un réglage répond tout de suite.** `useSection` montre la valeur demandée sans attendre, n'envoie que la dernière
 quand elles se suivent, et revient à celle du jeu, avec la raison, s'il la refuse.
 

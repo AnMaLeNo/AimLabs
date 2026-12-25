@@ -2,11 +2,15 @@ import { replaceEqualDeep } from "@tanstack/react-query";
 
 import { messageOf } from "./http";
 import type { Section } from "./sections";
-import type { BenchStep, BotProgram, DetectorOverview, GameCommand, GameSnapshot, Latency, LiveMessage, LogLine, RunSummary } from "./types";
+import type { BenchStep, BotProgram, DetectorOverview, GameCommand, GameSnapshot, LabInfo, Latency, LiveMessage, LogLine, RunSummary } from "./types";
 
 export type Connection = "connecting" | "open" | "lost";
 
+/** Ce qui vient d'être gardé, ou jugé autrement : des évènements, pas des états. */
+export type News = Extract<LiveMessage, { kind: "runSaved" | "sessionSaved" }>;
+
 export interface LiveState {
+  /** `open` : le labo a parlé, et tout ce qu'il annonce désormais nous arrivera. */
   connection: Connection;
   /** Quand le prochain essai de connexion aura lieu (horloge de la page). */
   retryAt: number | null;
@@ -17,6 +21,7 @@ export interface LiveState {
    * Les morceaux qui n'ont pas changé d'un message à l'autre restent les mêmes objets.
    */
   snapshot: GameSnapshot | null;
+  lab: LabInfo | null;
   programs: BotProgram[] | null;
   log: LogLine[];
   detector: DetectorOverview | null;
@@ -72,6 +77,8 @@ const LOG_LINES = 2000;
 export class Live {
   /** Le trajet des décisions depuis une minute, hors de l'état : seul le tracé qui le montre le lit. */
   readonly latencies: LatencySample[] = [];
+  /** Tout ce que le labo a annoncé depuis que la page est ouverte, dans l'ordre. */
+  readonly news: News[] = [];
 
   #outlets: LiveOutlets;
   #state: LiveState = {
@@ -79,6 +86,7 @@ export class Live {
     retryAt: null,
     ready: false,
     snapshot: null,
+    lab: null,
     programs: null,
     log: [],
     detector: null,
@@ -91,6 +99,7 @@ export class Live {
   #newestRun: number | null = null;
   #pending = new Map<string, Pending>();
   #listeners = new Set<() => void>();
+  #readers = new Set<(news: News) => void>();
   #socket: WebSocket | null = null;
   #retry: ReturnType<typeof setTimeout> | undefined;
   #attempts = 0;
@@ -108,15 +117,17 @@ export class Live {
     return () => this.#listeners.delete(listener);
   };
 
+  /** Lit chaque nouvelle, une par une : deux qui se suivent ne se confondent pas, comme le feraient deux états. */
+  onNews(reader: (news: News) => void): () => void {
+    this.#readers.add(reader);
+    return () => this.#readers.delete(reader);
+  }
+
   start(): void {
     clearTimeout(this.#retry);
     const socket = this.#outlets.open();
     this.#socket = socket;
     this.#blind = true;
-    socket.onopen = () => {
-      this.#attempts = 0;
-      this.#publish({ connection: "open", retryAt: null });
-    };
     socket.onmessage = (event) => this.receive(JSON.parse(String(event.data)) as LiveMessage);
     socket.onclose = () => {
       if (this.#socket !== socket) return;
@@ -148,7 +159,14 @@ export class Live {
   }
 
   receive(message: LiveMessage): void {
+    if (this.#state.connection !== "open") {
+      this.#attempts = 0;
+      this.#publish({ connection: "open", retryAt: null });
+    }
     switch (message.kind) {
+      case "lab":
+        this.#publish({ lab: replaceEqualDeep(this.#state.lab, message.info) });
+        break;
       case "game":
         this.#receiveGame(message.snapshot);
         break;
@@ -160,7 +178,11 @@ export class Live {
         break;
       case "runSaved":
         if (this.#newestRun !== null) this.#newestRun = Math.max(this.#newestRun, message.run.startedAt);
+        this.#tell(message);
         this.#publish({ lastRun: message.run });
+        break;
+      case "sessionSaved":
+        this.#tell(message);
         break;
       case "detector":
         this.#publish({ detector: replaceEqualDeep(this.#state.detector, message.overview) });
@@ -231,6 +253,11 @@ export class Live {
     if (finished === 0) return trail;
     const succeeded = after.succeeded - before.succeeded;
     return [...trail, ...Array.from({ length: finished }, (_, index) => ({ step: before.step, success: index < succeeded }))];
+  }
+
+  #tell(news: News): void {
+    this.news.push(news);
+    for (const reader of this.#readers) reader(news);
   }
 
   #merged(): GameSnapshot | null {

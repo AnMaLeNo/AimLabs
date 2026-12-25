@@ -44,7 +44,7 @@ function Distances({ values, onChange }: { values: readonly number[]; onChange(v
 }
 
 function Actors({ target, weapon, seed, onChange }: { target: string; weapon?: string; seed?: number; onChange(change: { target?: string; weapon?: string; seed?: number }): void }) {
-  const lab = useLab().data;
+  const lab = useLab();
   return (
     <div className="grid max-w-[34rem] grid-cols-3 gap-2.5 max-sm:grid-cols-2">
       <Picker label="Cible" value={target} groups={agentGroups(lab?.agents ?? [])} columns={5} onChange={(next) => onChange({ target: next })} />

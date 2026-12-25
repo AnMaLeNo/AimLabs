@@ -75,7 +75,7 @@ export function TerrainPanel() {
 type Emphasis = (what: "distance" | "size" | null) => void;
 
 function RangeControls({ onEmphasis }: { onEmphasis: Emphasis }) {
-  const lab = useLab().data;
+  const lab = useLab();
   const { value: range, set, refusal } = useRange();
   if (!range) return null;
   const show = (what: "distance" | "size") => (editing: boolean) => onEmphasis(editing ? what : null);
@@ -94,7 +94,7 @@ function RangeControls({ onEmphasis }: { onEmphasis: Emphasis }) {
 }
 
 function ArenaControls({ onEmphasis }: { onEmphasis: Emphasis }) {
-  const lab = useLab().data;
+  const lab = useLab();
   const { value: arena, set, refusal } = useArena();
   if (!arena) return null;
   const acts = activeActs(arena.acts);

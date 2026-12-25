@@ -24,6 +24,8 @@ export interface SheetRow {
   marks: readonly SheetMark[];
   /** À droite : le chiffre à retenir. */
   note: string;
+  /** Sur la ligne même, quand rien ne s'y dessine : pourquoi. */
+  remark: string | null;
   /** L'essai raconté en une phrase, montré quand on le pointe. */
   story: string;
 }

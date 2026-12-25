@@ -3,11 +3,12 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
 import { WebSocket, WebSocketServer } from "ws";
 
-import type { GameCommand, LiveMessage, ReferenceChoice, TrainingRequest } from "../src/api/types.ts";
+import type { BenchConfig, GameCommand, LiveMessage, ReferenceChoice, TrainingRequest } from "../src/api/types.ts";
 import { FakeLab, Refused, type Scenario, SCENARIOS } from "./lab.ts";
 import { drawVision } from "./vision.ts";
 
 const EMBEDDED = "aimlabs-embedded";
+const isEmbedded = (request: IncomingMessage) => request.headers.cookie?.includes(EMBEDDED) ?? false;
 
 /**
  * Un faux labo, le temps du développement : la même API que le vrai, des données plausibles et vivantes. Il ne part
@@ -22,10 +23,11 @@ export function fakeLab(): Plugin {
     apply: "serve",
     configureServer(server) {
       if (process.env.VITEST) return;
-      const live = new Set<WebSocket>();
+      /** Ceux qui suivent le direct, et s'ils sont dans la fenêtre du jeu. */
+      const live = new Map<WebSocket, boolean>();
       const vision = new Set<WebSocket>();
       const broadcast = (message: LiveMessage) => {
-        for (const socket of live) socket.send(JSON.stringify(message));
+        for (const [socket, embedded] of live) socket.send(JSON.stringify(message.kind === "lab" ? { ...message, info: { ...message.info, embedded } } : message));
       };
       const lab = new FakeLab(broadcast);
 
@@ -47,10 +49,15 @@ export function fakeLab(): Plugin {
           return;
         }
         sockets.handleUpgrade(request, socket, head, (opened) => {
-          const group = path === "/api/live" ? live : vision;
-          group.add(opened);
-          opened.on("close", () => group.delete(opened));
-          if (group === live) for (const message of lab.greeting()) opened.send(JSON.stringify(message));
+          if (path === "/api/vision") {
+            vision.add(opened);
+            opened.on("close", () => vision.delete(opened));
+            return;
+          }
+          const embedded = isEmbedded(request);
+          live.set(opened, embedded);
+          opened.on("close", () => live.delete(opened));
+          for (const message of lab.greeting(embedded)) opened.send(JSON.stringify(message));
         });
       });
       server.httpServer?.on("close", () => {
@@ -65,7 +72,7 @@ export function fakeLab(): Plugin {
       });
       server.middlewares.use("/api", (request, response) => {
         void answer(lab, request, (scenario) => {
-          if (scenario === "coupe") for (const socket of [...live, ...vision]) socket.terminate();
+          if (scenario === "coupe") for (const socket of [...live.keys(), ...vision]) socket.terminate();
         })
           .then((body) => send(response, 200, body))
           .catch((error: unknown) => send(response, error instanceof Refused ? error.status : 500, { message: error instanceof Error ? error.message : String(error) }));
@@ -97,9 +104,11 @@ async function answer(lab: FakeLab, request: IncomingMessage, changed: (scenario
 
   switch (`${method} /${first}`) {
     case "GET /lab":
-      return lab.info(request.headers.cookie?.includes(EMBEDDED) ?? false);
+      return lab.info(isEmbedded(request));
     case "POST /game":
       return lab.command(body as GameCommand);
+    case "POST /bench":
+      return lab.plan(body as BenchConfig);
     case "POST /bots":
       return second === "stop" ? lab.stop() : lab.start(second);
     case "GET /runs":

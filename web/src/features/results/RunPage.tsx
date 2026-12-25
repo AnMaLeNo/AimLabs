@@ -1,9 +1,10 @@
 import { Link, useNavigate, useParams } from "react-router";
 
 import { useDeleteRun, useRun, useRuns } from "../../api/hooks";
-import type { BenchConfig, BenchResult, Run, RunSummary } from "../../api/types";
+import type { Run, RunSummary } from "../../api/types";
 import { BENCH_TEXTS, benchKey, counts, headlineBound, headlineName, headlineText, playerName } from "../../domain/bench";
 import { duration, plural, when } from "../../domain/format";
+import { sightOf } from "../../domain/plan";
 import { buttonClass, ConfirmButton } from "../../ui/Button";
 import { Icon } from "../../ui/icons";
 import { Empty, Notice } from "../../ui/Notice";
@@ -34,7 +35,7 @@ function RunSheet({ run }: { run: Run }) {
       <Reservations run={run} />
       <div className="mt-5 grid gap-x-9 gap-y-8 lg:grid-cols-[minmax(0,1fr)_17rem]">
         <div className="min-w-0">
-          <ResultView bench={run.bench} result={run.result} />
+          <ResultView run={run} />
         </div>
         <aside className="grid content-start gap-6 sm:max-lg:grid-cols-3">
           <Neighbours run={run} />
@@ -48,10 +49,10 @@ function RunSheet({ run }: { run: Run }) {
   );
 }
 
-function ResultView({ bench, result }: { bench: BenchConfig; result: BenchResult }) {
+function ResultView({ run: { bench, result, conditions } }: { run: Run }) {
   if (bench.kind === "crossing" && result.kind === "crossing") return <CrossingView result={result} bench={bench} />;
   if (result.kind === "situations") return <SituationsView result={result} />;
-  if (result.kind === "aim") return <AimView result={result} />;
+  if (result.kind === "aim") return <AimView result={result} sight={sightOf(conditions)} />;
   return null;
 }
 

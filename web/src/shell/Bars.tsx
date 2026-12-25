@@ -89,7 +89,7 @@ function Pulse() {
 /** Qui tient la souris : le jeu, ou l'interface. */
 function Hand() {
   const playing = useLive(({ snapshot, connection }) => (connection === "lost" ? null : (snapshot?.playing ?? null)));
-  const embedded = useLab().data?.embedded ?? false;
+  const embedded = useLab()?.embedded ?? false;
   const command = useCommand();
   // Une épreuve ne se met pas en pause : elle s'arrête, et le bouton est juste en dessous.
   const taken = useBenchRunning();

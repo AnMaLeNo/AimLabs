@@ -1,4 +1,4 @@
-import type { Case, Path, RangeSettings } from "../api/types";
+import type { Acquisition, Case, Path, RangeSettings, RunConditions } from "../api/types";
 
 /** Un point du sol, en mètres depuis le joueur : `x` vers sa droite, `ahead` devant lui. */
 export interface Point {
@@ -185,7 +185,17 @@ export function arenaExtent(distance: number): Extent {
 
 // ------------------------------------------------------------------------------------------------ la vitrine
 
+/** Là où `core` aligne les personnages, et la scène les armes. */
 export const SHOWCASE = { agents: { ahead: 12, spacing: 2 }, weapons: { ahead: 6, spacing: 1.1 } } as const;
+
+/** Posés au sol avec les armes, mais ils ne se tiennent pas : le labo n'en parle pas, et ils prennent leur place. */
+export const LAID_ONLY: Readonly<Record<string, string>> = { spike: "Spike", "veto-fp-ult": "Ultime de Veto" };
+
+/** Où est chaque chose de la rangée d'armes, en mètres vers la droite. La scène la range par nom court. */
+export function weaponPlaces(weapons: readonly string[]): Map<string, number> {
+  const row = [...weapons, ...Object.keys(LAID_ONLY)].sort();
+  return new Map(row.map((slug, index) => [slug, placeInRow(index, row.length, SHOWCASE.weapons.spacing)]));
+}
 
 /** La place d'un objet dans une rangée centrée devant le joueur. */
 export function placeInRow(index: number, count: number, spacing: number): number {
@@ -207,9 +217,25 @@ export function halfAngle(pixels: number, viewHeight: number, verticalFov: numbe
   return Math.atan(pixels / 2 / focal);
 }
 
-/** Le trajet sort-il de ce que voit le bot, quand le joueur regarde droit devant ? La cible fait un demi-mètre de large. */
+/** Le champ vertical du jeu, en degrés. Le même pour tous : un résultat ne le redit pas. */
+export const VERTICAL_FOV = 75;
+
+/** Jusqu'à combien de degrés du réticule un bot regardait, pendant une épreuve. `null` : ce n'est pas un bot qui jouait. */
+export function sightOf({ region, view }: Pick<RunConditions, "region" | "view">): number | null {
+  return region && (halfAngle(region[0], view[1], VERTICAL_FOV) * 180) / Math.PI;
+}
+
+/** La moitié de la largeur d'une personne, bras compris, en mètres. */
+const HALF_BODY = 0.3;
+
+/** Une cible à `angle` degrés du réticule était-elle entièrement hors de ce que le bot regardait ? */
+export function isOutOfSight({ angle, distance }: Pick<Acquisition, "angle" | "distance">, sight: number | null): boolean {
+  return sight !== null && angle - (Math.atan(HALF_BODY / distance) * 180) / Math.PI > sight;
+}
+
+/** Le trajet sort-il de ce que voit le bot, quand le joueur regarde droit devant ? */
 export function leavesSight({ path, size, distance }: RangeSettings, angle: number): boolean {
   const length = pathLength(path, size);
   const wide = Math.tan(angle);
-  return Array.from({ length: 65 }, (_, index) => positionOnPath(path, size, (length * index) / 64)).some(({ x, ahead }) => Math.abs(x) + 0.25 > wide * (distance + ahead));
+  return Array.from({ length: 65 }, (_, index) => positionOnPath(path, size, (length * index) / 64)).some(({ x, ahead }) => Math.abs(x) + HALF_BODY > wide * (distance + ahead));
 }
