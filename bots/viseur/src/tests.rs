@@ -107,6 +107,13 @@ fn it_goes_to_the_nearest_and_does_not_change_its_mind() {
 }
 
 #[test]
+fn whoever_is_seen_only_once_does_not_turn_the_view() {
+    // Le temps d'une image, le détecteur prend la main du joueur pour quelqu'un.
+    let seen = play(HEAD, 30, |image| if image == 10 { vec![25.0] } else { Vec::new() });
+    assert!(seen.iter().all(|(_, decision)| decision.aim.is_none()), "{seen:?}");
+}
+
+#[test]
 #[ignore = "mesure longue : ce que vaut un changement, sans carte graphique"]
 fn measure() {
     for (name, tuning) in [("corps", BODY), ("tête", HEAD)] {
