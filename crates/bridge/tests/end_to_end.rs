@@ -136,11 +136,12 @@ impl Raw {
 #[test]
 fn a_program_introduces_itself_and_receives_images() {
     let (server, clock) = server();
-    assert!(server.status().is_none() && server.view(SCREEN, FOCAL).is_none());
+    assert!(server.status().is_none() && server.bot_name().is_none() && server.view(SCREEN, FOCAL).is_none());
     let mut game = bot(&server).toggle("fire", "Tirer", "", true).connect().unwrap();
     until("connecté", || server.is_connected());
     let status = server.status().unwrap();
     assert_eq!((status.name.as_str(), status.version.as_str(), status.remote), ("Essai", "1.0", false));
+    assert_eq!(server.bot_name().as_deref(), Some("Essai"));
     assert_eq!(status.params.len(), 1);
 
     clock.set(12.5);

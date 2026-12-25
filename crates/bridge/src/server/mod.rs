@@ -224,6 +224,11 @@ impl Server {
         lock(&self.shared.state).client.is_some()
     }
 
+    /// Le nom du programme connecté. À demander à chaque image plutôt que [`status`](Self::status), qui fait des calculs.
+    pub fn bot_name(&self) -> Option<Arc<str>> {
+        lock(&self.shared.state).client.as_ref().map(|client| Arc::clone(&client.name))
+    }
+
     /// Les commandes reçues depuis le dernier appel, avec leur instant d'arrivée, dans l'ordre.
     pub fn take_commands(&self) -> Vec<TimedCommand> {
         std::mem::take(&mut lock(&self.shared.state).commands).into()
@@ -268,7 +273,7 @@ impl Server {
         drop(forgotten);
     }
 
-    /// Le programme connecté.
+    /// Le programme connecté et ses mesures, pour l'interface : quelques fois par seconde suffisent.
     pub fn status(&self) -> Option<BotStatus> {
         let now = (self.shared.clock)();
         let (mut status, decisions) = {

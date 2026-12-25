@@ -36,6 +36,7 @@ const LINGER_TIME: Duration = Duration::from_millis(500);
 pub(super) struct Client {
     /// Distingue cette connexion des autres : les fils d'un programme parti ne touchent pas à celui qui l'a remplacé.
     pub serial: u64,
+    pub name: Arc<str>,
     pub hello: Hello,
     pub remote: bool,
     pub stream: TcpStream,
@@ -73,6 +74,7 @@ impl Client {
     ) -> Self {
         Self {
             serial,
+            name: hello.name.as_str().into(),
             hello,
             remote,
             stream,
