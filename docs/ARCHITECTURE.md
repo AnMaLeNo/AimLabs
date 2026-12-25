@@ -29,7 +29,9 @@ AimLabs est un FPS dont le vrai jeu est d'écrire sa propre aide à la visée. L
 | `crates/bridge` | Le pont : les messages (`wire`), le côté bot (`Game`), le côté jeu (`Server`) | core |
 | `crates/assets` | Le catalogue des personnages et des armes, leur forme exacte, leur téléchargement | core |
 | `crates/detector` | Le réseau qui trouve les cibles : architecture, entraînement, évaluation, exécution | – |
-| `crates/game` | Le jeu : rendu, entrées, capture, HUD. Traduit `core` en images et l'écran en pixels pour le pont | core, bridge, assets, lab (types) |
+| `crates/scene` | Dessine ce que décrit une `Picture` : décor, personnages, arme, effets. Sert au jeu et au studio, qui rend les images d'entraînement | core, assets |
+| `crates/game` | Le jeu : fenêtre, entrées, capture, HUD. Traduit `core` en images et l'écran en pixels pour le pont | core, bridge, scene, lab |
+| `crates/training` | Entraîne le détecteur sur des scènes tirées au sort et rendues par le studio | scene, detector |
 | `crates/lab` | Le labo : serveur web, résultats sur le disque, lancement des bots | core, bridge |
 | `crates/app` | Le programme `aimlabs` et sa ligne de commande : il assemble le reste | tous |
 | `bots/*` | Les programmes de visée de référence, et ceux qu'on écrit | bridge, detector |
@@ -60,7 +62,7 @@ AimLabs est un FPS dont le vrai jeu est d'écrire sa propre aide à la visée. L
 Repère : mètres, Y vers le haut, départ face à −Z. Lacet positif à gauche, tangage positif vers le haut, en radians dans le code, en degrés aux frontières. Temps en secondes (`f64`) depuis le lancement.
 
 ```rust
-let mut sim = Sim::new(shapes, settings);              // shapes : la forme de chaque personnage (voir assets)
+let mut sim = Sim::new(roster, settings);              // roster : la forme des personnages et les armes (voir assets)
 let report = sim.step(Step { now, mouse, held, pressed, commands: &commands });
 sim.view(); sim.targets(); sim.walls();                // ce que le jeu dessine
 report.events                                          // tirs, touches, fin d'épreuve… ce qui fait du bruit ou se compte
@@ -97,7 +99,7 @@ Une image, dans l'ordre : entrées et commandes → `Sim::step` → poses, camé
 
 ## `lab` et `web` : l'interface
 
-Le jeu sert l'interface sur `http://127.0.0.1:4646`. Échap l'affiche dans la fenêtre du jeu ; elle s'ouvre aussi dans un navigateur, et sans jeu lancé (`aimlabs lab`) pour relire des résultats. Les adresses et les types sont dans `crates/lab/src/api.rs` ; `cargo test` les traduit en TypeScript dans `web/src/api/types.ts`.
+Le jeu sert l'interface sur `http://127.0.0.1:4646`. Échap l'affiche dans la fenêtre du jeu, par la vue web du système, sur macOS et Windows ; sous Linux, dans le navigateur (WebKitGTK ne sait pas se poser dans une fenêtre Wayland, et reste opaque sous X11). Elle s'ouvre aussi depuis une autre machine, et sans jeu lancé (`aimlabs lab`) pour relire des résultats. Les adresses et les types sont dans `crates/lab/src/api.rs` ; `cargo test` les traduit en TypeScript dans `web/src/api/types.ts`.
 
 ## Conventions
 

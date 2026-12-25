@@ -46,7 +46,7 @@ pub struct BehaviorReport {
 pub struct Reactions {
     pub appearances: u32,
     pub hit: u32,
-    /// Touchées par un bouton déjà enfoncé avant l'apparition : ce n'est pas une réaction.
+    /// Touchées par un appui, ou une rafale d'appuis, qui avait commencé avant l'apparition : ce n'est pas une réaction.
     pub prefired: u32,
     /// Chaque délai, en millisecondes.
     pub delays_ms: Vec<f32>,
@@ -104,6 +104,23 @@ pub enum MeasureId {
     CrossingDuration,
     /// Vitesse de la vue à l'appui, rapportée à celle d'un instant plus tôt (1 : la main ne ralentit pas).
     SlowDown,
+}
+
+impl MeasureId {
+    /// Dans l'ordre où elles se lisent.
+    pub const ALL: [Self; 11] = [
+        Self::PressDuration,
+        Self::PressDurationSpread,
+        Self::PressGap,
+        Self::PressGapSpread,
+        Self::TimeOnTarget,
+        Self::TimeOnTargetLow,
+        Self::TimeOnTargetSpread,
+        Self::PressesOnTarget,
+        Self::PositionSpread,
+        Self::CrossingDuration,
+        Self::SlowDown,
+    ];
 }
 
 /// La référence humaine : ce que donnent des parties jouées par des personnes.
