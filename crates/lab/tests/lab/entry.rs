@@ -186,7 +186,7 @@ fn closing_the_network_sends_everyone_out() {
     let mut here = world.client.page();
 
     allow_network(&world, false);
-    while there.listen() {}
+    there.sent_out();
     eventually("la porte du réseau est fermée", || {
         TcpStream::connect_timeout(&phone.address, Duration::from_millis(200)).is_err()
     });
@@ -207,7 +207,7 @@ fn a_new_code_sends_out_everyone_but_the_one_who_asks() {
 
     let changed = owner.post("/api/lab/code");
     changed.done();
-    while there.listen() {}
+    there.sent_out();
     here.until("le nouveau code est annoncé", |page| {
         !page.lab.remote_urls.is_empty() && page.lab.remote_urls.iter().all(|url| !url.ends_with(&old))
     });

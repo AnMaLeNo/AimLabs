@@ -128,11 +128,14 @@ fn settings_the_disk_refuses_are_told_and_written_later() {
     obstruct(&world.data(Lab::SETTINGS));
     world.lab.save_settings(stage(Stage::Arena));
     page.told("Les réglages ne s'enregistrent plus");
+    // Changés encore, refusés encore : les derniers s'écriront sans qu'on y retouche.
     world.lab.save_settings(stage(Stage::Showcase));
+    std::thread::sleep(std::time::Duration::from_millis(600));
     restore(&world.data(Lab::SETTINGS));
     page.told("Les réglages s'enregistrent de nouveau");
     assert_eq!(settings_kept(&world), Some(stage(Stage::Showcase)));
     // Un seul avis pour chaque, même si le labo a essayé plusieurs fois.
+    page.settle(&world.lab);
     assert_eq!(page.notices.len(), 2, "{:?}", page.notices);
 }
 
@@ -149,6 +152,7 @@ fn a_session_the_disk_refuses_is_told_once() {
     world.lab.record(whole(4, 2));
     page.told("Les parties s'enregistrent de nouveau");
     page.until("celle-là est gardée", |page| page.sessions.last().is_some_and(|session| !session.ongoing));
+    page.settle(&world.lab);
     assert_eq!(page.notices.len(), 2, "{:?}", page.notices);
 }
 
@@ -177,6 +181,7 @@ fn the_second_game_on_a_folder_leaves_the_settings_of_the_first() {
     drop(first);
     second.lab.save_settings(stage(Stage::Range));
     eventually("il garde les siens", || settings_kept(&second) == Some(stage(Stage::Range)));
+    page.settle(&second.lab);
     assert_eq!(page.notices.len(), 1, "{:?}", page.notices);
 }
 
@@ -189,7 +194,9 @@ fn a_lab_without_a_game_takes_nothing_from_the_one_that_has_it() {
     let network = GameCommand::SetNetwork(Network { remote_bots: true, remote_lab: false });
     playing.client.send("POST", "/api/game", &network).done();
     eventually("les réglages sont gardés", || settings_kept(&playing).is_some_and(|kept| kept.network.remote_bots));
-    assert_eq!(playing.client.page().notices, Vec::<String>::new());
+    let mut page = playing.client.page();
+    page.settle(&playing.lab);
+    assert_eq!(page.notices, Vec::<String>::new());
 }
 
 /// `aimlabs runs` pendant une partie ouvre un second labo sur le même dossier.
@@ -240,6 +247,7 @@ fn a_damaged_file_is_set_aside_and_told() {
     page.told("Les réglages étaient illisibles");
     page.told("La référence humaine était illisible");
     page.told("Des fichiers abîmés ont été mis de côté");
+    page.settle(&world.lab);
     assert_eq!(page.notices.len(), 3, "{:?}", page.notices);
     let said = page.text();
     // Un chemin s'écrit avec le séparateur du système.

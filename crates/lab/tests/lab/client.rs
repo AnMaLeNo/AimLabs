@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use aimlabs_core::behavior::SessionSummary;
 use aimlabs_core::control::GameSnapshot;
 use aimlabs_core::run::RunSummary;
+use aimlabs_lab::Lab;
 use aimlabs_lab::api::{BotProgram, BotProgramState, DetectorOverview, LabInfo, LiveMessage, LogLine, LogSource};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -290,6 +291,25 @@ impl Page {
     pub fn told(&mut self, words: &str) -> String {
         self.until(words, |page| page.notices.iter().any(|notice| notice.contains(words)));
         self.notices.iter().find(|notice| notice.contains(words)).unwrap().clone()
+    }
+
+    /// Laisse arriver tout ce que le labo avait déjà à dire : deux lignes de journal, qui ne partent jamais ensemble.
+    #[track_caller]
+    pub fn settle(&mut self, lab: &Lab) {
+        for _ in 0..2 {
+            let line = format!("(ligne {})", generate_key());
+            lab.log(&*line);
+            self.until(&line, |page| page.has_line(LogSource::Output, &line));
+        }
+    }
+
+    /// Écoute jusqu'à ce que le labo ferme.
+    #[track_caller]
+    pub fn sent_out(&mut self) {
+        let deadline = Instant::now() + PATIENCE;
+        while self.listen() {
+            assert!(Instant::now() < deadline, "le labo n'a toujours pas fermé");
+        }
     }
 
     pub fn state(&self, id: &str) -> Option<&BotProgramState> {

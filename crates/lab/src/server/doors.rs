@@ -85,8 +85,8 @@ fn elsewhere(address: IpAddr, error: io::Error) -> io::Result<TcpListener> {
     }
 }
 
-/// Reprend un port qu'on vient peut-être de quitter : un bot en train d'être lancé peut en garder une copie, le temps d'un
-/// instant.
+/// Reprend un port qu'on vient peut-être de quitter. La porte d'avant met un instant à se fermer, et un bot en train d'être
+/// lancé peut garder une copie de ce port jusqu'à ce qu'il démarre.
 async fn listen_again(address: IpAddr, port: u16) -> io::Result<TcpListener> {
     for _ in 0..10 {
         match listen(address, port) {
@@ -214,12 +214,9 @@ async fn keep_open(lab: &Arc<Shared>, port: u16, code: &Code) {
         // Changé d'ici, ou par un autre labo ouvert sur le même dossier.
         let _ = timeout(ADDRESSES_PACE, lab.code_changed.notified()).await;
         if read_code(lab).await.is_ok_and(|current| current != *code) {
-            break;
+            return;
         }
     }
-    // Fermées pour de bon avant d'en rouvrir d'autres : sinon elles tiendraient encore le port, et l'adresse changerait.
-    let mut closing: JoinSet<()> = doors.into_values().map(Door::close).collect();
-    while closing.join_next().await.is_some() {}
 }
 
 /// Les adresses où les autres machines du réseau trouvent celle-ci, la plus utile d'abord : celle par où elle sort. En

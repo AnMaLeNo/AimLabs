@@ -84,9 +84,10 @@ Les images voyagent alors compressées, mais sans perte : le bot voit exactement
 Le pont est une connexion TCP et quelques messages, décrits dans [`crates/bridge/src/wire.rs`](../crates/bridge/src/wire.rs). Un bot complet en Python, sans rien installer : il tire quand le pixel sous le réticule est rouge. Enregistre-le sous `bots/python.py` :
 
 ```python
-import json, socket, struct
+import json, os, socket, struct
 
-game = socket.create_connection(("127.0.0.1", 7777))
+host, port = os.environ.get("AIMLABS_GAME", "127.0.0.1:7777").split(":")   # le labo dit où est le jeu
+game = socket.create_connection((host, int(port)))
 game.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
 
 def send(kind, body=b""):

@@ -46,13 +46,14 @@ fn a_notice_is_told_once_to_whoever_is_there() {
     write_bot(scratch, "un", &[]);
     let mut page = world.client.page();
     page.told("bots/un/bot.toml");
-    // Une ligne de plus lui est arrivée : le labo sait donc qu'elle a reçu ce qui précède.
-    world.lab.log("la suite");
-    page.until("la suite", |page| page.text().contains("la suite"));
+    // Le labo sait alors qu'elle l'a reçu.
+    page.settle(&world.lab);
     let mut other = world.client.page();
     write_bot(scratch, "deux", &[]);
     page.told("bots/deux/bot.toml");
     other.told("bots/deux/bot.toml");
+    page.settle(&world.lab);
+    other.settle(&world.lab);
     assert_eq!((page.notices.len(), other.notices.len()), (2, 1));
     // Le journal, lui, les garde tous.
     assert!(["un", "deux"].iter().all(|id| world.client.page().text().contains(&format!("bots/{id}/bot.toml"))));
@@ -257,5 +258,5 @@ fn closing_the_lab_closes_the_page() {
     let world = World::new();
     let mut page = world.client.page();
     drop(world);
-    while page.listen() {}
+    page.sent_out();
 }
