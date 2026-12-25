@@ -20,7 +20,7 @@ use image::{Rgba, RgbaImage, imageops};
 use support::Camera;
 use support::play::Play;
 
-const USAGE: &str = "sheet agents|faces|backs|neutral|gestures|stages|weapons|studio FICHIER [NOMS…]";
+const USAGE: &str = "sheet agents|faces|backs|neutral|gestures|stages|weapons|studio|distances|view FICHIER [NOMS…]";
 
 fn main() {
     let mut arguments = std::env::args().skip(1);
@@ -38,6 +38,8 @@ fn main() {
         "stages" => stages(catalog),
         "weapons" => weapons(catalog),
         "studio" => studio(catalog),
+        "distances" => distances(catalog, &agents),
+        "view" => player(catalog, &names),
         _ => panic!("{USAGE}"),
     };
     image.save(&file).expect("un fichier où écrire");
@@ -95,6 +97,36 @@ fn gestures(catalog: Catalog, names: &[String]) -> RgbaImage {
         }
     }
     grid(&tiles, 6)
+}
+
+/// Une image entière du stand, telle que la voit le joueur : bras, arme, personnage visé.
+fn player(catalog: Catalog, names: &[String]) -> RgbaImage {
+    let name = |index: usize, default: &str| names.get(index).cloned().unwrap_or_else(|| default.into());
+    let mut camera = Camera::new(catalog, UVec2::new(2560, 1440));
+    camera.shoot_when_ready(&Picture {
+        hands: Some(Hands { agent: name(0, "jett"), weapon: name(1, "vandal"), gesture: Gesture::Idle, since: 0.0 }),
+        figures: vec![figure(&name(2, "sage"), Vec3::new(-0.8, 0.0, -5.0), Pose::Neutral)],
+        ..Picture::default()
+    })
+}
+
+/// Le milieu d'une image de 2560×1440, un personnage à 5, 15, 30 et 60 m : ce qu'en voit un programme de visée.
+fn distances(catalog: Catalog, agents: &[String]) -> RgbaImage {
+    const SIDE: u32 = 384;
+    let size = UVec2::new(2560, 1440);
+    let mut camera = Camera::new(catalog, size);
+    let mut tiles = Vec::new();
+    for agent in agents.iter().take(6) {
+        for distance in [5.0, 15.0, 30.0, 60.0] {
+            let mut picture =
+                Picture { figures: vec![figure(agent, Vec3::Z * -distance, Pose::Neutral)], ..Picture::default() };
+            picture.view.pitch = (0.3_f32 / distance).atan();
+            let image = camera.shoot_when_ready(&picture);
+            let corner = (size - SIDE) / 2;
+            tiles.push(imageops::crop_imm(&image, corner.x, corner.y, SIDE, SIDE).to_image());
+        }
+    }
+    grid(&tiles, 4)
 }
 
 /// Des images du studio, chacune au-dessus de ses zones : la tête en rouge, les bras en bleu, le corps en gris, plus ou moins
