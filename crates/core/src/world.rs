@@ -71,6 +71,7 @@ impl World {
     pub fn rebuild(&mut self, scene: Scene) {
         self.scene = scene;
         self.scene.place(self.now);
+        self.glued = None;
         self.revision += 1;
         self.sight = Sight::default();
         self.note();

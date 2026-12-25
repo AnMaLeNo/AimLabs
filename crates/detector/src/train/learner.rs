@@ -6,6 +6,7 @@
 //! Tous les nombres de toutes les couches tiennent bout à bout dans un seul tableau : la descente s'écrit alors en quelques
 //! lignes, et ne demande à la carte graphique que quelques calculs au lieu de cent.
 
+use burn_tensor::activation::relu;
 use burn_tensor::module::{conv_transpose2d, conv2d};
 use burn_tensor::ops::{ConvOptions, ConvTransposeOptions};
 use burn_tensor::{Device, Int, Tensor, TensorData};
@@ -95,15 +96,14 @@ impl Learner {
     /// calculé.
     pub fn learn(&mut self, batch: Batch, rate: f64) -> Tensor<1> {
         let [images, masks, fields] = batch.open();
-        let mut pass = Pass { numbers: &self.state.numbers, taken: 0, crossings: Vec::new(), slopes: Vec::new() };
+        let mut pass = Pass::new(&self.state.numbers);
         let answers = self.plan.run(&mut pass, images);
         let Loss { value, slope } = loss(channels_first(answers), masks, fields);
         self.plan.climb(&mut pass, channels_last(slope));
 
-        let Pass { crossings, slopes, .. } = pass;
+        let Pass { measured, slopes, .. } = pass;
         let slope = Tensor::cat(slopes.into_iter().rev().collect(), 0);
-        let measured = crossings.into_iter().filter_map(|crossing| Some(crossing.normed?.measured));
-        let measured = Tensor::cat(measured.collect(), 0);
+        let measured = Tensor::cat(measured, 0);
         self.state.descend(slope, &self.decaying, rate);
         self.state.numbers.measured = closer(&self.state.numbers.measured, measured, MEASURED_SHARE);
         if self.state.step.is_multiple_of(AVERAGED_EVERY) {
@@ -162,7 +162,10 @@ struct Pass<'a> {
     numbers: &'a Numbers,
     /// Combien de nombres appris les couches précédentes ont pris.
     taken: usize,
+    /// Un par couche. La remontée les prend du dernier au premier, et rend leur mémoire en chemin.
     crossings: Vec<Crossing>,
+    /// Pour chaque couche normalisée, la moyenne puis la variance de ce que donne sa convolution.
+    measured: Vec<Tensor<1>>,
     /// Les pentes trouvées, de la dernière couche à la première, et dans chacune du dernier nombre au premier.
     slopes: Vec<Tensor<1>>,
 }
@@ -174,19 +177,22 @@ struct Crossing {
     normed: Option<Normed>,
 }
 
-/// La normalisation d'un lot, puis l'activation. Une image et une ligne, une colonne, un canal.
+/// La normalisation d'un lot. Une image et une ligne, une colonne, un canal.
 struct Normed {
     /// Les sorties de la convolution, ramenées à une moyenne nulle et un écart type de un.
     normal: Tensor<3>,
-    /// 1 là où l'activation a laissé passer, 0 ailleurs.
-    open: Tensor<3>,
-    /// Combien la sortie change, là où elle passe, quand celle de la convolution change de un.
+    /// Ce qui en fait la sortie de la couche, avant l'activation.
+    scale: Tensor<3>,
+    bias: Tensor<3>,
+    /// Combien cette sortie change quand celle de la convolution change de un.
     gain: Tensor<3>,
-    /// La moyenne puis la variance de ce que donne la convolution.
-    measured: Tensor<1>,
 }
 
-impl Pass<'_> {
+impl<'a> Pass<'a> {
+    fn new(numbers: &'a Numbers) -> Self {
+        Self { numbers, taken: 0, crossings: Vec::new(), measured: Vec::new(), slopes: Vec::new() }
+    }
+
     /// Les `count` nombres suivants.
     fn take(&mut self, count: usize) -> Tensor<1> {
         self.taken += count;
@@ -203,7 +209,8 @@ impl Machine for Pass<'_> {
         let (output, normed) = if layer.activated {
             let scale = self.take(layer.outputs);
             let sum = conv2d(channels_first(from.clone()), kernel.clone(), None, options(layer));
-            let (output, normed) = normalize(channels_last(sum), scale, bias);
+            let (output, normed, measured) = normalize(channels_last(sum), scale, bias);
+            self.measured.push(measured);
             (output, Some(normed))
         } else {
             (channels_last(conv2d(channels_first(from.clone()), kernel.clone(), Some(bias), options(layer))), None)
@@ -220,29 +227,31 @@ impl Machine for Pass<'_> {
 impl Climber for Pass<'_> {
     type Slope = Tensor<4>;
 
-    fn convolve(&mut self, index: usize, layer: &Layer, slope: Tensor<4>, wanted: bool) -> Option<Tensor<4>> {
+    fn convolve(&mut self, layer: &Layer, slope: Tensor<4>, wanted: bool) -> Option<Tensor<4>> {
         let [images, height, width, channels] = slope.dims();
         let rows = (images * height * width) as f64;
         let sum = |mean: Tensor<3>| mean.mul_scalar(rows).reshape([channels]);
         let slope = slope.reshape([images * height, width, channels]);
-        let Crossing { from, kernel, normed } = &self.crossings[index];
+        let Crossing { from, kernel, normed } = self.crossings.pop().expect("un passage par couche");
         let slope = match normed {
             None => {
                 self.slopes.push(sum(average(slope.clone())));
                 slope
             }
-            Some(Normed { normal, open, gain, .. }) => {
-                let slope = slope * open.clone();
+            Some(Normed { normal, scale, bias, gain }) => {
+                // Rien ne remonte de là où l'activation a coupé.
+                let open = (normal.clone() * scale + bias).greater_scalar(0.0).float();
+                let slope = slope * open;
                 let along = average(slope.clone() * normal.clone());
                 let common = average(slope.clone());
                 self.slopes.extend([sum(along.clone()), sum(common.clone())]);
                 // Changer une sortie change aussi la moyenne et l'écart type qui servent à normaliser les autres.
-                (slope - common - normal.clone() * along) * gain.clone()
+                (slope - common - normal * along) * gain
             }
         };
         let slope = slope.reshape([images, height, width, channels]);
-        self.slopes.push(climb_to_kernel(layer, from.clone(), slope.clone()));
-        wanted.then(|| channels_last(climb_kernel(layer, kernel.clone(), channels_first(slope))))
+        self.slopes.push(climb_to_kernel(layer, from, slope.clone()));
+        wanted.then(|| channels_last(climb_kernel(layer, kernel, channels_first(slope))))
     }
 
     fn merge(&mut self, slope: Tensor<4>) -> [Tensor<4>; 2] {
@@ -258,8 +267,8 @@ impl Climber for Pass<'_> {
 }
 
 /// Ramène chaque canal d'un lot à une moyenne nulle et un écart type de `scale`, lui ajoute `bias`, et coupe ce qui est
-/// négatif.
-fn normalize(sum: Tensor<4>, scale: Tensor<1>, bias: Tensor<1>) -> (Tensor<4>, Normed) {
+/// négatif. Rend aussi la moyenne puis la variance qu'il avait.
+fn normalize(sum: Tensor<4>, scale: Tensor<1>, bias: Tensor<1>) -> (Tensor<4>, Normed, Tensor<1>) {
     let [images, height, width, channels] = sum.dims();
     let sum = sum.reshape([images * height, width, channels]);
     let mean = average(sum.clone());
@@ -267,12 +276,11 @@ fn normalize(sum: Tensor<4>, scale: Tensor<1>, bias: Tensor<1>) -> (Tensor<4>, N
     let variance = average(centered.clone() * centered.clone());
     let narrowing = variance.clone().add_scalar(EPSILON).sqrt().recip();
     let normal = centered * narrowing.clone();
-    let scale = scale.reshape([1, 1, channels]);
-    let output = normal.clone() * scale.clone() + bias.reshape([1, 1, channels]);
-    let open = output.clone().greater_scalar(0.0).float();
-    let output = output * open.clone();
+    let [scale, bias] = [scale, bias].map(|values| values.reshape([1, 1, channels]));
+    let output = relu(normal.clone() * scale.clone() + bias.clone());
     let measured = Tensor::cat(vec![mean, variance], 2).reshape([2 * channels]);
-    (output.reshape([images, height, width, channels]), Normed { normal, open, gain: scale * narrowing, measured })
+    let gain = scale.clone() * narrowing;
+    (output.reshape([images, height, width, channels]), Normed { normal, scale, bias, gain }, measured)
 }
 
 /// La moyenne de chaque canal. En deux temps : d'un coup, la carte n'y mettrait qu'une poignée de ses fils.
@@ -404,7 +412,7 @@ mod tests {
         // N'importe quelle somme pondérée des réponses.
         let weights = vector(random(2 * grid * grid * PLANES), &device).reshape([2, grid, grid, PLANES]);
         let run = |numbers: &Numbers| {
-            let mut pass = Pass { numbers, taken: 0, crossings: Vec::new(), slopes: Vec::new() };
+            let mut pass = Pass::new(numbers);
             let answers = plan.run(&mut pass, images.clone());
             plan.climb(&mut pass, weights.clone());
             let slope: Vec<Tensor<1>> = pass.slopes.into_iter().rev().collect();

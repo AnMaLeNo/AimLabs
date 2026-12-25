@@ -118,7 +118,7 @@ pub struct BenchPlan {
 
 /// « Traversée » : la vue est fixe, la cible passe sous le réticule. Pour un programme qui tire sans viser.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase")]
 #[ts(export_to = "types.ts")]
 pub struct CrossingConfig {
     pub success: CrossingSuccess,
@@ -196,7 +196,7 @@ impl AimHeight {
 
 /// « Situations de partie » : un joueur simulé bouge la vue comme une main sur une souris, il ne tire jamais.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase")]
 #[ts(export_to = "types.ts")]
 pub struct SituationsConfig {
     pub cases: Vec<Case>,
@@ -257,7 +257,7 @@ impl Case {
 /// « Visée » : la cible apparaît loin du réticule, il faut y amener la vue, puis la suivre. Pour un programme qui
 /// vise, ou pour un joueur à la souris.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase")]
 #[ts(export_to = "types.ts")]
 pub struct AimConfig {
     /// Nombre d'apparitions à rejoindre.

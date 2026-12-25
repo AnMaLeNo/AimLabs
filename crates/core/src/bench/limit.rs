@@ -58,11 +58,13 @@ const ACCIDENTS: [(f64, f64); 4] = [(0.01, 0.4), (0.04, 0.3), (0.1, 0.2), (0.2, 
 /// Les vitesses qu'on essaie, réparties en logarithme : au plus tant d'intervalles, et pas plus serrés que cela.
 const MOST_SPEEDS: usize = 48;
 const FINEST: f64 = 0.06;
-/// Les limites possibles sont trois fois plus serrées. Elles débordent d'autant des vitesses permises (en logarithme) : une
-/// limite peut être hors de portée de l'épreuve.
+/// Les limites possibles sont trois fois plus serrées. Il y en a aussi au-delà des vitesses permises, jusqu'à cet écart (en
+/// logarithme) et ce nombre de pas : une limite peut être hors de portée de l'épreuve.
 const LIMITS_PER_SPEED: usize = 3;
 const MARGIN: f64 = 1.0;
 const MOST_MARGIN: f64 = 100.0;
+/// Combien de fois une balle peut dire où essayer. Au-delà, ce tireur-là n'est pas simplement en retard.
+const MOST_HINTS: u32 = 4;
 
 /// Tout ce qui se calcule avant le premier passage. Une explication est une façon de passer l'épreuve et une part d'accidents,
 /// pour chacune des limites possibles.
@@ -90,8 +92,12 @@ pub(super) struct LimitSearch {
     /// Le sens et la vitesse du prochain passage.
     way: usize,
     speed: usize,
-    /// Tant que rien n'a réussi : où une balle toucherait le mieux, dans chaque sens.
-    heart: Option<[f64; 2]>,
+    /// Là où le corps est le plus large, au plus loin : le torse, ou la seconde jambe. Pour chaque sens.
+    heart: [(f64, f64); 2],
+    /// Combien de fois encore une balle peut dire où essayer, tant qu'aucune n'est allée jusque-là.
+    hints: u32,
+    /// La plus lente des vitesses qui servent encore à quelque chose.
+    least: usize,
 }
 
 impl Habit {
@@ -221,8 +227,9 @@ impl LimitSearch {
         let known = Explanations::new(slowest, fastest, body, judged);
         let evenly = |credit: &f64| std::iter::repeat_n(credit / known.limits as f64, known.limits);
         let belief = known.credit.iter().flat_map(evenly).collect();
-        let heart = (judged == Judged::Shots).then(|| [0, 1].map(|way| middle(last_big(&body[way]))));
-        let mut search = Self { known, belief, way: 0, speed: 0, heart };
+        let heart = [0, 1].map(|way| last_big(&body[way]));
+        let hints = if judged == Judged::Shots { MOST_HINTS } else { 0 };
+        let mut search = Self { known, belief, way: 0, speed: 0, heart, hints, least: 0 };
         search.speed = search.most_telling();
         search
     }
@@ -244,17 +251,30 @@ impl LimitSearch {
         let total: f64 = belief.iter().sum();
         belief.iter_mut().for_each(|belief| *belief /= total);
 
+        // Une balle seule dit son retard, donc à quelle vitesse la même toucherait le torse. C'est là qu'il faut essayer si elle
+        // est partie trop tard ; et si elle a touché le bras, qui passe avant, la vraie limite est bien plus loin. Ce n'est
+        // qu'une piste : le retard n'entre pas dans la vraisemblance, car qui prévoit le passage n'en a pas.
+        let (from, _) = self.heart[self.way];
+        if success && walked.is_none_or(|walked| walked >= from) {
+            self.hints = 0;
+        }
         let speed = known.speed(self.speed);
         self.way = 1 - self.way;
         self.speed = self.most_telling();
-        self.heart = self.heart.filter(|_| !success);
-        if let Some((heart, walked)) = self.heart.zip(walked) {
-            // Tant que rien n'a réussi, une balle à côté dit où essayer : la même, avec le même retard, toucherait là. Ce n'est
-            // qu'une piste. Le retard n'entre pas dans la vraisemblance : qui prévoit le passage n'en a pas.
-            let lead = (speed + (heart[self.way] / walked).ln() - self.known.slowest) / self.known.step;
-            let index = (lead / LIMITS_PER_SPEED as f64).round().clamp(0.0, (self.known.speeds - 1) as f64);
-            self.speed = index as usize;
+        if let Some(walked) = walked.filter(|_| self.hints > 0) {
+            self.hints -= 1;
+            let lead = speed + (middle(self.heart[self.way]) / walked).ln() - self.known.slowest;
+            let index = (lead / (LIMITS_PER_SPEED as f64 * self.known.step)).round();
+            self.speed = index.clamp(self.least as f64, (self.known.speeds - 1) as f64) as usize;
         }
+    }
+
+    /// Le passage à cette vitesse a raté parce qu'elle était trop lente : le bot a touché la cible, puis tiré encore. Cela ne
+    /// dit rien de la limite, sinon qu'il faut la chercher plus haut.
+    pub fn too_slow(&mut self) {
+        self.least = self.least.max(self.speed + 1).min(self.known.speeds - 1);
+        self.way = 1 - self.way;
+        self.speed = self.most_telling();
     }
 
     /// La limite la plus vraisemblable et l'intervalle qui la contient neuf fois sur dix, ramenés aux vitesses permises : une
@@ -299,8 +319,8 @@ impl LimitSearch {
             let moment: f64 = weights.iter().zip(&limits).map(|(weight, limit)| weight * (limit - mean)).sum();
             moment * moment / (chance * (1.0 - chance)).max(1e-12)
         };
-        let best = (0..known.speeds).map(|speed| (speed, gain(speed))).max_by(|a, b| a.1.total_cmp(&b.1));
-        best.map_or(0, |(speed, _)| speed)
+        let best = (self.least..known.speeds).map(|speed| (speed, gain(speed))).max_by(|a, b| a.1.total_cmp(&b.1));
+        best.map_or(self.least, |(speed, _)| speed)
     }
 }
 
@@ -475,6 +495,20 @@ mod tests {
         search.learn(false, Some(0.3 * f64::from(search.speed())));
         let walked = 0.3 * search.speed();
         assert!((0.123..0.435).contains(&walked), "elle partirait après {walked} m : dans le torse");
+    }
+
+    /// Qui tire encore tant que la cible est là rate tous les passages lents. Il en rate aussi de trop rapides : la limite est
+    /// au bout de la bande où il réussit, et non sous elle.
+    #[test]
+    fn passes_that_were_too_slow_send_the_search_higher() {
+        let mut search = LimitSearch::new(0.5, 1000.0, &both_ways(&CHEST), Judged::Shots);
+        for _ in 0..24 {
+            let speed = search.speed();
+            if speed < 5.0 { search.too_slow() } else { search.learn(speed < 9.0, Some(0.06 * f64::from(speed))) }
+        }
+        let estimate = search.estimate();
+        assert!((7.5..10.5).contains(&estimate.value), "{estimate:?}");
+        assert!(search.speed() >= 5.0);
     }
 
     /// Des vitesses presque égales ne demandent pas une table immense.

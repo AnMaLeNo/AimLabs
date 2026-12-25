@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::bench::{BenchConfig, BenchResult, Headline, Interruption};
@@ -25,22 +25,7 @@ pub struct Run {
     pub headline: Headline,
     /// Pourquoi l'épreuve s'est arrêtée avant la fin, s'il y a lieu : le résultat est alors partiel et n'entre pas au
     /// classement.
-    #[serde(deserialize_with = "interruption")]
     pub interrupted: Option<Interruption>,
-}
-
-/// Les premiers résultats ne disaient que oui ou non.
-fn interruption<'de, D: Deserializer<'de>>(source: D) -> Result<Option<Interruption>, D::Error> {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Kept {
-        Said(bool),
-        Told(Option<Interruption>),
-    }
-    Ok(match Kept::deserialize(source)? {
-        Kept::Said(interrupted) => interrupted.then_some(Interruption::Stopped),
-        Kept::Told(why) => why,
-    })
 }
 
 /// Qui a passé l'épreuve.
@@ -211,21 +196,5 @@ mod tests {
         assert_eq!(line(true, true, false), line(true, true, false));
         assert_ne!(line(true, true, false), line(true, false, false));
         assert_ne!(line(true, true, false), line(true, true, true));
-    }
-
-    #[derive(Debug, Deserialize)]
-    struct Kept {
-        #[serde(deserialize_with = "interruption")]
-        interrupted: Option<Interruption>,
-    }
-
-    #[test]
-    fn the_first_results_are_still_read() {
-        let read = |text: &str| serde_json::from_str::<Kept>(text).unwrap().interrupted;
-        assert_eq!(read(r#"{"interrupted":false}"#), None);
-        assert_eq!(read(r#"{"interrupted":true}"#), Some(Interruption::Stopped));
-        assert_eq!(read(r#"{"interrupted":null}"#), None);
-        let left = Interruption::BotLeft { name: "Débutant".into() };
-        assert_eq!(read(r#"{"interrupted":{"kind":"botLeft","name":"Débutant"}}"#), Some(left));
     }
 }

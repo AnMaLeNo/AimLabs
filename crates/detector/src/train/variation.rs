@@ -2,11 +2,8 @@
 //!
 //! Le modèle ne sert qu'à ce jeu : rien ici ne cherche à le faire marcher ailleurs.
 
-use jpeg_encoder::{ColorType, Encoder, SamplingFactor};
 use rand::{RngExt, SeedableRng};
 use rand_pcg::Pcg32;
-use zune_jpeg::JpegDecoder;
-use zune_jpeg::zune_core::bytestream::ZCursor;
 
 use super::sample::Sample;
 use super::view::View;
@@ -23,7 +20,7 @@ pub(super) fn draw_view<'a>(sample: &'a Sample, side: usize, rng: &mut Pcg32) ->
     }
 }
 
-/// Ce que l'écran et le réseau font à une image.
+/// Ce qu'une autre carte graphique, ou un autre jour, font à une image.
 #[derive(Debug, Clone)]
 pub(super) struct Look {
     contrast: f32,
@@ -33,8 +30,6 @@ pub(super) struct Look {
     blur: f32,
     /// L'écart type du bruit, sur 255.
     noise: f32,
-    /// La qualité du JPEG, et s'il garde toute la couleur.
-    jpeg: Option<(u8, bool)>,
     grain: u64,
 }
 
@@ -64,7 +59,6 @@ impl Look {
             brightness: sometimes(0.7, -25.0, 25.0),
             blur: sometimes(0.25, 0.0, 0.15),
             noise: sometimes(0.4, 0.0, 5.0),
-            jpeg: rng.random_bool(0.3).then(|| (rng.random_range(50..=95), rng.random_bool(0.5))),
             grain: rng.random(),
         }
     }
@@ -88,9 +82,6 @@ impl Look {
             });
         }
         image.iter_mut().zip(&colors).for_each(|(to, color)| *to = (color + 0.5) as u8);
-        if let Some((quality, full_color)) = self.jpeg {
-            compress(image, side, quality, full_color);
-        }
     }
 }
 
@@ -105,16 +96,4 @@ fn blurred(colors: &[f32], side: usize, share: f32) -> Vec<f32> {
         }
     }
     mixed
-}
-
-/// Fait passer l'image par un JPEG, comme quand elle traverse le réseau.
-fn compress(image: &mut [u8], side: usize, quality: u8, full_color: bool) {
-    let mut file = Vec::with_capacity(image.len() / 4);
-    let mut encoder = Encoder::new(&mut file, quality);
-    encoder.set_sampling_factor(if full_color { SamplingFactor::R_4_4_4 } else { SamplingFactor::R_4_2_0 });
-    encoder
-        .encode(image, side as u16, side as u16, ColorType::Rgb)
-        .expect("un carré de moins de 65 536 pixels s'encode");
-    let decoded = JpegDecoder::new(ZCursor::new(file)).decode().expect("on relit ce qu'on vient d'écrire");
-    image.copy_from_slice(&decoded);
 }
