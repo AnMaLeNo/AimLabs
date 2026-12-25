@@ -55,7 +55,7 @@ export function BenchLive() {
           {paused ? "En attente de toi" : describeStep(step)}
           <span className="tabular block text-sm text-ink-2">
             {paused
-              ? "Le jeu est en pause : reprends la partie, l’épreuve commencera."
+              ? `Le jeu est en pause : reprends la partie, l’épreuve ${done === 0 ? "commencera" : "continuera"}.`
               : step.kind === "waitingForBot"
                 ? "L’épreuve commencera dès qu’il sera connecté."
                 : step.kind === "loading"

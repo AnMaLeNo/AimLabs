@@ -122,3 +122,10 @@ it("dit pourquoi une épreuve n'est pas allée au bout", () => {
   expect(whyStopped({ kind: "gameFailed", why: "La carte graphique ne répond plus." })).toBe("L’épreuve s’est arrêtée : le jeu n’a pas pu continuer. La carte graphique ne répond plus.");
   expect(remarksOf(run({ interrupted: { kind: "botLeft", name: "Tireur" } }))).toEqual(["partiel, bot parti"]);
 });
+
+it("dans une liste, dit d'un bot le réglage changé, ou combien", () => {
+  const remarks = (...changed: string[]) => remarksOf(run({ player: bot("Tireur", "1", changed) }));
+  expect(remarks()).toEqual([]);
+  expect(remarks("Marge : 0,3")).toEqual(["Marge : 0,3"]);
+  expect(remarks("Marge : 0,3", "Anticiper : non")).toEqual(["2 réglages changés"]);
+});

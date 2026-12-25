@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { Route, Routes, useLocation } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 
+import { RequestError } from "../api/http";
 import type { GameSnapshot, LabInfo } from "../api/types";
 import { DEFAULTS } from "../domain/bench";
 import { BOT, fakeLive, GAME, LAB, run, serve, show } from "../test/world";
@@ -93,4 +94,48 @@ describe("ce qui survient se loge dans la barre", () => {
     expect(screen.getByText("page /epreuves")).toBeVisible();
     expect(screen.queryByRole("button", { name: /Arrêter/ })).not.toBeInTheDocument();
   });
+
+  it("une épreuve qu'on passe à la souris se reprend quand le jeu est en pause", async () => {
+    const { asked, say, user } = open({ path: "/epreuves", snapshot: { ...GAME, playing: false, bench } });
+    await user.click(screen.getByRole("button", { name: "Reprendre" }));
+    await waitFor(() => expect(asked.at(-1)?.body).toEqual({ do: "resume" }));
+    act(() => say({ ...GAME, playing: true, bench }));
+    expect(screen.queryByRole("button", { name: /Reprendre|pause/ })).not.toBeInTheDocument();
+  });
+
+  it("une épreuve qui s'arrête toute seule sans rien laisser le dit, celle qu'on arrête non", async () => {
+    const stopped = { at: 5, bench: DEFAULTS.crossing, player: "bot", why: { kind: "modelMissing", why: "Fichier abîmé." }, run: null } as const;
+    const { say, user } = open({ snapshot: { ...GAME, stopped: { ...stopped, why: { kind: "stopped" } } } });
+    expect(screen.queryByRole("link", { name: /arrêt/ })).not.toBeInTheDocument();
+    act(() => say({ ...GAME, stopped }));
+    await user.click(screen.getByRole("link", { name: "Traversée : arrêt, modèle manquant" }));
+    expect(screen.getByText("page /epreuves")).toBeVisible();
+    await user.keyboard("[Digit1]");
+    expect(screen.queryByRole("link", { name: /arrêt/ })).not.toBeInTheDocument();
+    // Son résultat partiel l'annonce déjà.
+    act(() => say({ ...GAME, stopped: { ...stopped, at: 9, run: "partiel" } }));
+    expect(screen.queryByRole("link", { name: /arrêt/ })).not.toBeInTheDocument();
+  });
+});
+
+it("un avis du labo se lit sur toutes les pages, tel quel, jusqu'à ce qu'on le ferme", async () => {
+  const { live, user } = open();
+  act(() => live.receive({ kind: "notice", text: "Les résultats ne s'enregistrent plus." }));
+  await user.keyboard("[Digit3]");
+  expect(screen.getByRole("alert")).toHaveTextContent("Les résultats ne s'enregistrent plus.");
+  await user.click(screen.getByRole("button", { name: "Fermer cet avis" }));
+  expect(screen.getByRole("alert")).toBeEmptyDOMElement();
+});
+
+it("quand le code change, la page déjà ouverte le demande au lieu d'annoncer une panne", async () => {
+  const { live, sockets } = open();
+  expect(await screen.findByText("page /reglages")).toBeVisible();
+  serve({ "GET /api/lab": new RequestError("Le code a changé : entre le nouveau, que le jeu affiche dans ses réglages.", 401) });
+  act(() => {
+    live.start();
+    sockets.at(-1)?.onclose?.();
+  });
+  expect(await screen.findByRole("textbox", { name: "Code" })).toBeVisible();
+  expect(screen.getByText(/^Le code a changé/)).toBeVisible();
+  expect(screen.queryByText(/ne répond plus/)).not.toBeInTheDocument();
 });

@@ -58,6 +58,27 @@ describe("la connexion", () => {
 });
 
 describe("le direct", () => {
+  it("garde les avis jusqu'à ce qu'on les ferme, même le même texte deux fois", () => {
+    const { live } = fakeLive();
+    const texts = () => live.getState().notices.map(({ text }) => text);
+    for (const text of ["plein", "abîmé", "plein"]) live.receive({ kind: "notice", text });
+    expect(texts()).toEqual(["plein", "abîmé", "plein"]);
+    live.dismiss(live.getState().notices[0]?.id ?? -1);
+    expect(texts()).toEqual(["abîmé", "plein"]);
+  });
+
+  it("suit le journal de l'entraînement à part de celui du bot", () => {
+    const { live } = fakeLive();
+    const line = (text: string) => ({ from: "output" as const, text });
+    live.receive({ kind: "botLog", reset: true, lines: [line("bot")] });
+    live.receive({ kind: "trainingLog", reset: true, lines: [line("un")] });
+    live.receive({ kind: "trainingLog", reset: false, lines: [line("deux")] });
+    expect(live.getState().trainingLog.map(({ text }) => text)).toEqual(["un", "deux"]);
+    live.receive({ kind: "trainingLog", reset: true, lines: [line("neuf")] });
+    expect(live.getState().trainingLog.map(({ text }) => text)).toEqual(["neuf"]);
+    expect(live.getState().log.map(({ text }) => text)).toEqual(["bot"]);
+  });
+
   it("ne change que ce qui a changé : le reste garde ses objets", () => {
     const { live, say } = fakeLive();
     say(GAME);

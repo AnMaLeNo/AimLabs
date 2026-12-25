@@ -104,16 +104,9 @@ export function useLab(): LabInfo | undefined {
   return useLive(({ lab }) => lab) ?? data;
 }
 
-/**
- * Pourquoi il refuse d'ouvrir l'interface à ce navigateur. Quand le code change, le direct se ferme sans pouvoir le dire :
- * chaque fois qu'il ne se rouvre pas, on le demande.
- */
+/** Pourquoi il refuse d'ouvrir l'interface à ce navigateur. */
 export function useLocked(): string | null {
-  const { error, refetch } = useQuery(labQuery);
-  const retryAt = useLive((state) => state.retryAt);
-  useEffect(() => {
-    if (retryAt !== null) void refetch();
-  }, [retryAt, refetch]);
+  const { error } = useQuery(labQuery);
   return refusalOf(error, 401);
 }
 
@@ -164,6 +157,7 @@ export function useKeptUpToDate(): void {
   const live = useLiveStore();
   const { data: runs } = useRuns();
   const connection = useLive((state) => state.connection);
+  const retryAt = useLive((state) => state.retryAt);
 
   useEffect(
     () =>
@@ -186,6 +180,10 @@ export function useKeptUpToDate(): void {
     // Le reste ne change pas, mais ce qui a échoué pendant la coupure se redemande.
     void queries.refetchQueries({ type: "active", predicate: ({ queryKey, state }) => state.status === "error" && !KEPT.includes(String(queryKey[0])) });
   }, [queries, connection]);
+  useEffect(() => {
+    // Quand le code change, le direct se ferme sans pouvoir dire pourquoi. Une demande, elle, reçoit la raison.
+    if (retryAt !== null) void queries.refetchQueries({ queryKey: labQuery.queryKey });
+  }, [queries, retryAt]);
   useEffect(() => {
     if (runs) live.noteRuns(runs);
   }, [live, runs]);

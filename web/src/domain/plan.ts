@@ -62,7 +62,7 @@ export function toPoint({ origin, scale }: Frame, { left, top }: Pixel): Point {
 
 // ------------------------------------------------------------------------------------------------ le stand de tir
 
-/** Ce que l'interface propose au stand. Le jeu, lui, prend n'importe quel trajet à plus d'un mètre. */
+/** Ce que l'interface propose au stand : ce qui reste lisible sur le plan. Le jeu irait bien plus loin. */
 export const RANGE_LIMITS = {
   distance: { min: 2, max: 60, step: 0.5, precision: 0.1 },
   size: { min: 0.5, max: 30, step: 0.5, precision: 0.1 },

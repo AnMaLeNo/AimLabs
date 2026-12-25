@@ -5,7 +5,7 @@ import { expect, it } from "vitest";
 import { RequestError } from "../../api/http";
 import type { BotProgramState } from "../../api/types";
 import { DEFAULTS } from "../../domain/bench";
-import { BOT, fakeLive, GAME, serve, show } from "../../test/world";
+import { BOT, fakeLive, GAME, LAB, serve, show } from "../../test/world";
 import { BotPanel } from "./BotPanel";
 
 function open(answers: Record<string, unknown> = {}) {
@@ -70,6 +70,25 @@ it("dit qu'il joue même en pause, et compte les images d'un bot lent", () => {
   act(() => say({ ...GAME, playing: true, bot: { ...BOT, framesPerSecond: 403 } }));
   expect(screen.getByRole("switch", { name: "Armé : il joue" })).toBeChecked();
   expect(screen.getByText(/405 images\/s/)).toBeVisible();
+});
+
+it("crée un bot sous le nom demandé, puis dit où est son code et comment le lancer", async () => {
+  const { asked, live, user } = open({ "GET /api/lab": LAB, "POST /api/bots": null, "POST /api/bots/mon-bot/start": null });
+  await user.type(screen.getByRole("textbox", { name: "Nom du nouveau bot" }), "Mon bot");
+  await user.click(screen.getByRole("button", { name: "Créer le bot" }));
+  expect(asked).toContainEqual({ method: "POST", path: "/api/bots", body: { name: "mon-bot" } });
+  expect(await screen.findByRole("button", { name: /\/aimlabs\/bots\/mon-bot\/src\/main\.rs$/ })).toBeVisible();
+  act(() => live.receive({ kind: "bots", programs: [{ id: "mon-bot", name: "mon-bot", description: "", state: { kind: "stopped" } }] }));
+  const [, launch] = screen.getAllByRole("button", { name: "Lancer mon-bot" });
+  if (launch) await user.click(launch);
+  expect(asked.at(-1)).toMatchObject({ method: "POST", path: "/api/bots/mon-bot/start" });
+});
+
+it("un nom refusé garde ce qu'on a tapé et montre la phrase du labo", async () => {
+  const { user } = open({ "GET /api/lab": LAB, "POST /api/bots": new RequestError("Il y a déjà un bot « tireur ».", 409) });
+  await user.type(screen.getByRole("textbox", { name: "Nom du nouveau bot" }), "tireur{Enter}");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Il y a déjà un bot « tireur ».");
+  expect(screen.getByRole("textbox", { name: "Nom du nouveau bot" })).toHaveValue("tireur");
 });
 
 it("connecté, montre ses paramètres et les lui transmet", async () => {

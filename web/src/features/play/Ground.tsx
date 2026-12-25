@@ -88,19 +88,20 @@ const EDGE = 14;
 const NAME = 25;
 
 /** Le joueur, ses épaules et le canon de son arme tournés vers ce qu'il regarde. Sorti du plan, il attend au bord. */
-function Player({ frame: { width, height, origin, ...frame } }: { frame: Frame }) {
-  const { turn, ...place } = useViewpoint();
-  const real = toPixel({ width, height, origin, ...frame }, place);
+function Player({ frame }: { frame: Frame }) {
+  const from = useViewpoint();
+  const { width, height, origin } = frame;
+  const real = toPixel(frame, from);
   const left = clamp(real.left, EDGE, width - EDGE);
   const top = clamp(real.top, EDGE, height - EDGE);
-  const away = Math.hypot(place.x, place.ahead);
+  const away = Math.hypot(from.x, from.ahead);
   const outside = left !== real.left || top !== real.top;
   const side = !outside ? "middle" : left < width * 0.3 ? "start" : left > width * 0.7 ? "end" : "middle";
   return (
     <g aria-hidden="true">
       {away > MOVED && <path d={`M${origin.left - 5} ${origin.top}h10M${origin.left} ${origin.top - 5}v10`} stroke="var(--color-ink-2)" strokeWidth="1.5" />}
       <g transform={`translate(${left} ${top})`}>
-        <g transform={`rotate(${turn})`}>
+        <g transform={`rotate(${from.turn})`}>
           <path d="M5 -4V-17" stroke="var(--color-ink)" strokeWidth="2.5" />
           <ellipse rx="10" ry="5" fill="var(--color-ink-2)" />
           <circle r="5" fill="var(--color-ink)" />

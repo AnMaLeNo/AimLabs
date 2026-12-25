@@ -6,7 +6,7 @@ import { BENCH_TEXTS, benchKey, counts, headlineOf, headlineText, playerName } f
 import { duration, plural, when } from "../../domain/format";
 import { silence } from "../../domain/obstacles";
 import { sightOf } from "../../domain/plan";
-import { whyStopped } from "../../domain/ranking";
+import { traitsOf, whyStopped } from "../../domain/ranking";
 import { buttonClass, ConfirmButton } from "../../ui/Button";
 import { Icon } from "../../ui/icons";
 import { Empty, Notice } from "../../ui/Notice";
@@ -110,7 +110,7 @@ function Reservations({ run }: { run: Run }) {
   );
 }
 
-/** Les résultats auxquels celui-ci se compare : les mêmes réglages, exactement. */
+/** Les résultats de la même épreuve, réglée exactement pareil. */
 function Neighbours({ run }: { run: Run }) {
   const { data: runs } = useRuns();
   if (!runs) return null;
@@ -121,22 +121,23 @@ function Neighbours({ run }: { run: Run }) {
   const previous = others.filter((other) => other.startedAt < run.startedAt && playerName(other.player) === playerName(run.player)).sort((a, b) => b.startedAt - a.startedAt)[0];
   const best = others.find(({ id }) => id !== previous?.id);
   const ceiling = same.find(({ player, id }) => player.kind === "oracle" && id !== run.id);
+  const own = runs.find(({ id }) => id === run.id);
+  /** Sa version, et ce qui n'était pas pareil : un écart peut venir de là. */
+  const unlike = (other: RunSummary) => [other.player.kind === "bot" && other.player.version, ...(own ? traitsOf(other, [own, other]) : [])].filter(Boolean).join(", ");
   return (
     <section>
-      <h2 className="mb-1 text-base">Avec les mêmes réglages</h2>
+      <h2 className="mb-1 text-base">À la même épreuve</h2>
       <p className="text-sm text-ink-2">
         {others.length === 0 ? "Aucun autre résultat pour l’instant : rien à quoi le comparer." : rank > 0 ? `${rank === 1 ? "Le meilleur" : `${rank}e`} sur ${ranked.length}.` : `${plural(others.length, "autre résultat", "autres résultats")}.`}
       </p>
       <ul className="mt-1.5 space-y-1.5">
-        {previous && <Against run={run} other={previous} name={`Le précédent de ${playerName(run.player)}`} detail={version(previous)} />}
-        {best && <Against run={run} other={best} name={rank === 1 ? "Le suivant" : "Le meilleur"} detail={`${playerName(best.player)} ${version(best)}`.trim()} />}
+        {previous && <Against run={run} other={previous} name={`Le précédent de ${playerName(run.player)}`} detail={unlike(previous)} />}
+        {best && <Against run={run} other={best} name={rank === 1 ? "Le suivant" : "Le meilleur"} detail={[playerName(best.player), unlike(best)].filter(Boolean).join(" ")} />}
         {ceiling && <Against run={run} other={ceiling} name="Le plafond" detail="" />}
       </ul>
     </section>
   );
 }
-
-const version = ({ player }: RunSummary) => (player.kind === "bot" ? player.version : "");
 
 function Against({ run, other, name, detail }: { run: Run; other: RunSummary; name: string; detail: string }) {
   return (
@@ -144,7 +145,7 @@ function Against({ run, other, name, detail }: { run: Run; other: RunSummary; na
       <Link to={`/resultats/comparer?ids=${run.id},${other.id}`} className="group flex items-baseline justify-between gap-2 rounded-sm border border-line-strong px-2.5 py-1.5 text-sm hover:bg-press">
         <span className="min-w-0">
           <span className="block font-[540]">{name}</span>
-          <span className="block truncate text-xs text-ink-2">{[detail, when(other.startedAt)].filter(Boolean).join(", ")}</span>
+          <span className="line-clamp-3 text-xs text-ink-2">{[detail, when(other.startedAt)].filter(Boolean).join(", ")}</span>
         </span>
         <span className="tabular text-right font-[600] whitespace-nowrap">{headlineText(other.headline)}</span>
       </Link>

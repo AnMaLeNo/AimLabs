@@ -9,7 +9,7 @@ npm run dev         # avec un faux labo : ni jeu ni Rust à lancer
 npm run typecheck
 npm test
 npm run build       # dans dist/, ce que le labo embarque
-npm run captures    # une image de chaque page, à quatre tailles, dans tous ses états (dans captures/)
+npm run captures    # une image de chaque page, à cinq tailles, dans tous ses états (dans captures/)
 ```
 
 `AIMLABS_LAB=http://127.0.0.1:4646 npm run dev` parle au vrai labo. Les tests et le faux labo lisent deux fichiers du
@@ -42,7 +42,11 @@ la liste ; après une coupure, dont les annonces ne sont pas rejouées, tout se 
 quand elles se suivent, et revient à celle du jeu, avec la raison, s'il la refuse.
 
 **Rien ne pousse la page sous la souris.** Une épreuve, un résultat, une coupure s'annoncent dans la barre, dont la
-hauteur ne change jamais (`src/shell/Bars.tsx`).
+hauteur ne change jamais (`src/shell/Bars.tsx`) ; un avis du labo se pose par-dessus la page (`src/shell/Notices.tsx`).
+
+**Le classement ne met ensemble que ce qui se compare** (`src/domain/ranking.ts`) : la même épreuve, le même bot réglé
+pareil, sur la même machine, avec la même image, le même écran, la même carte et à peu près la même cadence. Chaque ligne
+dit ce qui la distingue des autres.
 
 **Un nombre tapé ne mène nulle part.** Toute la case d'un champ prend la main, et les raccourcis 1 à 6 se taisent quand on
 vient d'en toucher un (`src/ui/NumberField.tsx`, `src/shell/useShortcuts.ts`).

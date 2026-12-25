@@ -203,19 +203,20 @@ function Hand() {
           Quitter
         </ConfirmButton>
       )}
-      {taken ? (
-        // Une épreuve ne se met pas en pause : elle s'arrête. Sa propre page a déjà le bouton.
-        pathname !== "/epreuves" && (
-          <Button icon="stop" className="border-horizon" onClick={() => command.mutate({ do: "stopBench" })}>
-            <span>
-              Arrêter<span className="max-lg:sr-only"> l’épreuve</span>
-            </span>
+      {/* Une épreuve ne se met pas en pause d'ici : elle s'arrête. Sa propre page a déjà le bouton. */}
+      {taken && pathname !== "/epreuves" && (
+        <Button icon="stop" className="border-horizon" onClick={() => command.mutate({ do: "stopBench" })}>
+          <span>
+            Arrêter<span className="max-lg:sr-only"> l’épreuve</span>
+          </span>
+        </Button>
+      )}
+      {playing ? (
+        !taken && (
+          <Button className="border-horizon" onClick={() => command.mutate({ do: "pause" })}>
+            Mettre en pause
           </Button>
         )
-      ) : playing ? (
-        <Button className="border-horizon" onClick={() => command.mutate({ do: "pause" })}>
-          Mettre en pause
-        </Button>
       ) : (
         <Button look="action" onClick={() => command.mutate({ do: "resume" })}>
           Reprendre

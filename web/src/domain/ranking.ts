@@ -104,8 +104,8 @@ function conditions({ rules, player }: Pick<RunSummary, "rules" | "player">): st
   return [player.remote && "autre machine", VISIONS[rules.vision]].filter((what) => typeof what === "string");
 }
 
-/** Ce qui distingue cette ligne de celles du même classement : `all` en donne un résultat chacune. */
-function traitsOf(own: RunSummary, all: readonly RunSummary[]): string[] {
+/** Ce qui distingue ce résultat de tous ceux-là, en quelques mots : il en fait partie. */
+export function traitsOf(own: RunSummary, all: readonly RunSummary[]): string[] {
   const varies = (of: (run: RunSummary) => string) => new Set(all.map(of)).size > 1;
   const rates = all.map(({ fps }) => fps);
   return [
@@ -152,7 +152,13 @@ export function stopRemark({ kind }: Interruption): string {
 
 /** Ce qui rend un résultat particulier, dans une liste. */
 export function remarksOf({ interrupted, rules, player }: Pick<RunSummary, "interrupted" | "rules" | "player">): string[] {
-  return [interrupted && `partiel, ${stopRemark(interrupted)}`, player.kind === "bot" && rules.truth && "savait où sont les cibles", ...conditions({ rules, player })].filter((remark) => typeof remark === "string");
+  const changed = player.kind === "bot" ? player.changed : [];
+  return [
+    interrupted && `partiel, ${stopRemark(interrupted)}`,
+    player.kind === "bot" && rules.truth && "savait où sont les cibles",
+    ...(changed.length > 1 ? [`${changed.length} réglages changés`] : changed),
+    ...conditions({ rules, player }),
+  ].filter((remark) => typeof remark === "string");
 }
 
 /** Au plus quatre résultats se comparent : au-delà, on ne distingue plus rien. */

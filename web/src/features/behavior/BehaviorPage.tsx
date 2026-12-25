@@ -112,7 +112,7 @@ function Sessions({ sessions, shown, chosen: open }: { sessions: readonly Sessio
             </Link>
             {ongoing ? (
               <span className="flex items-center gap-1.5 px-4 text-xs whitespace-nowrap">
-                <span aria-hidden="true" className="size-2 rounded-full bg-tracer" />
+                <span aria-hidden="true" className="size-2 rounded-full bg-kill" />
                 en cours
               </span>
             ) : bot === null ? (

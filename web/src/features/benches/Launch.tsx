@@ -8,6 +8,7 @@ import { duration, plain, plural, roughDuration, when } from "../../domain/forma
 import { type Objection, objections } from "../../domain/obstacles";
 import { type BenchGroup, rankRuns, whyStopped } from "../../domain/ranking";
 import { Button, buttonClass } from "../../ui/Button";
+import { cx } from "../../ui/classes";
 import { Notice } from "../../ui/Notice";
 import { Segmented } from "../../ui/Segmented";
 import type { Aimer } from "./useDraft";
@@ -161,10 +162,12 @@ function Rivals({ group, known }: { group: BenchGroup | undefined; known: boolea
           {[...standings.slice(0, SHOWN), ...(group?.ceiling ? [group.ceiling] : [])].map(({ key, player, runs, latest, median, traits }) => (
             <li key={key} className="border-b border-line">
               <Link to={`/resultats/${latest.id}`} className="flex items-baseline justify-between gap-3 py-1.5 hover:bg-press">
-                <span className="min-w-0 truncate">
-                  <span className={player.kind === "oracle" ? "text-ink-2" : "font-[540]"}>{playerName(player)}</span>
-                  {player.kind === "bot" && <span className="text-ink-2"> {player.version}</span>}
-                  <span className="block text-xs text-ink-3">{[runs.length === 1 ? when(latest.startedAt) : `médiane de ${plural(runs.length, "résultat")}`, ...traits].join(", ")}</span>
+                <span className="min-w-0">
+                  <span className={cx("block truncate", player.kind === "oracle" ? "text-ink-2" : "font-[540]")}>
+                    {playerName(player)}
+                    {player.kind === "bot" && <span className="font-[420] text-ink-2"> {player.version}</span>}
+                  </span>
+                  <span className="line-clamp-3 text-xs text-ink-3">{[runs.length === 1 ? when(latest.startedAt) : `médiane de ${plural(runs.length, "résultat")}`, ...traits].join(", ")}</span>
                 </span>
                 <span className="tabular font-[620] whitespace-nowrap">{headlineText({ ...latest.headline, value: median })}</span>
               </Link>
