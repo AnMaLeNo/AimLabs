@@ -217,6 +217,22 @@ fn another_lab_leaves_the_session_being_recorded_alone() {
     eventually("elle est gardée entière", || world.sessions().first().is_some_and(|session| session.shots == 7));
 }
 
+/// Un labo ouvert à l'instant où aucun jeu ne tient plus le dossier croit abandonnée la partie d'un second jeu.
+#[test]
+fn a_session_put_away_too_early_is_still_whole() {
+    let world = World::new();
+    let mut page = world.client.page();
+    let bytes = recording(7);
+    world.lab.record(RecordingChunk { session: 1, bytes: bytes[..150].to_vec(), last: false });
+    page.until("elle commence", |page| !page.sessions.is_empty());
+    let ongoing = world.data("sessions").join(format!("{}.ongoing", page.sessions[0].id));
+    std::fs::rename(&ongoing, ongoing.with_extension("recording")).unwrap();
+    world.lab.record(RecordingChunk { session: 1, bytes: bytes[150..].to_vec(), last: true });
+    page.until("elle est entière", |page| page.sessions.last().is_some_and(|session| session.shots == 7));
+    page.settle(&world.lab);
+    assert_eq!(page.notices, Vec::<String>::new());
+}
+
 #[test]
 fn a_damaged_file_is_set_aside_and_told() {
     let world = World::new();
