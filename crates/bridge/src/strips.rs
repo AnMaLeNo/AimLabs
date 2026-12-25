@@ -7,7 +7,7 @@ use std::io::{self, Read, Write};
 
 use crate::wire::{self, FrameHeader, Kind, invalid};
 
-/// Hauteur d'une bande, en lignes. Plus basse, elle coûterait plus en appels système qu'elle ne ferait gagner.
+/// Hauteur d'une bande, en lignes. De 16 à 64, la latence mesurée est la même ; au-dessus, elle remonte.
 const ROWS: usize = 64;
 
 /// Écrit une image en bandes. `scratch` ressert d'une image à l'autre.
