@@ -108,8 +108,9 @@ impl Client {
     }
 
     /// La prochaine chose à lui envoyer, la plus pressée d'abord.
-    fn next_errand(&mut self, rules: Rules) -> Option<Errand> {
-        if let Some(goodbye) = self.goodbye.take() {
+    fn next_errand(&mut self, rules: Rules, closing: bool) -> Option<Errand> {
+        // Un programme à qui on a demandé de s'arrêter ne doit pas attendre que le jeu revienne.
+        if let Some(goodbye) = self.goodbye.take().or(closing.then_some(Goodbye::Closing)) {
             return Some(Errand::Goodbye(goodbye));
         }
         if std::mem::take(&mut self.rules_changed) {
@@ -262,10 +263,7 @@ impl Shared {
             let (closing, rules) = (state.closing, state.rules);
             let client = state.client.as_mut().filter(|client| client.serial == serial)?;
             let remote = client.remote;
-            if closing {
-                return Some((Errand::Goodbye(Goodbye::Closing), remote));
-            }
-            if let Some(errand) = client.next_errand(rules) {
+            if let Some(errand) = client.next_errand(rules, closing) {
                 return Some((errand, remote));
             }
             let Some(patience) = ALIVE_PERIOD.checked_sub(spoke_at.elapsed()) else {

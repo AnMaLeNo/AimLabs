@@ -416,6 +416,17 @@ fn the_program_waits_for_the_game_and_survives_its_restart() {
 }
 
 #[test]
+fn a_dismissed_program_stops_even_if_the_game_closes_at_once() {
+    for _ in 0..20 {
+        let (server, _) = server();
+        let mut game = bot(&server).connect().unwrap();
+        server.dismiss();
+        drop(server);
+        assert!(game.next_frame().unwrap().is_none());
+    }
+}
+
+#[test]
 fn garbage_is_ignored_and_does_not_disturb_the_game() {
     let (server, _) = server();
     let mut game = bot(&server).connect().unwrap();
