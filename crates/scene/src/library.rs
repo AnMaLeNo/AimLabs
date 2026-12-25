@@ -329,7 +329,11 @@ impl Shelf {
         if let Some(material) = slot.get() {
             return Ok(material.clone());
         }
-        let material = &self.catalog.materials[name];
+        let missing = || Error::BadModel {
+            path: self.catalog.path("catalog.json"),
+            reason: format!("il lui manque la matière « {name} »"),
+        };
+        let material = self.catalog.materials.get(name).ok_or_else(missing)?;
         let loaded = Arc::new(material::load(&self.uploader, &self.layouts, &self.catalog, material, limit)?);
         Ok(slot.get_or_init(|| loaded).clone())
     }
