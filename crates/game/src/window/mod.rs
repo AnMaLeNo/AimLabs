@@ -20,7 +20,7 @@ use crate::clock::Clock;
 use crate::display::Display;
 use crate::engine::{Engine, Graphics};
 use crate::pace::Pace;
-use crate::play::{ESCAPE, Opening, Play, button_name, key_name};
+use crate::play::{Opening, Play, button_name, key_name};
 use crate::{GameError, GameOptions, Watch, next_image};
 use page::Page;
 
@@ -130,7 +130,8 @@ impl<'lab> Table<'lab> {
         let clock = Clock::start();
         let mut play = Play::open(lab, clock, Opening { catalog: &catalog, settings, bot_port, gpu: graphics.name() })?;
         let (size, density) = (size_of(&window), window.scale_factor() as f32);
-        let display_ = Display::new(&graphics, surface, size, density, display.vsync)?;
+        let mut screen = Display::new(&graphics, surface, size, density, display.vsync)?;
+        screen.set_refresh_rate(refresh_rate(&window));
         let engine = Engine::new(graphics, catalog, play.server(), clock, size)?;
         let sitting = trial.is_some();
         if let Some(trial) = trial {
@@ -147,7 +148,7 @@ impl<'lab> Table<'lab> {
             window,
             play,
             engine,
-            display: display_,
+            display: screen,
             sitting,
             watch,
             watched_enough: false,
@@ -167,7 +168,11 @@ impl<'lab> Table<'lab> {
                     self.capture(false);
                 }
             }
+            // Elle est peut-être passée sur un autre écran.
+            WindowEvent::Moved(_) => self.display.set_refresh_rate(refresh_rate(&self.window)),
             WindowEvent::Focused(focused) => {
+                // Wayland ne dit sur quel écran elle est qu'une fois qu'elle y est.
+                self.display.set_refresh_rate(refresh_rate(&self.window));
                 self.focused = focused;
                 if !focused {
                     self.play.leave();
@@ -176,19 +181,14 @@ impl<'lab> Table<'lab> {
             WindowEvent::KeyboardInput { event, .. } if !event.repeat => {
                 let Some(key) = key_name(event.physical_key) else { return };
                 match event.state {
-                    ElementState::Pressed if key == ESCAPE => self.play.escape(),
-                    ElementState::Pressed if self.play.is_playing() => self.play.hands.press(&key),
-                    ElementState::Pressed => {}
+                    ElementState::Pressed => self.play.press_key(&key),
                     ElementState::Released => self.play.hands.release(&key),
                 }
             }
             WindowEvent::MouseInput { state, button, .. } => {
                 let Some(button) = button_name(button) else { return };
                 match state {
-                    // Le clic qui entre dans le jeu ne fait que cela.
-                    ElementState::Pressed if !self.play.is_playing() => self.play.enter(),
-                    ElementState::Pressed if self.captured => self.play.hands.press(button),
-                    ElementState::Pressed => {}
+                    ElementState::Pressed => self.play.press_button(button),
                     ElementState::Released => self.play.hands.release(button),
                 }
             }
@@ -202,8 +202,8 @@ impl<'lab> Table<'lab> {
         self.follow_play();
         if let Some(drawn) = next_image(&mut self.play, &mut self.engine) {
             let card = if self.play.is_playing() { None } else { self.page.card() };
-            self.display.show(&self.engine.graphics, &drawn.screen, || self.play.hud(card));
-            self.engine.await_image(drawn);
+            let shown = self.display.show(&self.engine.graphics, &drawn.screen, || self.play.hud(card));
+            self.engine.await_image(drawn, shown);
         }
         let finished = self.engine.take_finished();
         if let Some(watch) = &mut self.watch {
@@ -213,7 +213,7 @@ impl<'lab> Table<'lab> {
         // avoir remis la sienne au programme de visée, qui n'attend jamais l'écran.
         self.engine.wait_for_room()?;
         self.display.wait_for_turn();
-        self.pace.wait(self.play.display().max_fps);
+        self.pace.wait(self.play.max_fps());
         Ok(())
     }
 
@@ -255,8 +255,11 @@ impl<'lab> Table<'lab> {
             match native {
                 mac::Native::Moved { right, down } if self.captured => self.play.hands.move_mouse(right, down),
                 mac::Native::Moved { .. } => {}
-                mac::Native::CapsLock if self.play.is_playing() => self.play.hands.stroke("CapsLock"),
-                mac::Native::CapsLock => {}
+                // Le système n'en dit pas le relâchement.
+                mac::Native::CapsLock => {
+                    self.play.press_key("CapsLock");
+                    self.play.hands.release("CapsLock");
+                }
                 mac::Native::Escape => self.page.escape_pressed(),
             }
         }
@@ -269,4 +272,8 @@ impl<'lab> Table<'lab> {
 fn size_of(window: &Window) -> [u32; 2] {
     let size = window.inner_size();
     [size.width.max(1), size.height.max(1)]
+}
+
+fn refresh_rate(window: &Window) -> Option<u32> {
+    window.current_monitor()?.refresh_rate_millihertz()
 }

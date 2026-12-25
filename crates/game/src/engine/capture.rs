@@ -57,6 +57,8 @@ pub struct FrameTimes {
     pub submitted_at: f64,
     /// Celle-ci a fini, et les octets du programme sont lisibles s'il en voulait.
     pub done_at: f64,
+    /// L'écran l'a prise : le joueur la verra.
+    pub shown: bool,
 }
 
 #[derive(Default)]
@@ -147,14 +149,15 @@ impl Capture {
             tray.buffer.slice(..).map_async(MapMode::Read, move |result| _ = mapped.send(result.is_ok()));
         }
         self.begun += 1;
-        Sent(Job { index, times: FrameTimes { started_at, submitted_at, done_at: 0.0 }, cut })
+        Sent(Job { index, times: FrameTimes { started_at, submitted_at, done_at: 0.0, shown: false }, cut })
     }
 
     /// Fait attendre cette image par le fil de lecture.
     ///
     /// wgpu ne présente rien à l'écran tant qu'un fil attend la carte graphique : une image à montrer se présente avant cet
     /// appel. La carte graphique, elle, travaille déjà : le programme n'y perd rien.
-    pub fn await_image(&self, Sent(job): Sent) {
+    pub fn await_image(&self, Sent(mut job): Sent, shown: bool) {
+        job.times.shown = shown;
         if let Some(jobs) = &self.jobs {
             // Le fil de lecture ne s'arrête avant nous que si la carte graphique est perdue : `wait_for_room` le dira.
             let _ = jobs.send(job);

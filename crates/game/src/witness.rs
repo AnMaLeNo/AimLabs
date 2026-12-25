@@ -152,7 +152,7 @@ mod tests {
             engine.wait_for_room().unwrap();
             if let Some(drawn) = engine.draw(Shown { picture: picture.clone(), cut: None }) {
                 let screen = drawn.screen.clone();
-                engine.await_image(drawn);
+                engine.await_image(drawn, false);
                 if engine.loading() == 0 {
                     return screen;
                 }

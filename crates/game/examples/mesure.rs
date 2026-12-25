@@ -108,7 +108,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             settings,
             catalog,
             bot_port,
-            interface: Some(interface),
+            interface: (!arguments.has("--no-interface")).then_some(interface),
             trial: bench.map(|bench| Trial { bench, oracle: arguments.has("--oracle") }),
             watch: Some(watch),
         },
@@ -141,6 +141,15 @@ fn report(frames: &[FrameTimes]) {
         let at = |share: f64| spans[((spans.len() - 1) as f64 * share) as usize];
         format!("médiane {:6.3}   p90 {:6.3}   p99 {:6.3}   pire {:7.3} ms", at(0.5), at(0.9), at(0.99), at(1.0))
     };
+    let shown: Vec<&FrameTimes> = frames.iter().filter(|times| times.shown).collect();
+    if let [first, .., last] = shown[..] {
+        let gaps = shown.windows(2).map(|pair| (pair[1].started_at - pair[0].started_at) * 1e3);
+        let rate = (shown.len() - 1) as f64 / (last.started_at - first.started_at);
+        println!(
+            "{rate:.1} images montrées au joueur par seconde, {:.1} ms entre deux au pire",
+            gaps.fold(0.0, f64::max)
+        );
+    }
     println!("d'une image à la suivante   {}", spans(&|pair| pair[1].started_at - pair[0].started_at));
     println!("début → confiée au GPU      {}", spans(&|pair| pair[0].submitted_at - pair[0].started_at));
     println!("début → octets lisibles     {}", spans(&|pair| pair[0].done_at - pair[0].started_at));

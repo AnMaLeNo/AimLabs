@@ -35,11 +35,6 @@ impl Hands {
         self.held.retain(|held| held != key);
     }
 
-    /// Une touche dont le système ne dit que l'appui.
-    pub fn stroke(&mut self, key: &str) {
-        self.pressed.push(key.to_owned());
-    }
-
     /// En points de souris, vers la droite et vers le bas.
     pub fn move_mouse(&mut self, right: f64, down: f64) {
         self.mouse += DVec2::new(right, down);

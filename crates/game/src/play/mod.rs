@@ -7,6 +7,8 @@ mod hands;
 mod keys;
 mod roster;
 mod sitting;
+#[cfg(test)]
+mod tests;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -34,13 +36,17 @@ use hands::is_bound;
 use sitting::Sitting;
 
 pub use hands::Hands;
-pub use keys::{ESCAPE, button_name, key_name};
+use keys::ESCAPE;
+pub use keys::{button_name, key_name};
 
 /// Rythmes de ce qui n'a pas besoin de chaque image, en secondes.
 const PUBLISH_EVERY: f64 = 0.05;
 const LOOK_EVERY: f64 = 0.25;
 const RECORD_EVERY: f64 = 2.0;
 const SHAPE_EVERY: f64 = 1.0 / 60.0;
+
+/// Images par seconde quand personne ne joue ni ne regarde.
+const IDLE_FPS: u32 = 60;
 
 /// Du réticule à l'axe d'un personnage, en mètres : plus près, une balle pourrait le toucher.
 const NEAR: f32 = 1.2;
@@ -457,7 +463,7 @@ impl<'lab> Play<'lab> {
         }
     }
 
-    /// Échap : arrête l'épreuve en cours, sinon ouvre ou ferme l'interface.
+    /// Arrête l'épreuve en cours, sinon ouvre ou ferme l'interface.
     pub fn escape(&mut self) {
         if let Some(sitting) = &mut self.sitting {
             sitting.from_interface = true;
@@ -468,9 +474,22 @@ impl<'lab> Play<'lab> {
         }
     }
 
-    /// Le joueur clique dans la fenêtre pour jouer.
-    pub fn enter(&mut self) {
-        self.hand_over(true);
+    /// Une touche du clavier s'enfonce, Échap comprise.
+    pub fn press_key(&mut self, key: &str) {
+        if key == ESCAPE {
+            self.escape();
+        } else if self.playing {
+            self.hands.press(key);
+        }
+    }
+
+    /// Un bouton de la souris s'enfonce au-dessus de la partie. Celui qui y fait entrer ne fait que cela : il ne tire pas.
+    pub fn press_button(&mut self, button: &str) {
+        if self.playing {
+            self.hands.press(button);
+        } else {
+            self.hand_over(true);
+        }
     }
 
     /// La fenêtre n'est plus devant : on ne joue plus. Une épreuve que passe un programme continue sans nous.
@@ -514,6 +533,14 @@ impl<'lab> Play<'lab> {
             bench: self.bench.clone(),
             card,
         }
+    }
+
+    /// Images par seconde au plus : ce que le joueur a demandé. Moins encore quand elles ne servent à personne, l'interface
+    /// ouverte et aucun programme connecté : la carte graphique se repose.
+    pub fn max_fps(&self) -> Option<u32> {
+        let asked = self.display().max_fps;
+        let idle = !self.playing && self.bot.is_none() && self.sitting.is_none();
+        if idle { Some(asked.unwrap_or(IDLE_FPS).min(IDLE_FPS)) } else { asked }
     }
 
     pub fn display(&self) -> &Display {

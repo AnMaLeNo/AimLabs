@@ -1,6 +1,7 @@
 //! Le guichet : le labo y dépose les demandes de l'interface et y lit l'état du jeu, de ses propres fils. La boucle du jeu
 //! y passe entre deux images et n'y attend jamais.
 
+use std::net::{IpAddr, Ipv4Addr, UdpSocket};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use aimlabs_bridge::{BotStatus, Seen, Server};
@@ -47,7 +48,12 @@ impl Game for Desk {
     fn snapshot(&self) -> Arc<GameSnapshot> {
         let state = lock(&self.state).clone();
         let bot = self.server.status().map(|status| describe(status, &state));
-        Arc::new(GameSnapshot { bot, ..state.snapshot.clone() })
+        let mut snapshot = GameSnapshot { bot, ..state.snapshot.clone() };
+        if snapshot.settings.network.remote_bots {
+            let port = self.server.address().port();
+            snapshot.bot_addresses = network_addresses().iter().map(|address| format!("{address}:{port}")).collect();
+        }
+        Arc::new(snapshot)
     }
 
     fn vision(&self) -> Option<VisionFrame> {
@@ -94,6 +100,31 @@ fn describe(status: BotStatus, state: &Published) -> BotSnapshot {
         commands: status.commands,
         refused: state.refused,
     }
+}
+
+/// Les adresses de cette machine sur ses réseaux, la plus utile d'abord : celle par où elle sort. En IPv4 seulement, comme
+/// l'interface web.
+fn network_addresses() -> Vec<Ipv4Addr> {
+    // « Connecter » un socket UDP n'envoie rien : le système dit seulement quelle adresse il prendrait.
+    let way_out = UdpSocket::bind("0.0.0.0:0").and_then(|socket| {
+        socket.connect("192.0.2.1:9")?;
+        socket.local_addr()
+    });
+    let way_out = way_out.ok().map(|address| address.ip());
+    let interfaces = if_addrs::get_if_addrs().unwrap_or_default();
+    let mut found: Vec<Ipv4Addr> = interfaces
+        .iter()
+        .filter(|interface| Some(interface.ip()) == way_out || !is_bridge(&interface.name))
+        .filter_map(|interface| if let IpAddr::V4(address) = interface.ip() { Some(address) } else { None })
+        .filter(|address| !address.is_loopback() && !address.is_link_local())
+        .collect();
+    found.sort_by_key(|address| Some(IpAddr::V4(*address)) != way_out);
+    found
+}
+
+/// Un pont interne à la machine, comme ceux de Docker ou d'Incus : seuls ses conteneurs y sont.
+fn is_bridge(interface: &str) -> bool {
+    cfg!(target_os = "linux") && std::path::Path::new("/sys/class/net").join(interface).join("bridge").exists()
 }
 
 /// Un verrou dont le porteur a paniqué garde des données lisibles.

@@ -100,8 +100,8 @@ impl Engine {
 
     /// Le programme de visée recevra sa part de cette image dès que la carte graphique aura fini. À appeler après l'avoir
     /// montrée au joueur, s'il y a lieu : voir [`Capture::await_image`].
-    pub fn await_image(&self, drawn: Drawn) {
-        self.capture.await_image(drawn.sent);
+    pub fn await_image(&self, drawn: Drawn, shown: bool) {
+        self.capture.await_image(drawn.sent, shown);
     }
 
     pub fn take_finished(&self) -> Vec<FrameTimes> {
