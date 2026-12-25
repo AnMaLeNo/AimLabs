@@ -1,0 +1,10 @@
+[package]
+name = "simsimd"
+description = "Le peu de SimSIMD dont Turso a besoin, sans C."
+# Celle qu'il remplace : Turso la demande.
+version = "6.5.16"
+edition = "2024"
+publish = false
+
+[lints]
+workspace = true

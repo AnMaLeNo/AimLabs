@@ -1,0 +1,28 @@
+[package]
+name = "aimlabs-training"
+description = "L'entraînement du détecteur : des scènes tirées au sort, que le studio dessine et que le réseau apprend aussitôt."
+version.workspace = true
+edition.workspace = true
+# Celle du détecteur, donc de Burn.
+rust-version = "1.95"
+publish.workspace = true
+
+[dependencies]
+aimlabs-assets.workspace = true
+aimlabs-core.workspace = true
+aimlabs-detector = { workspace = true, features = ["train"] }
+aimlabs-lab.workspace = true
+aimlabs-scene.workspace = true
+glam.workspace = true
+rand.workspace = true
+rand_pcg.workspace = true
+rayon = "1"
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
+tempfile = "3"
+
+[lints]
+workspace = true
