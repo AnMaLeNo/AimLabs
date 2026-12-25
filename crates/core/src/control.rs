@@ -72,7 +72,8 @@ pub struct GameSnapshot {
     pub bench: Option<BenchSnapshot>,
     /// La dernière épreuve lancée, si elle s'est arrêtée avant la fin. Rien dès qu'une autre commence.
     pub stopped: Option<StoppedBench>,
-    /// Durée de la partie en cours d'enregistrement, en secondes.
+    /// Durée de la partie en cours d'enregistrement, en secondes. Rien tant que personne n'a tiré ni bougé la souris : une
+    /// telle partie ne se garde pas.
     pub recording: Option<f32>,
     /// Où un bot lancé sur une autre machine doit se connecter (`192.168.1.10:7777`), si c'est permis.
     pub bot_addresses: Vec<String>,

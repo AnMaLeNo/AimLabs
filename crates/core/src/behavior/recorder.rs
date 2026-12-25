@@ -86,9 +86,9 @@ impl Recorder {
         chunks
     }
 
-    /// Secondes jouées dans la partie en cours.
+    /// Secondes jouées dans la partie en cours, dès qu'elle est à garder.
     pub fn seconds(&self, now: f64) -> Option<f32> {
-        self.open.as_ref().map(|open| open.seconds(now) as f32)
+        self.open.as_ref().filter(|open| open.lived).map(|open| open.seconds(now) as f32)
     }
 
     fn close(&mut self, world: &World) {
