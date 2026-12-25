@@ -17,7 +17,7 @@ use crate::site::{Index, Listed, Page};
 use crate::{Error, Reason};
 
 const ROOT: &str = "https://kingdomarchives.com/";
-/// Requêtes en cours en même temps : le site est tenu par des bénévoles.
+/// Requêtes en cours en même temps, au plus : assez pour aller vite, trop peu pour gêner le site.
 const AT_ONCE: usize = 4;
 const TRIES: u32 = 3;
 /// Côté d'une texture, au plus.
@@ -87,13 +87,10 @@ pub fn fetch(
     };
     let index = read_page(site, "models").and_then(|html| Index::parse(&html)).map_err(FetchError::Index)?;
     let wanted = choose(&index, only)?;
-    let advance = |step, total| {
-        let progress = &progress;
-        move |done| progress(Progress { step, done, total })
-    };
-
     let mut report = Report::default();
-    let pages = in_parallel(&wanted, advance(Step::Pages, wanted.len()), |model| {
+
+    let advance = |done, total| progress(Progress { step: Step::Pages, done, total });
+    let pages = in_parallel(&wanted, advance, |model| {
         let pages = model.read(site)?;
         let models = pages.models()?;
         Ok((pages, models))
@@ -101,22 +98,25 @@ pub fn fetch(
     let pages = report.keep(wanted.into_iter().zip(pages));
 
     let models = pages.iter().flat_map(|(_, (_, models))| models.clone()).collect();
-    let mut got = download(site, dir, models, Ok, |total| advance(Step::Models, total));
-    report.files += got.written;
+    let advance = |done, total| progress(Progress { step: Step::Models, done, total });
+    let downloaded = download(site, dir, models, Ok, advance);
+    report.files += downloaded.written;
     let resolved = pages.into_iter().map(|(model, (pages, models))| {
-        let resolved = got.all(&models).and_then(|()| {
+        let resolved = downloaded.check(&models).and_then(|()| {
             let mut palette = Palette::default();
-            Ok((pages.resolve(&model.name, dir, &mut palette)?, palette))
+            let entry = pages.resolve(&model.name, dir, &mut palette)?;
+            Ok((entry, palette))
         });
         (model, resolved)
     });
     let resolved = report.keep(resolved);
 
     let textures = resolved.iter().flat_map(|(_, (_, palette))| palette.textures.clone()).collect();
-    got = download(site, dir, textures, to_webp, |total| advance(Step::Textures, total));
-    report.files += got.written;
-    let complete = resolved.into_iter().map(|(model, resolved)| {
-        let complete = got.all(&resolved.1.textures).map(|()| resolved);
+    let advance = |done, total| progress(Progress { step: Step::Textures, done, total });
+    let downloaded = download(site, dir, textures, to_webp, advance);
+    report.files += downloaded.written;
+    let complete = resolved.into_iter().map(|(model, (entry, palette))| {
+        let complete = downloaded.check(&palette.textures).map(|()| (entry, palette));
         (model, complete)
     });
     for (model, (entry, palette)) in report.keep(complete) {
@@ -232,8 +232,8 @@ struct Downloaded {
 }
 
 impl Downloaded {
-    /// Tous les fichiers de `sources` sont là.
-    fn all(&self, sources: &[Source]) -> Result<(), Reason> {
+    /// Vérifie que tous les fichiers de `sources` sont là.
+    fn check(&self, sources: &[Source]) -> Result<(), Reason> {
         match sources.iter().find_map(|source| self.missing.get_key_value(&source.file)) {
             Some((file, reason)) => Err(format!("{file} : {reason}").into()),
             None => Ok(()),
@@ -242,15 +242,15 @@ impl Downloaded {
 }
 
 /// Écrit dans `dir` ceux des fichiers qui n'y sont pas encore, passés par `convert`.
-fn download<P: Fn(usize) + Sync>(
+fn download(
     site: &impl Site,
     dir: &Path,
     sources: BTreeSet<Source>,
     convert: impl Fn(Vec<u8>) -> Result<Vec<u8>, Reason> + Sync,
-    progress: impl Fn(usize) -> P,
+    advance: impl Fn(usize, usize) + Sync,
 ) -> Downloaded {
     let absent: Vec<Source> = sources.into_iter().filter(|source| !dir.join(&source.file).exists()).collect();
-    let results = in_parallel(&absent, progress(absent.len()), |source| -> Result<(), Reason> {
+    let results = in_parallel(&absent, advance, |source| -> Result<(), Reason> {
         let bytes = read(site, &source.url)?.ok_or("le site cite ce fichier mais ne l'a pas")?;
         Ok(write_atomically(&dir.join(&source.file), &convert(bytes)?)?)
     });
@@ -275,8 +275,13 @@ fn read_page(site: &impl Site, path: &str) -> Result<String, Reason> {
     Ok(String::from_utf8_lossy(&html).into_owned())
 }
 
-/// Fait `work` sur chaque élément, quelques-uns à la fois. Les résultats sont dans l'ordre des éléments.
-fn in_parallel<T: Sync, R: Send>(items: &[T], done: impl Fn(usize) + Sync, work: impl Fn(&T) -> R + Sync) -> Vec<R> {
+/// Fait `work` sur chaque élément, quelques-uns à la fois, en disant combien sont finis sur combien. Les résultats sont dans
+/// l'ordre des éléments.
+fn in_parallel<T: Sync, R: Send>(
+    items: &[T],
+    advance: impl Fn(usize, usize) + Sync,
+    work: impl Fn(&T) -> R + Sync,
+) -> Vec<R> {
     let next = AtomicUsize::new(0);
     let finished = AtomicUsize::new(0);
     let worker = || {
@@ -285,7 +290,7 @@ fn in_parallel<T: Sync, R: Send>(items: &[T], done: impl Fn(usize) + Sync, work:
             && let Some(item) = items.get(index)
         {
             results.push((index, work(item)));
-            done(finished.fetch_add(1, Ordering::Relaxed) + 1);
+            advance(finished.fetch_add(1, Ordering::Relaxed) + 1, items.len());
         }
         results
     };

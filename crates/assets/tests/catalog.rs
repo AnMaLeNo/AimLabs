@@ -4,10 +4,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
-use aimlabs_assets::catalog::{Model, first_person};
+use aimlabs_assets::catalog::{Material, Model, first_person};
 use aimlabs_assets::{AgentShape, Catalog};
 use aimlabs_core::hit::Zone;
-use glam::{Mat4, Quat, Vec3};
+use glam::{Mat4, Vec3};
 use gltf::Gltf;
 
 const ASSETS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/ka");
@@ -92,10 +92,11 @@ fn nothing_the_catalog_names_is_ambiguous() {
             assert!(bones.contains(&attachment.bone), "{file} : {}", attachment.bone);
         }
         for part in parts {
+            let is_decal = matches!(catalog.materials[&part.material], Material::Decal { .. });
             let nodes = gltf.nodes().filter(|node| node.mesh().is_some_and(|mesh| mesh.index() == part.mesh));
             assert_eq!(nodes.count(), 1, "{file} : maillage {}", part.mesh);
-            let mesh = gltf.meshes().nth(part.mesh).unwrap();
-            assert!(mesh.primitives().len() > part.primitive, "{file} : {part:?}");
+            let primitive = gltf.meshes().nth(part.mesh).unwrap().primitives().nth(part.primitive).unwrap();
+            assert!(!is_decal || primitive.get(&gltf::Semantic::TexCoords(1)).is_some(), "{file} : {part:?}");
         }
     }
     for (id, weapon) in &catalog.weapons {
@@ -165,24 +166,43 @@ fn vertex_zones_follow_the_order_of_the_file() {
     }
 }
 
+/// La position de chaque nœud telle que le fichier la donne, dans le repère du modèle.
+fn world(gltf: &Gltf) -> Vec<Mat4> {
+    let mut world = vec![Mat4::IDENTITY; gltf.nodes().len()];
+    let roots = gltf.scenes().flat_map(|scene| scene.nodes());
+    let mut waiting: Vec<_> = roots.map(|node| (node, Mat4::IDENTITY)).collect();
+    while let Some((node, above)) = waiting.pop() {
+        let placed = above * Mat4::from_cols_array_2d(&node.transform().matrix());
+        world[node.index()] = placed;
+        waiting.extend(node.children().map(|child| (child, placed)));
+    }
+    world
+}
+
 /// La caméra tient à son os par la même rotation chez tous : au repos, elle regarde droit devant les bras.
 #[test]
 fn every_pair_of_arms_holds_the_camera_level() {
     let catalog = catalog();
     for (id, agent) in &catalog.agents {
         let gltf = Gltf::open(catalog.path(&agent.arms.file)).unwrap();
-        let mut world = vec![Mat4::IDENTITY; gltf.nodes().len()];
-        let mut waiting: Vec<_> =
-            gltf.scenes().flat_map(|scene| scene.nodes()).map(|node| (node, Mat4::IDENTITY)).collect();
-        while let Some((node, above)) = waiting.pop() {
-            let placed = above * Mat4::from_cols_array_2d(&node.transform().matrix());
-            world[node.index()] = placed;
-            waiting.extend(node.children().map(|child| (child, placed)));
-        }
         let camera = gltf.nodes().find(|node| node.name() == Some(first_person::CAMERA_BONE)).unwrap();
-        let bone: Quat = world[camera.index()].to_scale_rotation_translation().1;
+        let (_, bone, _) = world(&gltf)[camera.index()].to_scale_rotation_translation();
         let view = bone * first_person::CAMERA_ROTATION;
         assert!((view * Vec3::NEG_Z).distance(Vec3::X) < 1e-3, "{id} regarde vers {}", view * Vec3::NEG_Z);
         assert!((view * Vec3::Y).distance(Vec3::Y) < 1e-3, "{id} penche la tête");
+    }
+}
+
+#[test]
+fn a_gun_on_the_ground_lies_flat_and_points_away() {
+    let catalog = catalog();
+    for (id, weapon) in &catalog.weapons {
+        let Some(muzzle) = weapon.held.as_ref().and_then(|held| held.muzzle.as_ref()) else { continue };
+        let gltf = Gltf::open(catalog.path(&weapon.model.file)).unwrap();
+        let trigger = world(&gltf)[gltf.nodes().position(|node| node.name() == Some("Trigger")).unwrap()];
+        let muzzle = world(&gltf)[gltf.nodes().position(|node| node.name() == Some(muzzle)).unwrap()];
+        let barrel = (muzzle.w_axis - trigger.w_axis).truncate();
+        let lying = weapon.ground.placement.rotation * barrel.normalize();
+        assert!(lying.z < -0.9 && lying.y.abs() < 0.1, "{id} : le canon vers {lying}");
     }
 }

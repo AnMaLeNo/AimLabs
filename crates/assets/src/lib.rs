@@ -14,6 +14,7 @@ pub mod catalog;
 mod error;
 mod fetch;
 mod glb;
+mod layout;
 mod resolve;
 mod shape;
 mod site;

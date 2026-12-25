@@ -95,6 +95,14 @@ impl Palette {
     }
 }
 
+/// L'aspect que le fichier GLB donne lui-même à une surface, faute de mieux.
+pub(super) fn plain(material: &gltf::Material) -> Material {
+    let look = material.pbr_metallic_roughness();
+    let [red, green, blue, _] = look.base_color_factor();
+    let finish = Finish { orm: None, metallic: look.metallic_factor(), roughness: look.roughness_factor() };
+    Material::Solid { color: None, tint: [red, green, blue], normal: None, finish, glow: None }
+}
+
 fn channels(color: Rgb) -> [f32; 3] {
     [color.r, color.g, color.b]
 }

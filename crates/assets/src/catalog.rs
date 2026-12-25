@@ -42,13 +42,13 @@ pub struct Agent {
     pub arms: Model,
 }
 
-/// Un clip du modèle, joué en boucle.
+/// Un clip du corps, joué en boucle.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Loop {
     pub clip: String,
-    /// Seconde à laquelle il reprend. Ce qui précède est une entrée en scène.
-    #[serde(default, skip_serializing_if = "is_zero")]
+    /// Seconde du clip où la boucle commence, et où elle reprend. Ce qui précède est une entrée en scène.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub from: f32,
 }
 
@@ -60,11 +60,14 @@ pub struct Weapon {
     pub model: Model,
     pub ground: Ground,
     /// Ce qu'il faut pour la tenir. Absent : elle ne fait que se poser au sol.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "is_default")]
     pub held: Option<Held>,
 }
 
 /// Un fichier GLB, et ce qu'on en dessine.
+///
+/// Le fichier donne les formes, les squelettes et les clips. Il n'a ni textures ni tangentes ; ses matières et, chez
+/// certains, ses couleurs de sommets sont des restes à ignorer : l'aspect vient de [`Part::material`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Model {
@@ -75,7 +78,7 @@ pub struct Model {
     /// Les morceaux à dessiner. Le reste du fichier ne se montre jamais.
     pub parts: Vec<Part>,
     /// Les nœuds à accrocher à un os avant de dessiner.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "is_default")]
     pub attachments: Vec<Attachment>,
 }
 
@@ -89,7 +92,7 @@ pub struct Part {
     pub material: String,
     /// Pièce de rechange (second chargeur, cartouches) : ne se voit que dans la main, pendant les gestes qui la montrent
     /// ([`Motion::spares`]).
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "is_default")]
     pub spare: bool,
 }
 
@@ -108,11 +111,11 @@ pub struct Attachment {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Placement {
-    #[serde(skip_serializing_if = "is_origin")]
+    #[serde(skip_serializing_if = "is_default")]
     pub translation: Vec3,
-    #[serde(skip_serializing_if = "is_identity")]
+    #[serde(skip_serializing_if = "is_default")]
     pub rotation: Quat,
-    #[serde(skip_serializing_if = "is_one")]
+    #[serde(skip_serializing_if = "is_ones")]
     pub scale: Vec3,
 }
 
@@ -121,7 +124,7 @@ pub struct Placement {
 #[serde(rename_all = "camelCase")]
 pub struct Ground {
     /// Clip de son propre fichier, dont la première image donne la pose. Absent : celle du fichier.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "is_default")]
     pub pose: Option<String>,
     /// Une arme qui se tient est couchée sur le côté, le canon vers −Z.
     #[serde(flatten)]
@@ -135,7 +138,7 @@ pub struct Held {
     /// Son orientation sur l'os [`first_person::WEAPON_BONE`].
     pub rotation: Quat,
     /// Nœud au bout du canon, ou du silencieux. Absent : ce n'est pas une arme à feu.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "is_default")]
     pub muzzle: Option<String>,
     /// Coups par seconde.
     pub fire_rate: f32,
@@ -143,15 +146,15 @@ pub struct Held {
     pub automatic: bool,
     /// Secondes avant de pouvoir s'en servir quand on la sort.
     pub equip_seconds: f32,
-    /// Secondes avant de pouvoir tirer de nouveau. Absent : elle ne se recharge pas.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Secondes que prend un rechargement avant de pouvoir tirer. Absent : elle ne se recharge pas.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub reload_seconds: Option<f32>,
     /// Joué en boucle quand il ne se passe rien.
     pub idle: Motion,
     pub equip: Motion,
     /// Un coup : le seul geste d'une arme à feu, ou ceux que le couteau enchaîne tour à tour.
     pub fire: Vec<Motion>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "is_default")]
     pub reload: Option<Motion>,
     pub inspect: Motion,
 }
@@ -165,12 +168,12 @@ pub struct Motion {
     pub arms: Clip,
     pub weapon: Clip,
     /// Les pièces de rechange se voient ([`Part::spare`]).
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "is_default")]
     pub spares: bool,
 }
 
-/// Une animation d'un fichier GLB. Ses pistes visent des os par leur nom : celles d'un os que le squelette animé n'a pas
-/// sont sans objet.
+/// Une animation d'un fichier GLB, qui n'est pas toujours celui du modèle à animer : c'est par leur nom qu'on retrouve les
+/// os que visent ses pistes. Celles d'un os que le modèle n'a pas sont sans objet.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Clip {
@@ -190,23 +193,23 @@ pub enum Material {
     #[serde(rename_all = "camelCase")]
     Solid {
         /// Couleur, multipliée par `tint`. Son canal alpha ne compte pas.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "is_default")]
         color: Option<String>,
-        #[serde(default = "white", skip_serializing_if = "is_white")]
+        #[serde(default = "ones", skip_serializing_if = "is_ones")]
         tint: [f32; 3],
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "is_default")]
         normal: Option<String>,
         #[serde(flatten)]
         finish: Finish,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "is_default")]
         glow: Option<Glow>,
     },
     /// Une vitre : on voit à travers.
     #[serde(rename_all = "camelCase")]
     Glass {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "is_default")]
         color: Option<String>,
-        #[serde(default = "white", skip_serializing_if = "is_white")]
+        #[serde(default = "ones", skip_serializing_if = "is_ones")]
         tint: [f32; 3],
         /// De 0 à 1.
         opacity: f32,
@@ -219,7 +222,7 @@ pub enum Material {
         /// Couleur et transparence, à lire avec le **second** jeu de coordonnées ; les autres textures se lisent avec le
         /// premier.
         color: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "is_default")]
         normal: Option<String>,
         #[serde(flatten)]
         finish: Finish,
@@ -241,7 +244,7 @@ pub enum Material {
 #[serde(rename_all = "camelCase")]
 pub struct Finish {
     /// Occlusion (rouge), rugosité (vert), métal (bleu).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "is_default")]
     pub orm: Option<String>,
     pub metallic: f32,
     pub roughness: f32,
@@ -295,10 +298,7 @@ impl Catalog {
     pub(crate) fn save(&self) -> Result<(), Error> {
         let path = self.dir.join(FILE_NAME);
         let json = serde_json::to_string(self).map_err(|source| Error::BadCatalog { path: path.clone(), source })?;
-        let mut text = String::new();
-        lay_out(&json, 0, &mut text);
-        text.push('\n');
-        crate::fetch::write_atomically(&path, text.as_bytes())
+        crate::fetch::write_atomically(&path, crate::layout::lay_out(&json).as_bytes())
     }
 
     /// L'emplacement sur le disque d'un fichier cité par le catalogue.
@@ -353,16 +353,6 @@ impl Material {
     }
 }
 
-/// L'aspect que le fichier GLB donne lui-même à une surface.
-impl From<&gltf::Material<'_>> for Material {
-    fn from(material: &gltf::Material) -> Self {
-        let look = material.pbr_metallic_roughness();
-        let [red, green, blue, _] = look.base_color_factor();
-        let finish = Finish { orm: None, metallic: look.metallic_factor(), roughness: look.roughness_factor() };
-        Self::Solid { color: None, tint: [red, green, blue], normal: None, finish, glow: None }
-    }
-}
-
 impl Placement {
     pub fn affine(&self) -> Affine3A {
         Affine3A::from_scale_rotation_translation(self.scale, self.rotation, self.translation)
@@ -375,72 +365,15 @@ impl Default for Placement {
     }
 }
 
-/// Met en page un JSON compact : ce qui tient sur une ligne y reste, le reste se déplie. Le fichier se lit, et une
-/// arme de plus n'y ajoute que quelques lignes.
-fn lay_out(json: &str, indent: usize, text: &mut String) {
-    let is_nested = json.starts_with(['{', '[']);
-    if !is_nested || indent + json.len() <= 140 {
-        text.push_str(json);
-        return;
-    }
-    let (open, close) = (&json[..1], &json[json.len() - 1..]);
-    text.push_str(open);
-    for (index, item) in items(&json[1..json.len() - 1]).into_iter().enumerate() {
-        text.push_str(if index == 0 { "\n" } else { ",\n" });
-        text.extend(std::iter::repeat_n(' ', indent + 2));
-        let value = if open == "{" { item.find("\":").map_or(0, |quote| quote + 2) } else { 0 };
-        text.push_str(&item[..value]);
-        if value > 0 {
-            text.push(' ');
-        }
-        lay_out(&item[value..], indent + 2, text);
-    }
-    text.push('\n');
-    text.extend(std::iter::repeat_n(' ', indent));
-    text.push_str(close);
+/// Une valeur que le fichier n'écrit pas : c'est celle qu'il lit quand elle manque.
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
-/// Les éléments d'une liste ou d'un objet JSON, sans ce qui les entoure.
-fn items(content: &str) -> Vec<&str> {
-    let (mut depth, mut in_text, mut escaped) = (0, false, false);
-    let separators = move |character: char| {
-        match character {
-            _ if escaped => escaped = false,
-            '\\' => escaped = true,
-            '"' => in_text = !in_text,
-            '{' | '[' if !in_text => depth += 1,
-            '}' | ']' if !in_text => depth -= 1,
-            _ => {}
-        }
-        character == ',' && depth == 0 && !in_text
-    };
-    content.split(separators).collect()
-}
-
-fn is_false(value: &bool) -> bool {
-    !value
-}
-
-fn is_zero(value: &f32) -> bool {
-    *value == 0.0
-}
-
-fn is_origin(translation: &Vec3) -> bool {
-    *translation == Vec3::ZERO
-}
-
-fn is_identity(rotation: &Quat) -> bool {
-    *rotation == Quat::IDENTITY
-}
-
-fn is_one(scale: &Vec3) -> bool {
-    *scale == Vec3::ONE
-}
-
-fn white() -> [f32; 3] {
+fn ones() -> [f32; 3] {
     [1.0; 3]
 }
 
-fn is_white(color: &[f32; 3]) -> bool {
-    *color == white()
+fn is_ones<T: Copy + Into<[f32; 3]>>(value: &T) -> bool {
+    (*value).into() == ones()
 }

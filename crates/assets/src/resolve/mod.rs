@@ -13,9 +13,9 @@ use std::path::Path;
 use glam::{EulerRot, Quat, Vec3};
 
 use crate::Reason;
-use crate::catalog::{Agent, Attachment, Ground, Loop, Material, Model, Part, Placement, Weapon, first_person};
+use crate::catalog::{Agent, Attachment, Ground, Loop, Model, Part, Placement, Weapon, first_person};
 use crate::glb::Glb;
-use crate::site::{ClipSheet, Constraint, Page, Sheet, Xyz};
+use crate::site::{ClipSheet, Constraint, MaterialSheet, Page, Sheet, Xyz};
 
 pub(crate) use material::Palette;
 pub(crate) use source::{Source, agent_models, weapon_models};
@@ -80,46 +80,39 @@ fn model(glb: &Glb, page: &Page, sheet: &Sheet, palette: &mut Palette) -> Result
     let is_within =
         |node: usize, objects: &[String]| glb.lineage(node).any(|node| objects.contains(&viewer_name(&glb.node(node))));
     let shown = sheet.model.default.as_slice();
-    let nodes = glb.nodes().filter(|node| glb.lineage(node.index()).count() == 1);
-    let nodes = nodes.flat_map(|root| glb.descendants(root.index()));
+    let nodes = glb.roots().flat_map(|root| glb.descendants(root));
     let nodes = nodes.filter(|&node| shown.is_empty() || is_within(node, shown));
     let nodes: Vec<usize> = nodes.filter(|&node| !is_within(node, &sheet.effects)).collect();
 
     let mut parts = Vec::new();
     let mut drawn = Vec::new();
     let mut special_uses = 0..;
-    for &node in &nodes {
-        for primitive in glb.node(node).mesh().iter().flat_map(|mesh| mesh.primitives()) {
+    for (node, mesh) in nodes.iter().filter_map(|&node| Some((node, glb.node(node).mesh()?))) {
+        for primitive in mesh.primitives() {
             let name = primitive.material().name().unwrap_or_default();
-            let described = sheet.materials.iter().find(|sheet| sheet.name == name);
-            let described = described.or_else(|| sheet.materials.iter().find(|sheet| is_same(&sheet.name, name)));
             let is_special = sheet.model.special_material.as_deref() == Some(name);
             let is_decal = is_special && special_uses.next() == sheet.model.special_material_index;
-            let (name, material) = match described {
+            let (name, material) = match description(sheet, name) {
                 Some(sheet) if is_decal => (format!("{name} (motif)"), palette.decal(sheet)?),
                 Some(sheet) => (name.to_owned(), palette.material(sheet, &page.shaders)?),
                 None => {
                     palette.remarks.push(format!("matière « {name} » que la page ne décrit pas, laissée telle quelle"));
-                    (name.to_owned(), Some(Material::from(&primitive.material())))
+                    (name.to_owned(), Some(material::plain(&primitive.material())))
                 }
             };
             let Some(material) = material else { continue };
             palette.materials.insert(name.clone(), material);
+            let spare = is_within(node, &sheet.spares);
+            parts.push(Part { mesh: mesh.index(), primitive: primitive.index(), material: name, spare });
             drawn.push(node);
-            parts.push(Part {
-                mesh: glb.node(node).mesh().map_or(0, |mesh| mesh.index()),
-                primitive: primitive.index(),
-                material: name,
-                spare: is_within(node, &sheet.spares),
-            });
         }
     }
 
     let skeleton = match sheet.constraints.first() {
         Some(constraint) => named(glb, &constraint.target_object)?.index(),
         None => {
-            let joints = nodes.iter().filter_map(|&node| glb.node(node).skin()?.joints().next());
-            let root = joints.filter_map(|joint| glb.lineage(joint.index()).last()).next();
+            let mut joints = nodes.iter().filter_map(|&node| glb.node(node).skin()?.joints().next());
+            let root = joints.next().and_then(|joint| glb.lineage(joint.index()).last());
             root.ok_or_else(|| glb.bad("il n'a pas de squelette"))?
         }
     };
@@ -133,6 +126,16 @@ fn model(glb: &Glb, page: &Page, sheet: &Sheet, palette: &mut Palette) -> Result
         }
     }
     Ok(Model { file: Source::model(&sheet.model)?.file, skeleton, parts, attachments })
+}
+
+/// Ce que la page dit de la matière `name`. Il arrive qu'elle confonde `TP_Deadeye_S0_Glass_MI` et
+/// `CS_Deadeye_S0_Glass_MI`, la même matière vue de loin ou de près.
+fn description<'a>(sheet: &'a Sheet, name: &str) -> Option<&'a MaterialSheet> {
+    let exact = sheet.materials.iter().find(|sheet| sheet.name == name);
+    exact.or_else(|| {
+        let (_, body) = name.split_once('_')?;
+        sheet.materials.iter().find(|sheet| sheet.name.split_once('_').is_some_and(|(_, other)| other == body))
+    })
 }
 
 fn attachment(node: &gltf::Node, constraint: &Constraint) -> Result<Attachment, Reason> {
@@ -160,12 +163,6 @@ fn named<'a>(glb: &'a Glb, name: &str) -> Result<gltf::Node<'a>, Reason> {
 /// Le nom que la visionneuse donne à un nœud : elle en retire les signes qui ont un sens pour elle.
 fn viewer_name(node: &gltf::Node) -> String {
     node.name().unwrap_or_default().replace(['[', ']', '.', ':', '/'], "").replace(char::is_whitespace, "_")
-}
-
-/// `TP_Deadeye_S0_Glass_MI` et `CS_Deadeye_S0_Glass_MI` sont la même matière, vue de près ou de loin : une page confond
-/// parfois les deux.
-fn is_same(one: &str, other: &str) -> bool {
-    one.split_once('_').map(|(_, name)| name) == other.split_once('_').map(|(_, name)| name)
 }
 
 fn rotation(degrees: Xyz) -> Quat {

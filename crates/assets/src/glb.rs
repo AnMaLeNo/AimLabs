@@ -65,6 +65,11 @@ impl Glb {
         self.document.nodes().nth(index).expect("indice d'un nœud de ce fichier")
     }
 
+    /// Les nœuds du haut.
+    pub fn roots(&self) -> impl Iterator<Item = usize> + '_ {
+        (0..self.parents.len()).filter(|&node| self.parents[node].is_none())
+    }
+
     pub fn node_named(&self, name: &str) -> Result<gltf::Node<'_>, Error> {
         let node = self.document.nodes().find(|node| node.name() == Some(name));
         node.ok_or_else(|| self.bad(format!("il lui manque « {name} »")))

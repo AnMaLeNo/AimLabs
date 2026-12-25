@@ -30,7 +30,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let agents: Vec<&String> = catalog.agents.keys().filter(|id| chosen.is_empty() || chosen.contains(id)).collect();
 
     let columns = if agents.len() > 4 { 5 } else { agents.len().max(1) as u32 };
-    let scale = if agents.len() > 4 { 130.0 } else { 420.0 };
+    let scale = if agents.len() > 4 { 160.0 } else { 420.0 };
     let view = [(WIDE * scale) as u32, (TALL * scale) as u32];
     let cell = [view[0] * VIEWS.len() as u32, view[1] + LABEL_HEIGHT];
     let rows = (agents.len() as u32).div_ceil(columns);
