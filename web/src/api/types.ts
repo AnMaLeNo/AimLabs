@@ -122,6 +122,10 @@ export type BenchResult = { "kind": "crossing" } & CrossingResult | { "kind": "s
  */
 export type BenchSnapshot = { bench: BenchConfig, 
 /**
+ * Qui la passe.
+ */
+player: BenchPlayer, 
+/**
  * De 0 à 1.
  */
 progress: number, remainingSeconds: number | null, step: BenchStep, done: number, succeeded: number, };
@@ -340,7 +344,12 @@ view: [number, number],
 /**
  * Champ vertical de la vue, en degrés : [`crate::view::VERTICAL_FOV_DEGREES`].
  */
-verticalFov: number, gpu: string, fps: number, 
+verticalFov: number, 
+/**
+ * Ce qu'écrit seule chaque touche du clavier de cette machine, par son nom du web : `KeyW` donne « z » sur un clavier
+ * français. Il y manque celles que le système ne dit pas.
+ */
+keyboard: { [key in string]: string }, gpu: string, fps: number, 
 /**
  * Personne ne joue et aucun bot ne regarde : le jeu se repose à 60 images par seconde. Cette cadence ne dit rien de ce
  * dont il est capable.

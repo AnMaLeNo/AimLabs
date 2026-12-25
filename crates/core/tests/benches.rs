@@ -617,7 +617,8 @@ fn a_bench_imposes_its_conditions_and_gives_the_settings_back() {
     let revision = sim.stage_revision();
     let bench = BenchConfig::Situations(SituationsConfig { target: "sova".into(), ..SituationsConfig::default() });
     sim.apply(GameCommand::StartBench { bench: bench.clone(), player: BOT }).unwrap();
-    assert_eq!(sim.bench().unwrap().step, BenchStep::WaitingForBot);
+    let shown = sim.bench().unwrap();
+    assert_eq!((shown.step, shown.player), (BenchStep::WaitingForBot, BOT));
     sim.bot_connected(Some("essai"));
     sim.step(step(1.0));
     assert_eq!(sim.bench().unwrap().step, BenchStep::Settling);

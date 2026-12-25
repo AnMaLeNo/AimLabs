@@ -104,7 +104,7 @@ mod tests {
 
     use aimlabs_assets::Catalog;
     use aimlabs_bridge::{Bot, Picture as Label, Server, View, Vision};
-    use aimlabs_core::bench::{AimHeight, BenchConfig, CrossingConfig};
+    use aimlabs_core::bench::{AimHeight, BenchConfig, BenchPlayer, CrossingConfig};
     use aimlabs_core::bot::Tone;
     use aimlabs_core::control::{BenchSnapshot, BenchStep, Stats};
     use aimlabs_core::roster::Roster;
@@ -147,6 +147,7 @@ mod tests {
             ],
             bench: Some(BenchSnapshot {
                 bench: BenchConfig::Crossing(CrossingConfig::default()),
+                player: BenchPlayer::Bot,
                 progress: 0.34,
                 remaining_seconds: Some(97.0),
                 step: BenchStep::Crossing { height: AimHeight::Chest, distance: 10.0, speed: 12.0 },

@@ -66,6 +66,8 @@ pub struct Play<'lab> {
     arms: Arms,
     gpu: String,
     screen: [u32; 2],
+    /// Ce qu'impriment les touches de cette machine, par leur nom du web. Vide tant qu'on ne le sait pas.
+    keyboard: BTreeMap<String, String>,
 
     /// Le joueur joue ; sinon l'interface est ouverte.
     playing: bool,
@@ -159,6 +161,7 @@ impl<'lab> Play<'lab> {
             arms: Arms::default(),
             gpu,
             screen: [0; 2],
+            keyboard: BTreeMap::new(),
             playing: false,
             armed: false,
             quitting: false,
@@ -380,6 +383,7 @@ impl<'lab> Play<'lab> {
             fps: self.pace.fps,
             resting: self.is_resting(),
             stats: self.sim.stats(),
+            keyboard: self.keyboard.clone(),
             bench: self.bench.clone(),
             stopped: self.stopped.clone(),
             recording: self.sim.recording_seconds(),
@@ -658,6 +662,11 @@ impl<'lab> Play<'lab> {
         }
     }
 
+    /// La personne a choisi une autre disposition de clavier, ou on vient de l'apprendre.
+    pub fn set_keyboard(&mut self, printed: BTreeMap<String, String>) {
+        self.keyboard = printed;
+    }
+
     /// Retient où est la fenêtre : elle s'y rouvrira.
     pub fn keep_window(&mut self, window: WindowPlace) {
         self.sim.keep_window(window);
@@ -764,6 +773,7 @@ fn snapshot(sim: &Sim, screen: [u32; 2], gpu: &str) -> GameSnapshot {
         view: screen,
         vertical_fov: VERTICAL_FOV_DEGREES,
         gpu: gpu.to_owned(),
+        keyboard: BTreeMap::new(),
         fps: 0.0,
         resting: true,
         stats: sim.stats(),

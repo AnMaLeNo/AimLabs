@@ -19,6 +19,8 @@ use winit::window::Window;
 
 const CAPS_LOCK: u16 = 57;
 const ESCAPE: u16 = 53;
+/// La touche à gauche du 1 sur un clavier européen, `kVK_ISO_Section` : « @ » sur un français, « § » sur un anglais.
+pub const SECTION: u16 = 0x0a;
 
 /// Un évènement que winit ne rapporte pas, ou pas tel quel.
 #[derive(Debug, Clone, Copy, PartialEq)]

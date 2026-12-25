@@ -25,13 +25,15 @@ winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "
 wry = "0.58"
 
 [target.'cfg(windows)'.dependencies]
-# La même version que wry, qui n'en réexporte rien.
+# Les mêmes versions que wry et winit, qui n'en réexportent rien.
 webview2-com = "0.39"
+windows-sys = { version = "0.52", features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_UI_TextServices"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSEvent", "NSMenu", "NSMenuItem", "NSResponder", "NSView", "NSWindow", "block2"] }
+objc2-core-foundation = { version = "0.3", features = ["CFData", "CFString"] }
 objc2-core-graphics = { version = "0.3", features = ["CGEvent", "CGEventTypes"] }
 objc2-foundation = { version = "0.3", features = ["NSArray", "NSString", "NSThread"] }
 
