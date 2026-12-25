@@ -17,6 +17,9 @@ const SAME_SIZE: Range<f32> = 0.75..1.33;
 const MEMORY: f64 = 0.05;
 /// Ce qui est à moins de tant de pixels du bord de l'image est coupé par lui.
 const BORDER: f32 = 1.5;
+/// Tout le monde marche sur le même sol que le joueur. Ce qui n'arrive pas à cette hauteur, en degrés, c'est sa propre main
+/// ou son arme, que le détecteur prend parfois pour quelqu'un : la poursuivre ferait tourner la vue sans fin.
+const LOWEST: f32 = -15.0;
 
 // Des proportions, mesurées sur les 29 personnages du jeu. Leur taille est la même à 3 % près ; leur tête, coiffure comprise,
 // varie du simple au double.
@@ -111,7 +114,8 @@ impl People {
     pub fn see(&mut self, time: f64, view: &Viewpoint, sightings: &[Sighting]) {
         self.now = time;
         self.known.retain(|person| time - person.seen_at < MEMORY);
-        let outlines: Vec<Outline> = sightings.iter().map(|sighting| sighting.outline(view)).collect();
+        let others = sightings.iter().filter(|sighting| !sighting.is_our_own_hand(view));
+        let outlines: Vec<Outline> = others.map(|sighting| sighting.outline(view)).collect();
 
         // Les paires les plus proches d'abord : chacun est cherché là où il devrait être.
         let mut pairs: Vec<(f32, usize, usize)> = Vec::new();
@@ -143,6 +147,11 @@ impl People {
 }
 
 impl Sighting {
+    fn is_our_own_hand(&self, view: &Viewpoint) -> bool {
+        let [left, top, width, _] = self.body;
+        top > BORDER && view.direction(left + width / 2.0, top).pitch < LOWEST
+    }
+
     fn outline(&self, view: &Viewpoint) -> Outline {
         let [left, top, width, height] = self.body;
         let whole = |x: f32| x > BORDER && x < view.image.width as f32 - BORDER;
@@ -389,6 +398,17 @@ mod tests {
         watch(&mut people, 10..11, |_| vec![Someone { x: 0.3, distance: 20.0, wall: NO_WALL }]);
         let now = people.seen().next().unwrap();
         assert!(now.id != before && now.speed().is_none());
+    }
+
+    #[test]
+    fn our_own_hand_is_nobody() {
+        let hand = Sighting { body: [320.0, 330.0, 20.0, 40.0], head: None, confidence: 0.97 };
+        let mut people = People::default();
+        people.see(0.0, &VIEW, &[hand]);
+        assert_eq!(people.seen().count(), 0);
+        // De tout près, les pieds de quelqu'un sont aussi bas, mais son corps monte jusqu'au bord de l'image.
+        people.see(0.1, &VIEW, &[Sighting { body: [150.0, 0.0, 90.0, 384.0], ..hand }]);
+        assert_eq!(people.seen().count(), 1);
     }
 
     #[test]
