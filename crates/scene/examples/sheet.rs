@@ -20,7 +20,8 @@ use image::{Rgba, RgbaImage, imageops};
 use support::Camera;
 use support::play::Play;
 
-const USAGE: &str = "sheet agents|faces|backs|neutral|gestures|stages|weapons|studio|distances|view FICHIER [NOMS…]";
+const USAGE: &str =
+    "sheet agents|faces|backs|hands|neutral|arms|gestures|stages|weapons|studio|distances|view FICHIER [NOMS…]";
 
 fn main() {
     let mut arguments = std::env::args().skip(1);
@@ -35,6 +36,7 @@ fn main() {
         "neutral" => figures(catalog, &agents, Pose::Neutral, UVec2::new(360, 640), [2.4, 1.15, 1.1]),
         "faces" => figures(catalog, &agents, Pose::Neutral, UVec2::new(480, 480), [0.75, 1.93, 1.93]),
         "backs" => figures(catalog, &agents, Pose::Neutral, UVec2::new(360, 640), [-2.4, 1.6, 1.1]),
+        "arms" => arms(catalog, &agents),
         "gestures" => gestures(catalog, &names),
         "stages" => stages(catalog),
         "weapons" => weapons(catalog),
@@ -69,6 +71,19 @@ fn figures(
         })
         .collect();
     grid(&tiles, 8)
+}
+
+/// Les bras de chacun, tenant le Vandal, puis l'examinant.
+fn arms(catalog: Catalog, agents: &[String]) -> RgbaImage {
+    let mut camera = Camera::new(catalog, UVec2::new(640, 360));
+    let mut tiles = Vec::new();
+    for (gesture, since) in [(Gesture::Idle, 0.0), (Gesture::Inspect, 1.7)] {
+        for agent in agents {
+            let hands = Hands { agent: agent.clone(), weapon: "vandal".into(), gesture, since: 0.0 };
+            tiles.push(camera.shoot_when_ready(&Picture { now: since, hands: Some(hands), ..Picture::default() }));
+        }
+    }
+    grid(&tiles, 6)
 }
 
 /// Une arme par ligne : au repos, puis à plusieurs moments de chacun de ses gestes.

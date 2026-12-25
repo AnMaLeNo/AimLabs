@@ -2,10 +2,12 @@
 //! réduites. Ni Bevy ni wgpu ne fabriquent ces dernières, et sans elles tout scintille de loin.
 
 use std::fs;
+use std::io::Cursor;
 use std::path::Path;
 use std::sync::LazyLock;
 
 use aimlabs_assets::Error;
+use image_webp::{DecodingError, UpsamplingMethod, WebPDecoder};
 
 /// Un pixel en cours de travail, de 0 à [`FULL`]. Une couleur y est en lumière linéaire : elle se moyenne sans s'assombrir.
 type Pixel = [u16; 4];
@@ -31,18 +33,24 @@ impl Picture {
     /// Lit un fichier WebP et le réduit de moitié tant qu'un côté dépasse `limit`. `srgb` : ce sont des couleurs.
     pub fn open(path: &Path, srgb: bool, limit: usize) -> Result<Self, Error> {
         let bytes = fs::read(path).map_err(|source| Error::Io { path: path.into(), source })?;
-        let bad = || Error::BadModel { path: path.into(), reason: "ce n'est pas une image WebP entière".into() };
-        let image = webp::Decoder::new(&bytes).decode().ok_or_else(bad)?;
-        let (width, height) = (image.width() as usize, image.height() as usize);
+        let bad = |error: DecodingError| Error::BadModel { path: path.into(), reason: error.to_string() };
+        let mut decoder = WebPDecoder::new(Cursor::new(bytes)).map_err(bad)?;
+        let (width, height) = decoder.dimensions();
+        let (width, height) = (width as usize, height as usize);
+        let channels = if decoder.has_alpha() { 4 } else { 3 };
+        // Le fichier ne garde qu'une teinte pour quatre pixels : inutile de les lisser pour les fondre aussitôt en un seul.
+        let shrinks = width.max(height) > limit;
+        decoder.set_lossy_upsampling(if shrinks { UpsamplingMethod::Simple } else { UpsamplingMethod::Bilinear });
+        let mut image = vec![0; width * height * channels];
+        decoder.read_image(&mut image).map_err(bad)?;
 
         let light = |value: u8| if srgb { TO_LIGHT[usize::from(value)] } else { u16::from(value) * 257 };
         let opacity = |pixel: &[u8]| pixel.get(3).map_or(FULL, |&opacity| u16::from(opacity) * 257);
-        let channels = if image.is_alpha() { 4 } else { 3 };
         let pixel = |index: usize| {
             let p = &image[index * channels..(index + 1) * channels];
             [light(p[0]), light(p[1]), light(p[2]), opacity(p)]
         };
-        let mut picture = if width.max(height) > limit {
+        let mut picture = if shrinks {
             Self::reduced(width, height, pixel)
         } else {
             Self { width, height, pixels: (0..width * height).map(pixel).collect() }

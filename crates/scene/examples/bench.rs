@@ -72,14 +72,21 @@ fn main() {
     shoot(play.step(0.0, Vec2::ZERO, false));
     let first = start.elapsed();
     let start = Instant::now();
-    let mut worst = Duration::ZERO;
+    // Les plus longues images du chargement : quand, jusqu'à l'envoi, jusqu'aux octets.
+    let mut slowest = Vec::new();
     let loaded = loop {
-        let [_, total, loading] = shoot(play.step(0.001, Vec2::ZERO, false));
-        worst = worst.max(total);
+        let [prepared, total, loading] = shoot(play.step(0.001, Vec2::ZERO, false));
+        slowest.push((total, prepared, start.elapsed()));
         if loading == Duration::ZERO {
             break start.elapsed();
         }
     };
+    slowest.sort();
+    slowest.reverse();
+    let worst = slowest[0].0;
+    if std::env::var_os("DETAIL").is_some() {
+        println!("{:?}", &slowest[..slowest.len().min(12)]);
+    }
 
     // Le joueur balaie la scène du regard et tire de temps en temps.
     let mut spans = Vec::new();

@@ -64,10 +64,12 @@ fn hands_vertex(vertex: Vertex) -> Fragment {
     return out;
 }
 
-// Ce que la surface renvoie du ciel dans cette direction : plus elle est rugueuse, plus le reflet est flou.
-fn reflected_sky(direction: vec3f, roughness: f32) -> vec3f {
-    let above = smoothstep(-0.1 - roughness, 0.1 + roughness, direction.y);
-    return mix(view.ambient_below, mix(sky(direction), view.ambient_above, roughness), above);
+// Ce que la surface renvoie des alentours dans cette direction : plus elle est rugueuse, plus le reflet est flou. Même un
+// miroir ne renvoie pas que le bleu du ciel, sans quoi l'or serait vert.
+fn reflected(direction: vec3f, roughness: f32) -> vec3f {
+    let above = smoothstep(-0.05 - roughness, 0.05 + roughness, direction.y);
+    let up_there = mix(sky(direction), view.ambient_above, max(roughness, 0.65));
+    return mix(view.ambient_below, up_there, above);
 }
 
 // Ce que renvoie une surface vue de face, puis de biais (Karis, « Physically Based Shading on Mobile »).
@@ -112,7 +114,7 @@ fn lit(surface: Surface, world: vec3f, smooth_normal: vec3f) -> Lit {
     let sun = view.sun * to_sun * sunlit(world, smooth_normal);
     let matte = own * (sun + ambient(surface.normal) * surface.occlusion);
     let glint = sun_glint(f0, surface.roughness, surface.normal, to_eye, facing, to_sun);
-    let mirrored = reflected_sky(reflect(-to_eye, surface.normal), surface.roughness);
+    let mirrored = reflected(reflect(-to_eye, surface.normal), surface.roughness);
     let shine = sun * glint + mirrored * mirror(f0, surface.roughness, facing) * surface.occlusion;
     return Lit(matte, shine);
 }
