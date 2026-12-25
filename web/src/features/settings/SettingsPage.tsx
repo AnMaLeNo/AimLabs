@@ -186,7 +186,7 @@ function NetworkSection() {
 
 function RemoteUrls() {
   const urls = useRemoteUrls();
-  if (urls?.length === 0) return <p className="text-sm text-ink-2">Pas encore d’adresse. Si rien ne vient, c’est que cette machine n’est reliée à aucun réseau.</p>;
+  if (urls?.length === 0) return <p className="text-sm text-ink-2">L’accès s’ouvre… Si aucune adresse ne vient, c’est que cette machine n’est reliée à aucun réseau.</p>;
   return urls?.map((url) => <CopyText key={url} name="l’adresse de l’interface" text={url} />);
 }
 

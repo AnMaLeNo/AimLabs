@@ -35,8 +35,10 @@ export function LimitChart({ series, onRead, height = 210 }: LimitChartProps) {
   const distances = [...new Set(points.map(({ distance }) => distance))].sort((a, b) => a - b);
   const [closest = 0, farthest = 1] = [distances[0], distances.at(-1)];
   const before = Math.max(0, closest - Math.max(1, (farthest - closest) * 0.12));
+  /** Une distance seule se met au milieu. */
+  const after = farthest === closest ? 2 * farthest - before : farthest;
   const top = niceTop(Math.max(1, ...points.map(({ limit }) => limit.high)), 4);
-  const x = linear([before, farthest], [MARGIN.left, Math.max(MARGIN.left + 1, right)]);
+  const x = linear([before, after], [MARGIN.left, Math.max(MARGIN.left + 1, right)]);
   const y = linear([0, top], [height - MARGIN.bottom, MARGIN.top]);
 
   function textOf(index: number): string {

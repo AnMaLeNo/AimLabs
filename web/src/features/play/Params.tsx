@@ -7,6 +7,7 @@ import { plain, withUnit } from "../../domain/format";
 import { keyName } from "../../domain/keys";
 import { Button } from "../../ui/Button";
 import { cx } from "../../ui/classes";
+import { Frozen } from "../../ui/Frozen";
 import { Icon } from "../../ui/icons";
 import { Kbd } from "../../ui/Kbd";
 import { useLayout } from "../../ui/layout";
@@ -28,7 +29,7 @@ export function Params() {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
       {taken && <p className="pb-2 text-sm text-ink-2">Ils ne bougent pas pendant une épreuve : son résultat les garde.</p>}
-      <fieldset disabled={taken} className="min-w-0">
+      <Frozen when={taken}>
         <ul className="divide-y divide-line">
           {params.map((spec) => (
             <li key={spec.id} className="py-2 first:pt-0">
@@ -41,7 +42,7 @@ export function Params() {
             Tout remettre aux valeurs d’origine
           </Button>
         )}
-      </fieldset>
+      </Frozen>
     </div>
   );
 }

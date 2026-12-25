@@ -30,10 +30,12 @@ export function acquisitionRows(acquisitions: readonly Acquisition[]): SheetRow[
     });
 }
 
+/** De quoi voir tous les temps, qu'une main mette une demi-seconde ou qu'un bot mette cinq millisecondes. */
 export function acquisitionDomain(results: readonly AimResult[]): [number, number] {
   const times = results.flatMap(({ acquisitions }) => acquisitions.map(({ hitMs, reachMs }) => hitMs ?? reachMs).filter(known));
-  const late = quantile(times, 0.97) ?? 400;
-  return [0, Math.max(200, Math.ceil((late * 1.05) / 100) * 100)];
+  const late = Math.max(1, quantile(times, 0.97) ?? 400);
+  const step = 10 ** Math.floor(Math.log10(late)) / 2;
+  return [0, Math.max(10, Math.ceil((late * 1.05) / step) * step)];
 }
 
 /** Une cible qu'on ne touche pas reste deux secondes (`EXPOSURE` dans `core`). */

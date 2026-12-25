@@ -59,7 +59,7 @@ function Pulse() {
   const bot = useLive(({ snapshot }) => snapshot?.bot?.name ?? null);
   const armed = useLive(({ snapshot }) => snapshot?.bot?.armed ?? false);
   const total = useLive(({ snapshot }) => (snapshot?.bot?.latency ? ms(snapshot.bot.latency.total) : null));
-  const recording = useLive(({ snapshot }) => (snapshot?.recording == null ? null : clock(snapshot.recording)));
+  const recording = useLive(({ snapshot }) => ((snapshot?.recording ?? 0) < 1 ? null : clock(snapshot?.recording ?? 0)));
   return (
     <dl className="flex items-center gap-4 px-3 text-sm max-md:gap-3 max-md:px-2">
       {recording && (
@@ -88,7 +88,7 @@ function Pulse() {
 
 /** Qui tient la souris : le jeu, ou l'interface. */
 function Hand() {
-  const playing = useLive(({ snapshot }) => snapshot?.playing ?? null);
+  const playing = useLive(({ snapshot, connection }) => (connection === "lost" ? null : (snapshot?.playing ?? null)));
   const embedded = useLab().data?.embedded ?? false;
   const command = useCommand();
   // Une épreuve ne se met pas en pause : elle s'arrête, et le bouton est juste en dessous.

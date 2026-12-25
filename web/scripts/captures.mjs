@@ -62,6 +62,7 @@ const CAPTURES = [
   { name: "epreuve-situations", path: "/epreuves", scenario: "vivant", whole: true, before: (page) => page.getByRole("button", { name: /Situations de partie/ }).click() },
   { name: "epreuve-visee", path: "/epreuves", scenario: "verite", whole: true, before: (page) => page.getByRole("button", { name: /^Visée/ }).click() },
   { name: "epreuve-en-cours", path: "/epreuves", scenario: "epreuve", wait: 9000 },
+  { name: "epreuve-attend-un-bot", path: "/epreuves", scenario: "a-l-arret", before: async (page) => (await page.getByRole("button", { name: "Lancer l’épreuve" }).click(), page.waitForTimeout(500)) },
   { name: "epreuve-sans-jeu", path: "/epreuves", scenario: "sans-jeu" },
   { name: "resultat-traversee", path: "/resultats", scenario: "vivant", whole: true, before: openRun((run) => run.bench.kind === "crossing") },
   { name: "resultat-hauteurs", path: "/resultats", scenario: "vivant", whole: true, before: openRun((run) => run.bench.heights?.length > 1) },

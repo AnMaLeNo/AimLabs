@@ -5,6 +5,7 @@ import { sections } from "../../api/sections";
 import type { Act, Path, Stage } from "../../api/types";
 import { ARENA_LIMITS, RANGE_LIMITS } from "../../domain/plan";
 import { toggled } from "../../domain/stats";
+import { Frozen } from "../../ui/Frozen";
 import { Notice } from "../../ui/Notice";
 import { NumberField } from "../../ui/NumberField";
 import { Picker } from "../../ui/Picker";
@@ -56,7 +57,7 @@ export function TerrainPanel() {
       {stage === "showcase" && <ShowcasePlan />}
       {stage === "range" && <RangePlan emphasis={emphasis} />}
       {stage === "arena" && <ArenaPlan emphasis={emphasis === "distance"} />}
-      <fieldset disabled={taken} className="min-w-0 space-y-2.5 p-3 pt-2">
+      <Frozen when={taken} className="space-y-2.5 p-3 pt-2">
         <div className="text-xs text-ink-2">
           {taken && <p className="mb-0.5 text-ink">L’épreuve en cours a installé son terrain. Le tien reviendra à la fin.</p>}
           {stage === "showcase" && <p>Tous les personnages en ligne, toutes les armes au sol. Rien ne bouge : pour regarder les modèles et viser à loisir.</p>}
@@ -66,7 +67,7 @@ export function TerrainPanel() {
         {stage === "range" && <RangeControls onEmphasis={setEmphasis} />}
         {stage === "arena" && <ArenaControls onEmphasis={setEmphasis} />}
         <Equipment />
-      </fieldset>
+      </Frozen>
     </section>
   );
 }

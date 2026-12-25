@@ -1,4 +1,5 @@
 import { type ReactNode } from "react";
+import { Link } from "react-router";
 
 import { useCommand, useLive } from "../../api/hooks";
 import type { TrailEntry } from "../../api/live";
@@ -6,7 +7,7 @@ import type { BenchConfig, BenchStep } from "../../api/types";
 import { linear } from "../../charts/scale";
 import { BENCH_TEXTS, canonical, CASE_TEXTS, type Config, describeBench, describeStep, HEIGHT_NAMES } from "../../domain/bench";
 import { fixed, metres, percent, plain, plural, roughDuration, withUnit } from "../../domain/format";
-import { Button } from "../../ui/Button";
+import { Button, buttonClass } from "../../ui/Button";
 import { cx } from "../../ui/classes";
 import { Notice } from "../../ui/Notice";
 import { Drawing, useSize } from "../../ui/Drawing";
@@ -55,10 +56,15 @@ export function BenchLive() {
             {paused
               ? "Le jeu est en pause : reprends la partie, l’épreuve commencera."
               : step.kind === "waitingForBot"
-                ? "Lance-en un dans la page Partie : l’épreuve commencera dès qu’il sera connecté."
+                ? "L’épreuve commencera dès qu’il sera connecté."
                 : remaining && `Encore ${remaining}`}
           </span>
         </p>
+        {step.kind === "waitingForBot" && (
+          <Link to="/" className={buttonClass()}>
+            Choisir un bot
+          </Link>
+        )}
       </div>
       <div role="progressbar" aria-label="Avancement de l’épreuve" aria-valuenow={Math.round(progress * 100)} aria-valuemin={0} aria-valuemax={100} aria-valuetext={percent(progress)} className="mt-4 h-1.5 bg-press">
         <div className="h-full origin-left bg-tracer transition-transform duration-200" style={{ transform: `scaleX(${progress})` }} />

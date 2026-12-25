@@ -1,7 +1,7 @@
 # L'interface d'AimLabs
 
 React 19, TypeScript, Tailwind 4, sans bibliothèque de composants ni de graphiques. Le labo (`crates/lab`) la sert sur
-`http://127.0.0.1:4646` ; le jeu l'affiche aussi dans sa fenêtre.
+`http://127.0.0.1:4646` ; sur macOS et Windows, le jeu l'affiche aussi dans sa fenêtre.
 
 ```sh
 npm install

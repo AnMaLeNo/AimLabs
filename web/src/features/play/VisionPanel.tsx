@@ -3,6 +3,7 @@ import { useRef } from "react";
 import { useBenchRunning, useLive, useSection } from "../../api/hooks";
 import { sections } from "../../api/sections";
 import type { VisionLimit } from "../../api/types";
+import { Frozen } from "../../ui/Frozen";
 import { Icon } from "../../ui/icons";
 import { Notice } from "../../ui/Notice";
 import { type Option, Segmented } from "../../ui/Segmented";
@@ -81,7 +82,7 @@ function RulesControls() {
   const taken = useBenchRunning();
   if (!rules) return null;
   return (
-    <fieldset disabled={taken} className="min-w-0 space-y-2.5">
+    <Frozen when={taken} className="space-y-2.5">
       <div className="flex items-center justify-between gap-3">
         <span className="font-[540]">Finesse de son image</span>
         <Segmented label="Finesse de l’image donnée au bot" value={rules.vision} options={FINENESS} onChange={(vision) => set({ ...rules, vision })} />
@@ -97,6 +98,6 @@ function RulesControls() {
         onChange={(truth) => set({ ...rules, truth })}
       />
       {refusal && <Notice error>{refusal}</Notice>}
-    </fieldset>
+    </Frozen>
   );
 }

@@ -21,16 +21,17 @@ export function DetectorPage() {
   const [chosen, setChosen] = useState<string[] | null>(null);
   if (!overview) return null;
   const { models, training } = overview;
+  const measured = models.filter(({ evaluation }) => evaluation.length > 0);
   // Sans choix : le plus récent, contre celui livré avec le jeu.
-  const usual = [...new Set([models.toSorted((a, b) => b.createdAt - a.createdAt)[0]?.id, models.find(({ builtin }) => builtin)?.id])].filter((id) => id !== undefined);
-  const shown = (chosen ?? usual).filter((id) => models.some((model) => model.id === id));
+  const usual = [...new Set([measured.toSorted((a, b) => b.createdAt - a.createdAt)[0]?.id, measured.find(({ builtin }) => builtin)?.id])].filter((id) => id !== undefined);
+  const shown = (chosen ?? usual).filter((id) => measured.some((model) => model.id === id));
   const colorOf = (id: string) => RUN_COLORS[shown.indexOf(id)] ?? "var(--color-ink-3)";
 
   const compared: ShownModel[] = shown.flatMap((id) => {
-    const model = models.find((candidate) => candidate.id === id);
-    return model && model.evaluation.length > 0 ? [{ id, color: colorOf(id), evaluation: model.evaluation }] : [];
+    const model = measured.find((candidate) => candidate.id === id);
+    return model ? [{ id, color: colorOf(id), evaluation: model.evaluation }] : [];
   });
-  if (training && training.evaluation.length > 0) compared.push({ id: `${training.request.name} (en cours)`, color: "var(--color-ink)", evaluation: training.evaluation });
+  if (training && training.evaluation.length > 0) compared.push({ id: `${training.request.name} (${training.failure ? "interrompu" : "en cours"})`, color: "var(--color-ink)", evaluation: training.evaluation });
 
   return (
     <div className="grid gap-px bg-line lg:min-h-full lg:grid-cols-[20rem_minmax(0,1fr)]">
@@ -70,7 +71,7 @@ export function DetectorPage() {
             </>
           ) : (
             <Empty title="Rien à montrer">
-              <p>{models.length === 0 ? "Aucun modèle pour l’instant. Entraînes-en un : sa justesse s’affichera ici." : "Coche un modèle dans la liste pour voir ce qu’il vaut."}</p>
+              <p>{measured.length === 0 ? "Aucun modèle n’a été mesuré pour l’instant. Entraînes-en un : sa justesse s’affichera ici." : "Coche un modèle dans la liste pour voir ce qu’il vaut."}</p>
             </Empty>
           )}
         </section>
@@ -87,12 +88,13 @@ function Models({ models, shown, colorOf, onToggle }: { models: readonly ModelIn
         Modèles
       </h2>
       <ul className="border-t border-line">
-        {models.map(({ id, createdAt, builtin, parameters, steps }) => {
+        {models.map(({ id, createdAt, builtin, parameters, steps, evaluation }) => {
           const on = shown.includes(id);
+          const unmeasured = evaluation.length === 0;
           return (
             <li key={id} className="flex items-start gap-2.5 border-b border-line py-2">
               <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5">
-                <input type="checkbox" checked={on} disabled={!on && shown.length >= MOST_SHOWN} onChange={() => onToggle(id)} aria-label={`Montrer ${id}`} className="mt-[0.2rem] size-[1.05rem] accent-focus" />
+                <input type="checkbox" checked={on} disabled={unmeasured || (!on && shown.length >= MOST_SHOWN)} onChange={() => onToggle(id)} aria-label={`Montrer ${id}`} className="mt-[0.2rem] size-[1.05rem] accent-focus" />
                 <span className="min-w-0">
                   <span className="flex items-center gap-2">
                     <span className="truncate font-[580]">{id}</span>
@@ -100,6 +102,7 @@ function Models({ models, shown, colorOf, onToggle }: { models: readonly ModelIn
                   </span>
                   <span className={cx("tabular block text-xs text-ink-2")}>
                     {builtin ? "Livré avec le jeu" : when(createdAt)}, {fixed(parameters, 1)} M de paramètres, {plain(steps, 0)} pas
+                    {unmeasured && ". Sa justesse n’a pas été mesurée."}
                   </span>
                 </span>
               </label>

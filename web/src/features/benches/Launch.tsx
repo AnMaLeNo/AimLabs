@@ -45,7 +45,7 @@ function Start({ bench, same, onStarted }: { bench: BenchConfig; same: readonly 
     <section aria-label="Lancer l’épreuve">
       <dl className="space-y-1.5">
         <div className="flex items-baseline justify-between gap-3">
-          <dt className="text-sm text-ink-2">Qui la passe</dt>
+          <dt className="shrink-0 text-sm text-ink-2">Qui la passe</dt>
           <dd className="text-right font-[620]">{!game ? "–" : (bot ?? (player === "human" ? "Toi, à la souris" : coming ? `${coming}, dès qu’il se connecte` : "Le premier bot qui se connecte"))}</dd>
         </div>
         <div className="flex items-baseline justify-between gap-3">
