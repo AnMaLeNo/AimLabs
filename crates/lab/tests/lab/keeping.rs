@@ -63,7 +63,8 @@ fn settings_kept(world: &World) -> Option<Settings> {
 /// Met un fichier à la place d'un dossier, ou l'inverse : plus rien ne s'y écrit, quels que soient les droits de qui essaie.
 fn obstruct(path: &Path) {
     if path.is_dir() {
-        std::fs::rename(path, path.with_extension("mis-de-cote")).unwrap();
+        // Windows ne déplace pas un dossier que le labo est en train de lire.
+        eventually("il est déplacé", || std::fs::rename(path, path.with_extension("mis-de-cote")).is_ok());
         std::fs::write(path, "").unwrap();
     } else {
         let _ = std::fs::remove_file(path);
