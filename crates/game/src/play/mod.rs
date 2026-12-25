@@ -566,6 +566,15 @@ impl<'lab> Play<'lab> {
         &self.sim.own_settings().display
     }
 
+    /// Le joueur a mis lui-même la fenêtre en plein écran, ou l'en a sortie.
+    #[cfg(target_os = "macos")]
+    pub fn note_fullscreen(&mut self, fullscreen: bool) {
+        let display = Display { fullscreen, ..self.display().clone() };
+        if let Err(why) = self.obey(GameCommand::SetDisplay(display)) {
+            self.lab.log(why);
+        }
+    }
+
     /// Le jeu se ferme : une épreuve en cours s'arrête là, et tout ce qui se garde est confié au labo.
     pub fn close(mut self) {
         if self.sitting.is_some() {

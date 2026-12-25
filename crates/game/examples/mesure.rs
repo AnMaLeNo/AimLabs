@@ -7,20 +7,28 @@
 //! `--echo` connecte un programme qui répond à chaque image sans réfléchir : ce qui reste est le jeu et le pont. Sans
 //! `--offscreen`, le jeu s'ouvre dans sa fenêtre. Sans `--seconds`, il tourne jusqu'à ce qu'on le quitte.
 //!
+//! `--shoot` fait aussi tirer ce programme cinq fois par seconde, `--switch` change de terrain toutes les deux secondes : le
+//! rapport dit si une image est plus lente juste après.
+//!
 //! `--trial crossing|seen|situations|aim` passe une épreuve puis quitte ; `--oracle` la fait passer par le jeu. Un programme
 //! lancé à part s'y connecte ; `--fire Débutant` lui permet de tirer.
 
 use std::error::Error;
+use std::io::{self, Read, Write};
+use std::net::TcpStream;
 use std::ops::ControlFlow;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::Duration;
 
 use aimlabs_assets::Catalog as Models;
 use aimlabs_bridge::{Bot, Vision};
 use aimlabs_core::bench::{
     AimConfig, AimHeight, BenchConfig, CrossingConfig, CrossingSpeeds, CrossingSuccess, SituationsConfig,
 };
+use aimlabs_core::control::GameCommand;
 use aimlabs_core::params::ParamValue;
 use aimlabs_core::settings::Stage;
 use aimlabs_game::{FrameTimes, GameOptions, Surface, Trial, run};
@@ -40,6 +48,24 @@ impl Arguments {
 
     fn number(&self, name: &str, default: f64) -> f64 {
         self.get(name).and_then(|value| value.parse().ok()).unwrap_or(default)
+    }
+}
+
+/// Ce qui pourrait ralentir une image, à l'horloge du jeu.
+#[derive(Clone, Default)]
+struct Moments {
+    now: Arc<AtomicU64>,
+    noted: Arc<Mutex<Vec<f64>>>,
+}
+
+impl Moments {
+    fn tick(&self, now: f64) {
+        self.now.store(now.to_bits(), Ordering::Relaxed);
+    }
+
+    fn note(&self) {
+        let now = f64::from_bits(self.now.load(Ordering::Relaxed));
+        self.noted.lock().expect("personne ne panique en le tenant").push(now);
     }
 }
 
@@ -98,15 +124,23 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
 
     let bot_port = arguments.number("--bot-port", 7777.0) as u16;
-    if arguments.has("--echo") {
+    let moments = Moments::default();
+    let shoots = arguments.has("--shoot");
+    if arguments.has("--echo") || shoots {
         let side = arguments.number("--side", 384.0) as u32;
-        thread::spawn(move || echo(bot_port, side));
+        let shots = shoots.then(|| moments.clone());
+        thread::spawn(move || echo(bot_port, side, shots));
+    }
+    if shoots || arguments.has("--switch") {
+        let (url, moments) = (interface.url.clone(), moments.clone());
+        thread::spawn(move || if shoots { keep_armed(&url) } else { switch(&url, &moments) });
     }
     let seconds = arguments.number("--seconds", f64::INFINITY);
     let warmup = arguments.number("--warmup", 1.0);
     let seen = Arc::new(Mutex::new(Vec::<FrameTimes>::new()));
-    let sees = seen.clone();
+    let (sees, ticks) = (seen.clone(), moments.clone());
     let watch = Box::new(move |times: FrameTimes| {
+        ticks.tick(times.done_at);
         if times.started_at >= warmup {
             sees.lock().expect("un seul fil écrit ici").push(times);
         }
@@ -128,21 +162,62 @@ fn main() -> Result<(), Box<dyn Error>> {
         println!("résultat {} : {:?}, {:?}, {:.1} s", run.id, run.player, run.headline, run.seconds);
         println!("conditions : {:?}", run.conditions);
     }
-    report(&seen.lock().expect("le jeu est fermé"));
+    let noted = moments.noted.lock().expect("personne ne panique en le tenant");
+    report(&seen.lock().expect("le jeu est fermé"), &noted);
     Ok(())
 }
 
-/// Répond à chaque image par un signalement, et dit de temps en temps ce que le jeu mesure de lui.
-fn echo(port: u16, side: u32) -> aimlabs_bridge::Result<()> {
+/// Répond à chaque image par un signalement ; tire aussi, si on lui demande de noter quand.
+fn echo(port: u16, side: u32, shots: Option<Moments>) -> aimlabs_bridge::Result<()> {
     let mut game =
         Bot::new("Écho").version("1").sees(Vision::square(side)).game(&format!("127.0.0.1:{port}")).connect()?;
+    let mut next_shot = 0.0;
     while let Some(frame) = game.next_frame()? {
         game.mark(&frame)?;
+        if let Some(shots) = &shots
+            && frame.armed()
+            && frame.time() >= next_shot
+        {
+            next_shot = frame.time() + 0.2;
+            shots.note();
+            game.fire()?;
+        }
     }
     Ok(())
 }
 
-fn report(frames: &[FrameTimes]) {
+/// Demande quelque chose au jeu, comme le ferait l'interface.
+fn ask(url: &str, command: &GameCommand) -> io::Result<()> {
+    let address = url.trim_start_matches("http://").trim_end_matches('/');
+    let body = serde_json::to_string(command)?;
+    let mut stream = TcpStream::connect(address)?;
+    write!(
+        stream,
+        "POST /api/game HTTP/1.1\r\nHost: {address}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
+         Connection: close\r\n\r\n{body}",
+        body.len()
+    )?;
+    stream.read_to_end(&mut Vec::new())?;
+    Ok(())
+}
+
+fn keep_armed(url: &str) {
+    while ask(url, &GameCommand::Arm(true)).is_ok() {
+        thread::sleep(Duration::from_millis(500));
+    }
+}
+
+fn switch(url: &str, moments: &Moments) {
+    for stage in [Stage::Arena, Stage::Showcase, Stage::Range].into_iter().cycle() {
+        thread::sleep(Duration::from_secs(2));
+        moments.note();
+        if ask(url, &GameCommand::SetStage(stage)).is_err() {
+            return;
+        }
+    }
+}
+
+fn report(frames: &[FrameTimes], moments: &[f64]) {
     let (Some(first), Some(last)) = (frames.first(), frames.last()) else { return };
     let span = last.started_at - first.started_at;
     println!("{:.0} images/s ({} images en {span:.1} s)", (frames.len() - 1) as f64 / span, frames.len());
@@ -164,4 +239,25 @@ fn report(frames: &[FrameTimes]) {
     println!("d'une image à la suivante   {}", spans(&|pair| pair[1].started_at - pair[0].started_at));
     println!("début → confiée au GPU      {}", spans(&|pair| pair[0].submitted_at - pair[0].started_at));
     println!("début → octets lisibles     {}", spans(&|pair| pair[0].done_at - pair[0].started_at));
+    let slowest = |after: f64| {
+        let mut slowest: Vec<f64> = moments.iter().filter_map(|moment| slowest(frames, moment + after)).collect();
+        slowest.sort_by(f64::total_cmp);
+        let (middle, last) = (slowest.get(slowest.len() / 2)?, slowest.last()?);
+        Some(format!("médiane {middle:6.3}   pire {last:7.3} ms ({} fois)", slowest.len()))
+    };
+    if let (Some(after), Some(later)) = (slowest(0.0), slowest(WINDOW)) {
+        println!("la plus lente juste après   {after}");
+        println!("la plus lente un peu après  {later}");
+    }
+}
+
+/// Secondes pendant lesquelles un évènement peut ralentir une image.
+const WINDOW: f64 = 0.1;
+
+/// Le plus long passage d'une image à la suivante, en millisecondes, dans la fenêtre qui commence là.
+fn slowest(frames: &[FrameTimes], from: f64) -> Option<f64> {
+    let first = frames.partition_point(|times| times.started_at < from);
+    let last = frames.partition_point(|times| times.started_at < from + WINDOW);
+    let around = frames.get(first.saturating_sub(1)..last)?;
+    around.windows(2).map(|pair| (pair[1].started_at - pair[0].started_at) * 1e3).max_by(f64::total_cmp)
 }

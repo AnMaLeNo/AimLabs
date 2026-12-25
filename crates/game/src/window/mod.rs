@@ -263,6 +263,12 @@ impl<'lab> Table<'lab> {
 
     #[cfg(target_os = "macos")]
     fn hear_natives(&mut self) {
+        // Son bouton vert la met aussi en plein écran, et l'en sort : le réglage le suit.
+        let fullscreen = self.window.fullscreen().is_some();
+        if fullscreen != self.fullscreen {
+            self.fullscreen = fullscreen;
+            self.play.note_fullscreen(fullscreen);
+        }
         for native in self.natives.take() {
             match native {
                 mac::Native::Moved { right, down } if self.captured => self.play.hands.move_mouse(right, down),
