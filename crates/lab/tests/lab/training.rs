@@ -49,7 +49,10 @@ fn a_training_is_followed_until_its_model_appears() {
     let done = page.detector;
     assert_eq!(done.training, None);
     let model = &done.models[1];
-    assert_eq!((model.id.as_str(), model.builtin, model.steps, model.created_at), ("tete-v2", false, 300, 1_798_000_000));
+    assert_eq!(
+        (model.id.as_str(), model.builtin, model.steps, model.created_at),
+        ("tete-v2", false, 300, 1_798_000_000)
+    );
     assert_eq!(world.client.get("/api/detector").json::<DetectorOverview>(), done);
 
     // Le modèle s'en va avec ses poids ; celui du jeu reste.
@@ -75,7 +78,9 @@ fn a_failure_says_what_the_training_said() {
 
 #[test]
 fn a_training_can_be_stopped_and_dies_with_the_lab() {
-    let world = world(r#"echo $$ > "$(dirname "$0")/pid.new"; mv "$(dirname "$0")/pid.new" "$(dirname "$0")/pid"; exec sleep 100"#);
+    let world = world(
+        r#"echo $$ > "$(dirname "$0")/pid.new"; mv "$(dirname "$0")/pid.new" "$(dirname "$0")/pid"; exec sleep 100"#,
+    );
     let pid = world.scratch.path().join("pid");
     let started = || {
         let _ = std::fs::remove_file(&pid);

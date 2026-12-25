@@ -15,7 +15,6 @@ use aimlabs_core::run::{Run, RunConditions, RunPlayer};
 use aimlabs_core::settings::{Rules, Settings, Stage};
 use aimlabs_lab::api::{AgentInfo, ModelInfo, WeaponInfo};
 use aimlabs_lab::{Analysis, Catalog, Game, Lab, LabOptions, Reply, VisionFrame};
-use serde::{Deserialize, Serialize};
 use tempfile::TempDir;
 
 use crate::client::Client;
@@ -251,17 +250,9 @@ pub fn run(started_at: u64, hit: f64) -> Run {
     }
 }
 
-/// Ce que le faux jeu enregistre d'une partie.
-#[derive(Serialize, Deserialize)]
-pub struct Recording {
-    pub started_at: u64,
-    pub shots: u32,
-}
-
-impl Recording {
-    pub fn save(self, lab: &Lab) -> String {
-        lab.save_session(self.started_at, move || serde_json::to_vec(&self).unwrap())
-    }
+/// Une partie, telle que le faux jeu l'enregistre : un octet par tir. Un « ! » la rend illisible.
+pub fn recording(shots: usize) -> Vec<u8> {
+    vec![b'x'; shots]
 }
 
 /// Une analyse qui compte les tirs : la note est leur nombre, plus cent s'il y a une référence.
@@ -270,31 +261,39 @@ struct CountShots {
 }
 
 impl Analysis for CountShots {
-    fn version(&self) -> u32 {
-        1
-    }
-
-    fn report(&self, recording: &[u8], reference: Option<&Reference>) -> Result<BehaviorReport, String> {
-        let Recording { started_at, shots } = serde_json::from_slice(recording).map_err(|error| error.to_string())?;
+    fn report(
+        &self,
+        id: &str,
+        started_at: u64,
+        recording: &[u8],
+        reference: &Reference,
+    ) -> Result<BehaviorReport, String> {
         self.analyses.fetch_add(1, Ordering::Relaxed);
+        if recording.contains(&b'!') {
+            return Err("un tir impossible".into());
+        }
         let session = SessionSummary {
-            id: String::new(),
+            id: id.into(),
             started_at,
             seconds: 60.0,
             stage: Stage::Arena,
             weapon: "vandal".into(),
             bot: None,
-            shots,
+            shots: recording.len() as u32,
             hits: 0,
-            score: Some(shots as f32 + if reference.is_some() { 100.0 } else { 0.0 }),
-            in_reference: false,
+            score: Some(recording.len() as f32 + if reference.windows > 0 { 100.0 } else { 0.0 }),
+            in_reference: reference.sessions.iter().any(|session| session == id),
         };
         Ok(BehaviorReport { session, reactions: Reactions::default(), measures: Vec::new(), likeness: None })
     }
 
-    fn reference(&self, recordings: &[Vec<u8>]) -> Result<Reference, String> {
-        let shots = |recording: &Vec<u8>| serde_json::from_slice::<Recording>(recording).unwrap().shots;
-        let windows = recordings.iter().map(shots).sum();
-        if windows < 10 { Err("Trop peu de tirs.".into()) } else { Ok(Reference { windows, ..Reference::default() }) }
+    fn reference(&self, sessions: Vec<(String, Vec<u8>)>) -> Result<Reference, String> {
+        let windows = sessions.iter().map(|(_, recording)| recording.len() as u32).sum();
+        let sessions = sessions.into_iter().map(|(id, _)| id).collect();
+        if windows < 10 {
+            Err("Trop peu de tirs.".into())
+        } else {
+            Ok(Reference { sessions, windows, ..Default::default() })
+        }
     }
 }

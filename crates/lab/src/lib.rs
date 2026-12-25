@@ -15,8 +15,8 @@
 //! # } // `lab` disparaît : les programmes lancés s'arrêtent, tout est écrit.
 //! ```
 //!
-//! Tout tourne dans les fils du labo. Ce que le jeu lui demande pendant la partie (`save_settings`, `save_run`,
-//! `save_session`, `log`, `attach_game`, `detach_game`) rend la main sans attendre ni le disque ni le réseau.
+//! Tout tourne dans les fils du labo. Ce que le jeu lui demande pendant la partie (`save_settings`, `save_run`, `record`,
+//! `log`, `attach_game`, `detach_game`) rend la main sans attendre ni le disque ni le réseau.
 
 pub mod api;
 

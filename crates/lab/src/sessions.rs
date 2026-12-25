@@ -1,31 +1,33 @@
 //! Les parties enregistrées, ce que leur analyse en dit, et celles qui servent de référence humaine.
 
-use std::hash::{DefaultHasher, Hash, Hasher};
-use std::io;
-use std::path::PathBuf;
+use std::fs::{self, File};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::UNIX_EPOCH;
 
 use aimlabs_core::behavior::{BehaviorReport, Reference, SessionSummary};
-use serde::{Deserialize, Serialize};
 
-use crate::disk::{self, Disk, Folder, files};
+use crate::disk::{Disk, Folder, files};
 use crate::error::ApiError;
 use crate::id::Id;
 use crate::lock;
 
 /// L'analyse d'une partie enregistrée. Le labo garde les enregistrements tels que le jeu les lui donne : elle seule en
-/// connaît la forme.
+/// connaît la forme. Une erreur dit qu'un enregistrement est illisible.
 pub trait Analysis: Send + Sync + 'static {
-    /// À augmenter quand un même enregistrement ne donne plus le même rapport : ceux qui sont gardés sont alors refaits.
-    fn version(&self) -> u32;
+    /// Le rapport de la partie `id`, commencée à `started_at` (secondes depuis 1970) et comparée à `reference`, vide s'il
+    /// n'y en a pas.
+    fn report(
+        &self,
+        id: &str,
+        started_at: u64,
+        recording: &[u8],
+        reference: &Reference,
+    ) -> Result<BehaviorReport, String>;
 
-    /// Le rapport d'une partie, comparée à la référence s'il y en a une. Une erreur dit que l'enregistrement est
-    /// illisible : il est mis de côté. Le labo remplit lui-même `session.id` et `session.in_reference`.
-    fn report(&self, recording: &[u8], reference: Option<&Reference>) -> Result<BehaviorReport, String>;
-
-    /// Ce que ces parties donnent comme référence, ou pourquoi elles n'en font pas une, en une phrase à montrer. Le labo
-    /// remplit lui-même `sessions`.
-    fn reference(&self, recordings: &[Vec<u8>]) -> Result<Reference, String>;
+    /// La référence que donnent ces parties, chacune avec son nom.
+    fn reference(&self, sessions: Vec<(String, Vec<u8>)>) -> Result<Reference, String>;
 }
 
 pub struct Sessions {
@@ -36,20 +38,18 @@ pub struct Sessions {
     summaries: Mutex<Folder<SessionSummary>>,
 }
 
-/// Un rapport gardé à côté de son enregistrement (`sessions/<nom>.json`), pour ne pas refaire l'analyse à chaque fois.
-#[derive(Serialize, Deserialize)]
-struct Kept {
-    /// Ce dont il dépend en plus de l'enregistrement : voir [`Sessions::stamp`].
-    stamp: String,
-    report: BehaviorReport,
-}
-
 impl Sessions {
     const RECORDING: &str = "recording";
+    /// Une partie qui s'enregistre encore.
+    const ONGOING: &str = "ongoing";
     const REFERENCE: &str = "reference.json";
 
     pub fn new(disk: Arc<Disk>, analysis: Box<dyn Analysis>) -> Self {
         let reference = disk.read_json(&disk.path(Self::REFERENCE)).unwrap_or_default();
+        // Le jeu s'est arrêté sans les finir : elles se lisent jusqu'à leur dernier morceau.
+        for (_, path) in files(&disk.path(Disk::SESSIONS), Self::ONGOING) {
+            let _ = fs::rename(&path, path.with_extension(Self::RECORDING));
+        }
         Self { disk, analysis, reference: Mutex::new(reference), summaries: Mutex::default() }
     }
 
@@ -70,8 +70,10 @@ impl Sessions {
         self.report_against(id, &self.reference())
     }
 
-    pub fn save(&self, id: &Id, recording: &[u8]) -> io::Result<()> {
-        disk::replace(&self.path(id, Self::RECORDING), recording, false)
+    /// Commence le fichier d'une partie. Elle n'est dans la liste qu'une fois finie.
+    pub fn begin(&self, started_at: u64) -> io::Result<Ongoing> {
+        let path = self.path(&Id::new(started_at));
+        Ok(Ongoing { file: File::create_new(path.with_extension(Self::ONGOING))?, path })
     }
 
     pub fn remove(&self, id: &Id) -> Result<(), ApiError> {
@@ -80,9 +82,7 @@ impl Sessions {
                 "Cette partie sert de référence humaine : retire-la d'abord de la référence.",
             ));
         }
-        let removed = std::fs::remove_file(self.path(id, Self::RECORDING));
-        let _ = std::fs::remove_file(self.path(id, "json"));
-        removed.map_err(|error| match error.kind() {
+        fs::remove_file(self.path(id)).map_err(|error| match error.kind() {
             io::ErrorKind::NotFound => unknown(),
             _ => ApiError::internal(format!("Cette partie n'a pas pu être supprimée : {error}")),
         })
@@ -96,52 +96,62 @@ impl Sessions {
     pub fn choose(&self, mut sessions: Vec<String>) -> Result<Reference, ApiError> {
         sessions.sort();
         sessions.dedup();
-        let recordings = sessions.iter().map(|session| {
-            Id::parse(session).and_then(|id| self.disk.read(&self.path(&id, Self::RECORDING))).ok_or_else(unknown)
+        let recordings = sessions.into_iter().map(|session| {
+            let recording = Id::parse(&session).and_then(|id| self.disk.read(&self.path(&id)));
+            recording.map(|recording| (session, recording)).ok_or_else(unknown)
         });
         let recordings = recordings.collect::<Result<Vec<_>, _>>()?;
-        let made = if recordings.is_empty() { Ok(Reference::default()) } else { self.analysis.reference(&recordings) };
-        let reference = Reference { sessions, ..made.map_err(ApiError::conflict)? };
+        let reference = if recordings.is_empty() {
+            Reference::default()
+        } else {
+            self.analysis.reference(recordings).map_err(ApiError::conflict)?
+        };
         self.disk
             .write_json(&self.disk.path(Self::REFERENCE), &reference)
             .map_err(|error| ApiError::internal(format!("La référence n'a pas pu être enregistrée : {error}")))?;
         *lock(&self.reference) = reference.clone();
-        // Toutes les notes dépendent de la référence.
+        // Toutes les notes en dépendent.
         lock(&self.summaries).forget();
         Ok(reference)
     }
 
     fn report_against(&self, id: &Id, reference: &Reference) -> Option<BehaviorReport> {
-        let stamp = self.stamp(reference);
-        let kept_at = self.path(id, "json");
-        // Illisible (une ancienne version, une coupure), il se refait comme s'il n'existait pas.
-        let kept = std::fs::read(&kept_at).ok().and_then(|bytes| serde_json::from_slice::<Kept>(&bytes).ok());
-        if let Some(kept) = kept.filter(|kept| kept.stamp == stamp) {
-            return Some(kept.report);
-        }
-        let path = self.path(id, Self::RECORDING);
+        let path = self.path(id);
         let recording = self.disk.read(&path)?;
-        let compared_to = (!reference.sessions.is_empty()).then_some(reference);
-        let mut report =
-            self.analysis.report(&recording, compared_to).map_err(|error| self.disk.set_aside(&path, &error)).ok()?;
-        report.session.id = id.to_string();
-        report.session.in_reference = reference.sessions.contains(&report.session.id);
-        // S'il ne peut pas être gardé, il sera refait.
-        let _ = self.disk.write_json(&kept_at, &Kept { stamp, report: report.clone() });
-        Some(report)
+        let started_at = id.started_at().or_else(|| written_at(&path)).unwrap_or_default();
+        let report = self.analysis.report(id.as_str(), started_at, &recording, reference);
+        report.map_err(|error| self.disk.set_aside(&path, &error)).ok()
     }
 
-    /// Change dès qu'un même enregistrement peut donner un autre rapport : l'analyse, ou la référence.
-    fn stamp(&self, reference: &Reference) -> String {
-        let mut hasher = DefaultHasher::new();
-        self.analysis.version().hash(&mut hasher);
-        serde_json::to_string(reference).unwrap_or_default().hash(&mut hasher);
-        format!("{:016x}", hasher.finish())
+    fn path(&self, id: &Id) -> PathBuf {
+        self.disk.path(Disk::SESSIONS).join(format!("{id}.{}", Self::RECORDING))
+    }
+}
+
+/// Une partie qui s'enregistre.
+pub struct Ongoing {
+    file: File,
+    /// Où elle ira une fois finie.
+    path: PathBuf,
+}
+
+impl Ongoing {
+    pub fn append(&mut self, bytes: &[u8]) -> io::Result<()> {
+        self.file.write_all(bytes)
     }
 
-    fn path(&self, id: &Id, extension: &str) -> PathBuf {
-        self.disk.path(Disk::SESSIONS).join(format!("{id}.{extension}"))
+    pub fn finish(self) -> io::Result<()> {
+        self.file.sync_all()?;
+        match fs::rename(self.path.with_extension(Sessions::ONGOING), &self.path) {
+            // Un autre labo ouvert sur ce dossier l'a crue abandonnée, et l'a déjà rangée.
+            Err(_) if self.path.exists() => Ok(()),
+            renamed => renamed,
+        }
     }
+}
+
+fn written_at(path: &Path) -> Option<u64> {
+    Some(fs::metadata(path).ok()?.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_secs())
 }
 
 pub fn unknown() -> ApiError {

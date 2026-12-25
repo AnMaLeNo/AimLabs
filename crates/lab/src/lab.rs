@@ -181,6 +181,7 @@ impl Lab {
     /// Le jeu se ferme : le programme de visée lancé d'ici s'arrête, l'interface ne montre plus que ce qui est gardé.
     pub fn detach_game(&self) {
         self.shared.game.fill(None);
+        self.write(Job::GameLeft);
         drop(self.shared.bots.order_stop());
     }
 
@@ -204,12 +205,11 @@ impl Lab {
         id
     }
 
-    /// Garde une partie enregistrée, commencée à `started_at` (secondes depuis 1970). `encode` en fait des octets, ceux
-    /// que recevra l'[`Analysis`], dans un fil du labo. Rend le nom qu'elle aura.
-    pub fn save_session(&self, started_at: u64, encode: impl FnOnce() -> Vec<u8> + Send + 'static) -> String {
-        let id = Id::new(started_at);
-        self.write(Job::Session { id: id.clone(), encode: Box::new(encode) });
-        id.to_string()
+    /// Ajoute à la partie qui s'enregistre ce que le jeu vient d'en noter. Un nouveau numéro commence une autre partie ;
+    /// `last` finit celle-ci, et l'interface ne montre que les parties finies. Celle que le jeu quitte sans la finir, en
+    /// se fermant ou en plantant, est gardée jusqu'à son dernier morceau.
+    pub fn record(&self, session: u32, bytes: Vec<u8>, last: bool) {
+        self.write(Job::Recording { session, bytes, last });
     }
 
     /// Ajoute une ligne au journal : ce qu'un programme de visée a dit par le pont.

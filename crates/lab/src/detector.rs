@@ -104,6 +104,7 @@ impl Detector {
         };
         let (say, said) = mpsc::unbounded_channel();
         let tree = Tree::launch(&launch, move |from, line| _ = say.send((from, line)))
+            .await
             .map_err(|error| ApiError::conflict(process::explain(&launch.command, &error)))?;
         let status = begun(request);
         self.set_training(Some(status.clone()));

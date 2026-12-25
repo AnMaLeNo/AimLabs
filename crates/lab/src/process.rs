@@ -40,7 +40,10 @@ pub struct Tree {
 
 impl Tree {
     /// `on_line` reçoit chaque ligne écrite, sans code de couleur.
-    pub fn launch(launch: &Launch, on_line: impl Fn(LogSource, String) + Send + Sync + 'static) -> io::Result<Self> {
+    pub async fn launch(
+        launch: &Launch,
+        on_line: impl Fn(LogSource, String) + Send + Sync + 'static,
+    ) -> io::Result<Self> {
         let (program, arguments) = launch.command.split_first().ok_or(io::ErrorKind::InvalidInput)?;
         let mut command = Command::new(located(Path::new(program), &launch.dir));
         command
@@ -50,7 +53,7 @@ impl Tree {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let (family, output, error) = Family::launch(command, launch.background)?;
+        let (family, output, error) = Family::launch(command, launch.background).await?;
         let on_line = Arc::new(on_line);
         let mut readers = JoinSet::new();
         if let Some(output) = output {
@@ -128,55 +131,68 @@ mod family {
     use tokio::process::{Child, ChildStderr, ChildStdout, Command};
     use tokio::time::timeout;
 
-    /// Un groupe de processus, dont le programme est le chef.
+    /// Un groupe de processus, surveillé avant même que le programme y naisse : le labo peut être tué net à n'importe
+    /// quel instant (un plantage du jeu, un `kill -9`), rien ne lui survit.
     pub struct Family {
         leader: Child,
+        /// Donne son numéro au groupe, et attend. Une demande de finir l'emporte avec les autres.
+        anchor: Child,
         group: Pid,
-        /// Tue le groupe si le labo meurt sans avoir pu le faire : un plantage du jeu, un `kill -9`.
+        /// Hors du groupe, le tue quand le labo disparaît.
         guardian: Child,
         ended: bool,
     }
 
-    /// Le gardien attend une ligne que personne n'écrit. Son entrée ne se ferme que si le labo disparaît.
+    /// Personne n'écrit jamais dans l'entrée de ces deux-là : `read` ne finit que si le labo n'est plus là pour la tenir.
+    const ANCHOR: &str = "read -r line";
     const GUARDIAN: &str = r#"read -r line; kill -s KILL -- "-$1""#;
 
+    fn watch(script: &str) -> Command {
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", script, "aimlabs-gardien"]);
+        command.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null());
+        // Chacun son groupe : un Ctrl-C au terminal du labo ne touche ni eux ni le programme.
+        command.process_group(0).kill_on_drop(true);
+        command
+    }
+
     impl Family {
-        pub fn launch(
+        pub async fn launch(
             mut command: Command,
             background: bool,
         ) -> io::Result<(Self, Option<ChildStdout>, Option<ChildStderr>)> {
-            let mut leader = command.process_group(0).kill_on_drop(true).spawn()?;
-            let group = leader.id().and_then(|id| Pid::from_raw(id as i32)).ok_or(io::ErrorKind::NotFound)?;
+            let mut anchor = watch(ANCHOR).spawn()?;
+            let group = anchor.id().and_then(|id| Pid::from_raw(id as i32)).ok_or(io::ErrorKind::NotFound)?;
+            let mut guardian = watch(GUARDIAN).arg(group.to_string()).spawn()?;
+            let mut leader = match command.process_group(group.as_raw_pid()).kill_on_drop(true).spawn() {
+                Ok(leader) => leader,
+                Err(error) => {
+                    // Relever leur fin nous-mêmes : à défaut, tokio attraperait `SIGCHLD` dans tout le processus du jeu.
+                    let _ = tokio::join!(anchor.kill(), guardian.kill());
+                    return Err(error);
+                }
+            };
             if background {
                 // Au pire, il tourne avec la priorité de tout le monde.
                 let _ = setpriority_pgrp(Some(group), 10);
             }
-            let guardian = Command::new("/bin/sh")
-                .args(["-c", GUARDIAN, "aimlabs-gardien", &group.as_raw_nonzero().to_string()])
-                .stdin(Stdio::piped())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                // Hors du groupe du labo, un Ctrl-C au terminal ne le touche pas.
-                .process_group(0)
-                .kill_on_drop(true)
-                .spawn()
-                .inspect_err(|_| _ = kill_process_group(group, Signal::KILL))?;
             let (output, error) = (leader.stdout.take(), leader.stderr.take());
-            Ok((Self { leader, group, guardian, ended: false }, output, error))
+            Ok((Self { leader, anchor, group, guardian, ended: false }, output, error))
         }
 
         pub async fn leader(&mut self) -> Option<i32> {
             self.leader.wait().await.ok()?.code()
         }
 
-        /// Demande à tous de finir. `false` : il n'y a personne à qui le demander.
+        /// Demande à tous de finir. `false` : il n'y a aucun moyen de le demander.
         pub fn ask(&self) -> bool {
             kill_process_group(self.group, Signal::TERM).is_ok()
         }
 
         pub fn gone(&mut self) -> bool {
-            // Le chef d'abord : tant qu'on n'a pas relevé son code, il compte encore dans le groupe.
-            !matches!(self.leader.try_wait(), Ok(None)) && test_kill_process_group(self.group).is_err()
+            // Nos enfants d'abord : tant qu'on n'a pas relevé leur code, ils comptent encore dans le groupe.
+            let ours = [&mut self.leader, &mut self.anchor].map(|child| !matches!(child.try_wait(), Ok(None)));
+            ours == [true, true] && test_kill_process_group(self.group).is_err()
         }
 
         pub async fn end(&mut self) {
@@ -184,6 +200,7 @@ mod family {
                 let _ = kill_process_group(self.group, Signal::KILL);
                 // Un processus bloqué dans un pilote ne meurt qu'en en sortant : le labo n'attend pas après lui.
                 let _ = timeout(Duration::from_secs(1), self.leader.wait()).await;
+                let _ = self.anchor.wait().await;
             }
             let _ = self.guardian.kill().await;
             self.ended = true;
@@ -218,7 +235,7 @@ mod family {
     }
 
     impl Family {
-        pub fn launch(
+        pub async fn launch(
             command: Command,
             background: bool,
         ) -> io::Result<(Self, Option<ChildStdout>, Option<ChildStderr>)> {
@@ -238,7 +255,7 @@ mod family {
             self.leader.inner_mut().wait().await.ok()?.code()
         }
 
-        /// Demande à tous de finir. `false` : il n'y a personne à qui le demander, ou aucun moyen.
+        /// Demande à tous de finir. `false` : il n'y a aucun moyen de le demander.
         pub fn ask(&mut self) -> bool {
             let Some(group) = self.leader.id().filter(|_| self.console) else { return false };
             // SAFETY : ni pointeur ni condition d'appel ; un groupe disparu ne fait que rendre 0.

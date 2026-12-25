@@ -192,7 +192,7 @@ impl Supervisor {
                 background: building,
             };
             let journal = bots.journal.clone();
-            let mut tree = match Tree::launch(&launch, move |from, line| journal.write(from, &line)) {
+            let mut tree = match Tree::launch(&launch, move |from, line| journal.write(from, &line)).await {
                 Ok(tree) => tree,
                 Err(error) => {
                     let why = process::explain(&launch.command, &error);

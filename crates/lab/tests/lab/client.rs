@@ -1,6 +1,6 @@
 //! Un navigateur réduit à ce qu'il envoie : chaque en-tête se choisit, y compris ceux qu'une page ne peut pas falsifier.
 
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::time::{Duration, Instant};
 
@@ -10,6 +10,7 @@ use aimlabs_lab::api::{BotProgram, BotProgramState, DetectorOverview, LiveMessag
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use socket2::{Domain, Type};
+use tungstenite::error::ProtocolError;
 use tungstenite::handshake::client::generate_key;
 use tungstenite::http::Request;
 use tungstenite::{Message, WebSocket};
@@ -183,10 +184,11 @@ impl Socket {
         loop {
             match self.0.read() {
                 Ok(Message::Text(text)) => return Some(serde_json::from_str(&text).unwrap()),
-                Ok(Message::Close(_)) | Err(tungstenite::Error::ConnectionClosed | tungstenite::Error::Protocol(_)) => {
-                    return None;
-                }
+                Ok(Message::Close(_)) => return None,
                 Ok(_) => {}
+                // Fermée avec une réponse à un « ping » encore en route : l'au revoir a pu se perdre.
+                Err(tungstenite::Error::Io(error)) if error.kind() == ErrorKind::ConnectionReset => return None,
+                Err(tungstenite::Error::Protocol(ProtocolError::ResetWithoutClosingHandshake)) => return None,
                 Err(error) => panic!("{error}"),
             }
         }

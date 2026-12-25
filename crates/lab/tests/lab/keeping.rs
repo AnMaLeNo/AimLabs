@@ -2,6 +2,7 @@
 
 use std::time::Instant;
 
+use aimlabs_core::behavior::SessionSummary;
 use aimlabs_core::bench::{
     AimHeight, BenchResult, CrossingPass, CrossingResult, CrossingSeries, CrossingShot, Estimate, Span,
 };
@@ -11,7 +12,7 @@ use aimlabs_core::settings::{Settings, Stage};
 use aimlabs_lab::{Lab, LabOptions};
 
 use crate::client::Client;
-use crate::world::{Recording, World, options, run};
+use crate::world::{World, options, recording, run};
 
 #[test]
 fn settings_come_back() {
@@ -30,10 +31,21 @@ fn settings_come_back() {
 fn what_is_given_just_before_closing_is_kept() {
     let world = World::new();
     let result = world.lab.save_run(run(1_798_000_000, 0.5));
-    let session = Recording { started_at: 1_798_000_000, shots: 1 }.save(&world.lab);
+    // Une partie que le jeu n'a pas le temps de finir.
+    world.lab.record(1, recording(7), false);
     let world = world.reopened();
     assert_eq!(world.client.get(&format!("/api/runs/{result}")).status, 200);
-    assert_eq!(world.client.get(&format!("/api/sessions/{session}")).status, 200);
+    assert_eq!(world.client.get("/api/sessions").json::<Vec<SessionSummary>>()[0].shots, 7);
+}
+
+#[test]
+fn a_session_cut_by_a_crash_is_recovered() {
+    let world = World::with(|scratch| {
+        std::fs::create_dir_all(scratch.join("data/sessions")).unwrap();
+        std::fs::write(scratch.join("data/sessions/1kvp5f0x7qa.ongoing"), recording(9)).unwrap();
+    });
+    let sessions: Vec<SessionSummary> = world.client.get("/api/sessions").json();
+    assert_eq!((sessions[0].id.as_str(), sessions[0].shots), ("1kvp5f0x7qa", 9));
 }
 
 #[test]
@@ -41,7 +53,6 @@ fn a_damaged_file_is_set_aside_and_told() {
     let world = World::new();
     let good = world.lab.save_run(run(1_798_000_000, 0.5));
     let cut = world.lab.save_run(run(1_798_000_100, 0.5));
-    let session = Recording { started_at: 1_798_000_000, shots: 1 }.save(&world.lab);
     let scratch = world.scratch.clone();
     drop(world);
     let data = scratch.path().join("data");
@@ -50,7 +61,7 @@ fn a_damaged_file_is_set_aside_and_told() {
         std::fs::write(data.join(name), &whole[..whole.len() / 2]).unwrap();
     };
     half(&format!("runs/{cut}.json"));
-    half(&format!("sessions/{session}.recording"));
+    std::fs::write(data.join("sessions/illisible.recording"), "xx!x").unwrap();
     for name in ["settings.json", "reference.json", "models/brisé.json"] {
         half(name);
     }
@@ -64,7 +75,7 @@ fn a_damaged_file_is_set_aside_and_told() {
     world.client.get("/api/reference").json::<serde_json::Value>();
 
     let said = world.client.page().text();
-    for damaged in [&*format!("runs/{cut}.json"), &format!("sessions/{session}.recording"), "settings.json"] {
+    for damaged in [&*format!("runs/{cut}.json"), "sessions/illisible.recording", "settings.json"] {
         assert!(said.contains(&format!("{damaged} est abîmé")), "{damaged} :\n{said}");
         assert!(world.data("damaged").join(damaged.replace('/', "-")).exists(), "{damaged}");
     }

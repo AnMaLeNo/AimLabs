@@ -60,6 +60,7 @@ fn a_program_is_heard_line_by_line_without_its_colours() {
            printf '10 %%\r50 %%\r100 %%\n'
            ls -d bots
            printf 'sans fin'
+           echo > parlé
            exec sleep 100"#,
     );
     let mut page = world.client.page();
@@ -75,6 +76,8 @@ fn a_program_is_heard_line_by_line_without_its_colours() {
         page.until(text, |page| page.has_line(from, text));
     }
 
+    // Il a tout dit, dernière ligne comprise : elle n'arrivera qu'avec sa fin.
+    eventually("il a tout dit", || world.scratch.path().join("parlé").exists());
     world.client.post("/api/bots/stop").done();
     page.until("il est arrêté", |page| page.state("bavard") == Some(&BotProgramState::Stopped));
     page.until("sa dernière ligne", |page| page.has_line(LogSource::Output, "sans fin"));
@@ -167,7 +170,7 @@ fn a_program_that_cannot_start_says_why() {
     assert!(world.client.post("/api/bots/absent/start").refusal(409).contains("introuvable"));
     write_bot(world.scratch.path(), "fichier", &["bots/fichier/bot.toml"]);
     assert!(world.client.post("/api/bots/fichier/start").refusal(409).contains("exécutable"));
-    assert_eq!(world.lab.start_bot("absent").unwrap_err().contains("introuvable"), true);
+    assert!(world.lab.start_bot("absent").unwrap_err().contains("introuvable"));
     world.lab.start_bot("tireur").unwrap();
 }
 
@@ -177,9 +180,10 @@ fn a_flood_of_lines_keeps_only_the_last_ones() {
     let _game = world.attach();
     world.bot("deluge", "seq 1 200000; echo fin; exec sleep 100");
     start(&world, "deluge");
-    let mut page = world.client.page();
-    page.until("la dernière ligne", |page| page.has_line(LogSource::Output, "fin"));
-    assert!(page.journal.len() <= 2000 && page.has_line(LogSource::Output, "200000"), "{}", page.journal.len());
+    world.client.page().until("la dernière ligne", |page| page.has_line(LogSource::Output, "fin"));
+    let late = world.client.page();
+    assert_eq!(late.journal.len(), 2000);
+    assert!(late.has_line(LogSource::Output, "200000"));
 }
 
 #[test]
@@ -231,6 +235,25 @@ fn closing_the_game_stops_the_program() {
     eventually("le programme tourne", || pids(&world).len() == 1);
     world.lab.detach_game();
     eventually("il est mort", || !pids(&world).iter().any(alive));
+}
+
+/// Un gestionnaire de signal vaut pour tout le processus : il interromprait les appels système des fils du jeu. Tous ces
+/// essais partagent un processus, celui-ci voit donc ce qu'ils ont fait aussi.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_lab_catches_no_signal_in_the_process_of_the_game() {
+    let world = World::new();
+    let _game = world.attach();
+    world.bot("tireur", "exec sleep 100");
+    write_bot(world.scratch.path(), "absent", &["ce-programme-n-existe-pas"]);
+    world.client.post("/api/bots/absent/start").refusal(409);
+    start(&world, "tireur");
+    drop(world);
+    let status = std::fs::read_to_string("/proc/self/status").unwrap();
+    let caught = status.lines().find_map(|line| line.strip_prefix("SigCgt:")).unwrap();
+    let caught = u64::from_str_radix(caught.trim(), 16).unwrap();
+    let child_ended = 1 << (rustix::process::Signal::CHILD.as_raw() - 1);
+    assert_eq!(caught & child_ended, 0, "{caught:x}");
 }
 
 /// Le labo tué net, comme par un plantage du jeu : il n'a pas le temps de ranger. L'essai se relance lui-même pour être
