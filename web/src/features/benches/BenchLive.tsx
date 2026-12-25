@@ -24,10 +24,12 @@ export function BenchLive() {
   const done = useLive(({ snapshot }) => snapshot?.bench?.done ?? 0);
   const succeeded = useLive(({ snapshot }) => snapshot?.bench?.succeeded ?? 0);
   const who = useLive(({ snapshot }) => snapshot?.bot?.name ?? null);
+  const playing = useLive(({ snapshot }) => snapshot?.playing ?? false);
   const command = useCommand();
   const names = useBenchNames();
   if (!bench || !step) return null;
-  const waiting = step.kind === "waitingForBot" || step.kind === "settling";
+  // Une personne passe l'épreuve à la souris : tant que le jeu est en pause, il l'attend.
+  const paused = step.kind === "settling" && who === null && !playing;
   return (
     <div className="px-5 pt-5 pb-10 max-sm:px-4">
       <header className="flex flex-wrap items-start justify-between gap-4">
@@ -48,8 +50,14 @@ export function BenchLive() {
         <BigNumber name="Avancement" value={fixed(progress * 100, 0)} unit="%" />
         <BigNumber name="Réussis" value={fixed(succeeded, 0)} unit={`sur ${done}`} />
         <p className="min-w-0 flex-1 basis-[18rem] pb-1 text-lg" aria-live="polite">
-          {describeStep(step)}
-          <span className="tabular block text-sm text-ink-2">{waiting ? (step.kind === "waitingForBot" ? "Lance-le, ou vérifie son journal dans la page Partie." : "Quelques secondes, le temps que tout se stabilise.") : remaining ? `Encore ${remaining}` : ""}</span>
+          {paused ? "En attente de toi" : describeStep(step)}
+          <span className="tabular block text-sm text-ink-2">
+            {paused
+              ? "Le jeu est en pause : reprends la partie, l’épreuve commencera."
+              : step.kind === "waitingForBot"
+                ? "Lance-en un dans la page Partie : l’épreuve commencera dès qu’il sera connecté."
+                : remaining && `Encore ${remaining}`}
+          </span>
         </p>
       </div>
       <div role="progressbar" aria-label="Avancement de l’épreuve" aria-valuenow={Math.round(progress * 100)} aria-valuemin={0} aria-valuemax={100} aria-valuetext={percent(progress)} className="mt-4 h-1.5 bg-press">
@@ -92,7 +100,7 @@ function Trail({ bench, step, done }: { bench: BenchConfig; step: BenchStep; don
           <circle cx="8" cy="8" r="4" fill="none" stroke="var(--color-tracer)" strokeWidth="2" />
         </Key>
         en cours
-        {unseen > 0 && <span className="text-ink-3">{plural(unseen, "essai était passé", "essais étaient passés")} avant l’ouverture de cette page.</span>}
+        {unseen > 0 && <span className="text-ink-3">{plural(unseen, "essai est passé", "essais sont passés")} sans que cette page les voie.</span>}
       </p>
       {ordered.kind === "crossing" && <CrossingTrail bench={ordered} trail={trail} step={step} />}
       {ordered.kind === "situations" && (

@@ -10,24 +10,41 @@ import { ZONE_NAMES } from "../../domain/passes";
 import { Meter } from "../../ui/Meter";
 
 export function AimView({ result }: { result: AimResult }) {
+  const both = result.acquisitions.length > 0 && result.tracking.length > 0;
   return (
-    <div className="grid items-start gap-x-10 gap-y-8 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
-      {result.acquisitions.length > 0 && <Acquisitions result={result} />}
-      {result.tracking.length > 0 && <TrackingTable result={result} />}
+    <>
+      <p className="mb-4 max-w-[62rem] text-sm text-ink-2">
+        {both ? "La note est la moyenne de deux parts de temps : celle qu’on retire à une cible qui apparaît, et celle qu’on passe sur une cible qu’on suit." : "La note est la part de temps ci-dessous."}
+      </p>
+      <div className="grid items-start gap-x-10 gap-y-8 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+        {result.acquisitions.length > 0 && <Acquisitions result={result} />}
+        {result.tracking.length > 0 && <TrackingTable result={result} />}
+      </div>
+    </>
+  );
+}
+
+/** Une moitié de la note, avec son titre. */
+function Part({ id, title, share }: { id: string; title: string; share: number | null }) {
+  return (
+    <div className="flex items-baseline justify-between gap-4">
+      <h2 id={id} className="text-lg">
+        {title}
+      </h2>
+      {share !== null && <p className="figure tabular text-xl">{percent(share)}</p>}
     </div>
   );
 }
 
 function Acquisitions({ result }: { result: AimResult }) {
   const [story, setStory] = useState<string | null>(null);
-  const { reach, hit, lost, count } = summarizeAim(result);
+  const { reach, hit, lost, count, denied } = summarizeAim(result);
   const domain = acquisitionDomain([result]);
   return (
     <section aria-labelledby="acquisitions">
-      <h2 id="acquisitions" className="text-lg">
-        Rejoindre la cible
-      </h2>
+      <Part id="acquisitions" title="Rejoindre la cible" share={denied} />
       <p className="mb-2 text-sm text-ink-2">
+        Une cible reste deux secondes si rien ne la touche ; la part est ce qu’on lui en retire.{" "}
         {reach === null
           ? `Le réticule n’a rejoint aucune des ${count} apparitions.`
           : `Une fois sur deux, le réticule est dessus en moins de ${ms(reach)}${hit === null ? "" : ` et la balle la touche en moins de ${ms(hit)}`}.${lost > 0 ? ` ${lost} sur ${count} n’ont jamais été rejointes.` : ""}`}
@@ -67,10 +84,8 @@ function Acquisitions({ result }: { result: AimResult }) {
 function TrackingTable({ result }: { result: AimResult }) {
   return (
     <section aria-labelledby="tracking">
-      <h2 id="tracking" className="text-lg">
-        Rester dessus
-      </h2>
-      <p className="mb-2 text-sm text-ink-2">La part du temps où le réticule est sur la cible pendant qu’elle bouge, et de combien il s’écarte du milieu du corps.</p>
+      <Part id="tracking" title="Rester dessus" share={summarizeAim(result).onTarget} />
+      <p className="mb-2 text-sm text-ink-2">La part du temps où le réticule est sur une cible qui change de sens sans prévenir, et de combien il s’écarte de l’axe du corps.</p>
       <table className="tabular w-full text-sm">
         <thead>
           <tr className="border-b border-line-strong text-left text-ink-2">

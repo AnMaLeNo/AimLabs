@@ -3,29 +3,28 @@ import { Link } from "react-router";
 
 import { request } from "../../api/http";
 import { useLab, useLive, useRuns, useSection } from "../../api/hooks";
-import { secondsOf } from "../../api/proposals";
 import { sections } from "../../api/sections";
 import type { BenchConfig, GameCommand, RunSummary } from "../../api/types";
-import { benchKey, estimateSeconds, headlineText, incomplete, objections, playerName } from "../../domain/bench";
+import { benchKey, estimateSeconds, headlineText, incomplete, objections, playerName, playerOf } from "../../domain/bench";
 import { duration, plural, roughDuration, when } from "../../domain/format";
 import { type BenchGroup, rankRuns } from "../../domain/ranking";
 import { Button, buttonClass } from "../../ui/Button";
 import { Notice } from "../../ui/Notice";
 
 /** Lancer l'épreuve préparée, en sachant qui la passe, combien de temps elle prend et ce qu'il y a à battre. */
-export function Launch({ bench }: { bench: BenchConfig }) {
+export function Launch({ bench, onStarted }: { bench: BenchConfig; onStarted(): void }) {
   const { data: runs } = useRuns();
   const same = runs?.filter((run) => benchKey(run.bench) === benchKey(bench)) ?? [];
   return (
     <div className="space-y-6">
-      <Start bench={bench} same={same} />
+      <Start bench={bench} same={same} onStarted={onStarted} />
       <Rivals group={rankRuns(same)[0]} known={runs !== undefined} />
     </div>
   );
 }
 
-function useStart(bench: BenchConfig) {
-  const embedded = useLab().data?.embedded ?? false;
+/** Dans la fenêtre du jeu, lancer une épreuve cache la page aussitôt : c'est le jeu qui en montre le déroulement. */
+function useStart(bench: BenchConfig, onStarted: () => void) {
   const disarmed = useLive(({ snapshot }) => snapshot?.bot?.armed === false);
   return useMutation({
     mutationFn: async (oracle: boolean) => {
@@ -33,23 +32,24 @@ function useStart(bench: BenchConfig) {
       // Désarmé, le bot verrait passer toute l'épreuve sans que le jeu l'écoute.
       if (disarmed && !oracle) await ask({ do: "arm", with: true });
       await ask({ do: "startBench", with: { bench, oracle } });
-      if (embedded) await ask({ do: "resume" });
     },
+    onMutate: onStarted,
   });
 }
 
-function Start({ bench, same }: { bench: BenchConfig; same: readonly RunSummary[] }) {
+function Start({ bench, same, onStarted }: { bench: BenchConfig; same: readonly RunSummary[]; onStarted(): void }) {
   const weapons = useLab().data?.weapons;
   const game = useLive(({ snapshot }) => snapshot !== null);
   const bot = useLive(({ snapshot }) => (snapshot?.bot ? `${snapshot.bot.name} ${snapshot.bot.version}` : null));
   const disarmed = useLive(({ snapshot }) => snapshot?.bot?.armed === false);
   const coming = useLive(({ programs }) => programs?.find(({ state }) => state.kind === "building" || state.kind === "running")?.name ?? null);
   const { value: rules, set: setRules } = useSection(sections.rules);
-  const start = useStart(bench);
+  const start = useStart(bench, onStarted);
 
   const missing = incomplete(bench);
-  const issues = rules ? objections(bench, rules, bot !== null || coming !== null) : [];
-  const measured = same.map(secondsOf).find((seconds) => seconds !== null);
+  const player = playerOf(bench, bot !== null);
+  const issues = rules ? objections(bench, rules, player) : [];
+  const measured = same.find(({ interrupted }) => !interrupted)?.seconds;
   const rate = weapons?.find(({ slug }) => slug === bench.weapon)?.shotsPerSecond ?? 1;
 
   return (
@@ -57,7 +57,7 @@ function Start({ bench, same }: { bench: BenchConfig; same: readonly RunSummary[
       <dl className="space-y-1.5">
         <div className="flex items-baseline justify-between gap-3">
           <dt className="text-sm text-ink-2">Qui la passe</dt>
-          <dd className="text-right font-[620]">{!game ? "–" : (bot ?? (coming ? `${coming}, dès qu’il se connecte` : "Toi, à la souris"))}</dd>
+          <dd className="text-right font-[620]">{!game ? "–" : (bot ?? (player === "human" ? "Toi, à la souris" : coming ? `${coming}, dès qu’il se connecte` : "Le premier bot qui se connecte"))}</dd>
         </div>
         <div className="flex items-baseline justify-between gap-3">
           <dt className="text-sm text-ink-2">Durée</dt>
@@ -65,16 +65,20 @@ function Start({ bench, same }: { bench: BenchConfig; same: readonly RunSummary[
         </div>
       </dl>
       {bot && disarmed && <p className="mt-2 text-sm text-ink-2">Il est désarmé : il sera armé au départ.</p>}
+      {game && !bot && player === "bot" && !coming && (
+        <Notice className="mt-3" action={<Link className={buttonClass("plain", true)} to="/">Choisir un bot</Link>}>
+          Aucun bot n’est connecté. L’épreuve l’attendra : tirer sans viser, c’est son affaire.
+        </Notice>
+      )}
+      {coming && !bot && player === "human" && <Notice className="mt-3">{coming} n’est pas encore connecté. Lancée maintenant, l’épreuve est pour toi, à la souris ; attends-le si c’est lui que tu veux mesurer.</Notice>}
       <div className="mt-3 space-y-3 empty:hidden">
         {issues.map(({ text, fix }) => (
           <Notice
             key={text}
             action={
-              fix && (
-                <Button small onClick={() => rules && setRules({ ...rules, ...fix.rules })}>
-                  {fix.label}
-                </Button>
-              )
+              <Button small onClick={() => rules && setRules({ ...rules, ...fix.rules })}>
+                {fix.label}
+              </Button>
             }
           >
             {text}

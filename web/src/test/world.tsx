@@ -59,6 +59,7 @@ export const GAME: GameSnapshot = {
   },
   playing: false,
   view: [1920, 1080],
+  verticalFov: 75,
   gpu: "",
   fps: 400,
   stats: { shots: 0, hits: 0, headshots: 0, kills: 0 },
@@ -72,6 +73,7 @@ export function run(change: Partial<RunSummary> = {}): RunSummary {
   return {
     id: "a",
     startedAt: 1_000_000,
+    seconds: 200,
     player: { kind: "bot", name: "Tireur", version: "0.3.0", params: {}, remote: false },
     rules: GAME.settings.rules,
     bench: DEFAULTS.crossing,

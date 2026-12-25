@@ -1,8 +1,8 @@
 import type { Acquisition, AimResult, Tracking } from "../api/types";
-import type { SheetRow } from "../charts/Sheet";
-import { metres, ms, plain, plural } from "./format";
-import { ZONE_NAMES } from "./passes";
-import { known, median, quantile } from "./stats";
+import type { SheetRow } from "./sheet";
+import { metres, ms, plain, plural } from "./format.ts";
+import { ZONE_NAMES } from "./passes.ts";
+import { known, median, quantile } from "./stats.ts";
 
 /** Les apparitions, de la plus proche du réticule à la plus éloignée. */
 export function acquisitionRows(acquisitions: readonly Acquisition[]): SheetRow[] {
@@ -36,14 +36,24 @@ export function acquisitionDomain(results: readonly AimResult[]): [number, numbe
   return [0, Math.max(200, Math.ceil((late * 1.05) / 100) * 100)];
 }
 
+/** Une cible qu'on ne touche pas reste deux secondes (`EXPOSURE` dans `core`). */
+export const EXPOSURE_MS = 2000;
+
 export interface AimSummary {
   reach: number | null;
   hit: number | null;
   /** Apparitions que le réticule n'a jamais rejointes. */
   lost: number;
   count: number;
+  /**
+   * Les deux moitiés de la note : la part de ses deux secondes qu'on retire à une cible qui apparaît (tout si elle est
+   * touchée aussitôt, rien si elle ne l'est pas), et la part du temps passée sur la cible qu'on suit.
+   */
+  denied: number | null;
   onTarget: number | null;
 }
+
+const mean = (values: readonly number[]) => (values.length === 0 ? null : values.reduce((sum, value) => sum + value, 0) / values.length);
 
 export function summarizeAim({ acquisitions, tracking }: AimResult): AimSummary {
   return {
@@ -51,7 +61,8 @@ export function summarizeAim({ acquisitions, tracking }: AimResult): AimSummary 
     hit: median(acquisitions.map(({ hitMs }) => hitMs).filter(known)),
     lost: acquisitions.filter(({ reachMs }) => reachMs === null).length,
     count: acquisitions.length,
-    onTarget: tracking.length === 0 ? null : tracking.reduce((sum, { onTarget }) => sum + onTarget, 0) / tracking.length,
+    denied: mean(acquisitions.map(({ hitMs }) => (hitMs === null ? 0 : 1 - hitMs / EXPOSURE_MS))),
+    onTarget: mean(tracking.map(({ onTarget }) => onTarget)),
   };
 }
 

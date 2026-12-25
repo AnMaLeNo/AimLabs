@@ -1,12 +1,12 @@
 import { type ReactNode, useState } from "react";
 
 import type { Config } from "../../domain/bench";
-import type { CrossingResult, CrossingSeries } from "../../api/types";
+import type { CrossingResult, CrossingSeries, CrossingSpeeds } from "../../api/types";
 import { Figure } from "../../charts/Figure";
 import { LimitChart, type LimitSeries } from "../../charts/LimitChart";
 import { niceStep, ticks } from "../../charts/scale";
 import { Sheet, SheetLegend } from "../../charts/Sheet";
-import { HEIGHT_NAMES } from "../../domain/bench";
+import { HEIGHT_NAMES, limitText } from "../../domain/bench";
 import { fixed, metres, percent, plain, withUnit } from "../../domain/format";
 import { passDomain, passRows, type PassView, rankOfSpeed } from "../../domain/passes";
 import { Meter } from "../../ui/Meter";
@@ -16,8 +16,8 @@ import { RUN_COLORS } from "./colors";
 export function CrossingView({ result, bench }: { result: CrossingResult; bench: Config<"crossing"> }) {
   return (
     <>
-      {bench.speeds.kind === "limit" ? <Limits result={result} /> : <Shares result={result} speed={bench.speeds.speed} />}
-      <PassSheets series={result.series} sees={bench.success === "seen"} />
+      {bench.speeds.kind === "limit" ? <Limits result={result} speeds={bench.speeds} /> : <Shares result={result} speed={bench.speeds.speed} />}
+      <PassSheets series={result.series} speeds={bench.speeds} />
     </>
   );
 }
@@ -33,7 +33,7 @@ export function limitSeries(result: CrossingResult): LimitSeries[] {
   }));
 }
 
-function Limits({ result }: { result: CrossingResult }) {
+function Limits({ result, speeds }: { result: CrossingResult; speeds: CrossingSpeeds }) {
   const [text, setText] = useState<string | null>(null);
   const series = limitSeries(result);
   return (
@@ -43,7 +43,7 @@ function Limits({ result }: { result: CrossingResult }) {
       readout={text ?? "Pointe une distance pour lire son intervalle."}
       table={{
         columns: ["Réticule sur", "Distance", "Limite", "Au moins", "Au plus"],
-        rows: series.flatMap(({ name, points }) => points.map(({ distance, limit }) => [name, metres(distance), withUnit(fixed(limit.value, 1), "m/s"), fixed(limit.low, 1), fixed(limit.high, 1)])),
+        rows: series.flatMap(({ name, points }) => points.map(({ distance, limit }) => [name, metres(distance), limitText(limit, speeds), fixed(limit.low, 1), fixed(limit.high, 1)])),
       }}
     >
       <LimitChart series={series} onRead={setText} />
@@ -75,7 +75,7 @@ function Shares({ result, speed }: { result: CrossingResult; speed: number }) {
 }
 
 /** Les fiches des passages : une par distance et par hauteur, toutes dans le même cadre. */
-function PassSheets({ series, sees }: { series: readonly CrossingSeries[]; sees: boolean }) {
+function PassSheets({ series, speeds }: { series: readonly CrossingSeries[]; speeds: CrossingSpeeds }) {
   const [view, setView] = useState<PassView>({ aligned: true, unit: "metres" });
   const domain = passDomain(series, view);
   return (
@@ -107,20 +107,32 @@ function PassSheets({ series, sees }: { series: readonly CrossingSeries[]; sees:
           />
         </div>
       </div>
-      <SheetLegend items={sees ? ["body", "seen", "false", "limit"] : ["body", "seen", "false", "hit", "head", "missed", "limit"]} />
+      <PassLegend series={series} />
       <div className="mt-4 grid gap-x-8 gap-y-3 md:grid-cols-2">
         {series.map((one) => (
-          <PassSheet key={`${one.height}-${one.distance}`} series={one} view={view} domain={domain} />
+          <PassSheet key={`${one.height}-${one.distance}`} series={one} speeds={speeds} view={view} domain={domain} />
         ))}
       </div>
     </section>
   );
 }
 
-export function PassSheet({ series, view, domain, title }: { series: CrossingSeries; view: PassView; domain: [number, number]; title?: ReactNode }) {
+/** La légende ne parle que de ce qui se voit : tous les bots ne signalent pas, et une épreuve de vue se passe d'arme. */
+export function PassLegend({ series }: { series: readonly CrossingSeries[] }) {
+  const passes = series.flatMap((one) => one.passes);
+  const marks = passes.some(({ seen, falseMarks }) => seen.length > 0 || falseMarks.length > 0);
+  const shots = passes.some((pass) => pass.shots.length > 0);
+  return (
+    <SheetLegend
+      items={["body", ...(marks ? (["seen", "false"] as const) : []), ...(shots ? (["hit", "head", "missed"] as const) : []), ...(series.some(({ limit }) => limit) ? (["limit"] as const) : [])]}
+    />
+  );
+}
+
+export function PassSheet({ series, speeds, view, domain, title }: { series: CrossingSeries; speeds: CrossingSpeeds; view: PassView; domain: [number, number]; title?: ReactNode }) {
   const [story, setStory] = useState<string | null>(null);
   const rows = passRows(series, view);
-  const speeds = series.passes.map(({ speed }) => speed).sort((a, b) => a - b);
+  const played = series.passes.map(({ speed }) => speed).sort((a, b) => a - b);
   const done = series.passes.filter(({ success }) => success).length;
   const step = niceStep(domain[1] - domain[0], 6);
   const marks = ticks(domain[0], domain[1], (domain[1] - domain[0]) / step).map((at) => ({ at, text: markText(at, view) }));
@@ -128,10 +140,10 @@ export function PassSheet({ series, view, domain, title }: { series: CrossingSer
   return (
     <Figure
       title={title ?? `${metres(series.distance)}, ${HEIGHT_NAMES[series.height]}`}
-      note={limit ? `Limite ${withUnit(fixed(limit.value, 1), "m/s")}, ${done} réussis sur ${series.passes.length}` : `${done} réussis sur ${series.passes.length}`}
+      note={limit ? `Limite ${limitText(limit, speeds)}, ${done} réussis sur ${series.passes.length}` : `${done} réussis sur ${series.passes.length}`}
       readout={story ?? ""}
       table={{
-        columns: ["Vitesse (m/s)", "Sens", "Résultat", "Vue après", "Balle à", "Touche"],
+        columns: ["Vitesse (m/s)", "Sens", "Résultat", "Signalée après", "Balle à", "Touche"],
         rows: series.passes.map(({ speed, rightwards, success, firstMarkMs, shots }) => [
           fixed(speed, 1),
           rightwards ? "droite" : "gauche",
@@ -147,9 +159,9 @@ export function PassSheet({ series, view, domain, title }: { series: CrossingSer
         rows={rows}
         domain={domain}
         marks={marks}
-        heads={["m/s", series.passes.some(({ shots }) => shots.length > 0) ? "balle à" : "vue à"]}
+        heads={["m/s", series.passes.some(({ shots }) => shots.length > 0) ? "balle à" : "signalée à"]}
         reticle={view.unit === "metres"}
-        limit={limit ? { at: rankOfSpeed(speeds, limit.value), low: rankOfSpeed(speeds, limit.low), high: rankOfSpeed(speeds, limit.high) } : undefined}
+        limit={limit ? { at: rankOfSpeed(played, limit.value), low: rankOfSpeed(played, limit.low), high: rankOfSpeed(played, limit.high) } : undefined}
         onRead={setStory}
       />
     </Figure>

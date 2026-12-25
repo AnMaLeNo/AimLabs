@@ -1,7 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 
 import { useLive, useSection } from "../../api/hooks";
-import { verticalFov } from "../../api/proposals";
 import { sections } from "../../api/sections";
 import type { Path, RangeSettings } from "../../api/types";
 import { fixed, metres, withUnit } from "../../domain/format";
@@ -99,9 +98,9 @@ function Grip({ reach }: { reach: { x: number; ahead: number } }) {
 /** Demi-largeur, en radians, de ce que le bot connecté regarde. */
 function useBotAngle(): number | null {
   return useLive(({ snapshot }) => {
-    const fov = snapshot && verticalFov(snapshot);
-    if (!snapshot?.bot || !fov) return null;
-    return halfAngle(snapshot.bot.region[0], snapshot.view[1], fov);
+    if (!snapshot?.bot) return null;
+    // Une largeur nulle veut dire tout l'écran.
+    return halfAngle(snapshot.bot.region[0] || snapshot.view[0], snapshot.view[1], snapshot.verticalFov);
   });
 }
 

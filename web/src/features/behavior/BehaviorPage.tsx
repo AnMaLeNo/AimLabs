@@ -148,7 +148,7 @@ function Report({ id }: { id: string }) {
         <p className="mb-3 max-w-[46rem] text-sm text-ink-2">
           {reactions.appearances === 0
             ? "La cible était toujours visible : il n’y a pas de réaction à mesurer. Dans l’arène, elle apparaît sans prévenir."
-            : `${plural(reactions.appearances, "apparition")}, ${plural(reactions.hit, "touchée")}${reactions.prefired > 0 ? `, dont ${reactions.prefired} par un bouton déjà enfoncé, qui ne comptent pas` : ""}.${reactions.score === null ? " Trop peu pour en tirer une note." : ""}`}
+            : `${plural(reactions.appearances, "apparition")}, ${plural(reactions.hit, "touchée")}${reactions.prefired > 0 ? `, dont ${reactions.prefired} par un tir commencé avant, qui ne comptent pas` : ""}.${reactions.score === null ? " Trop peu pour en tirer une note." : ""}`}
         </p>
         {reactions.delaysMs.length > 0 && <DelayHistogram reactions={reactions} />}
       </section>

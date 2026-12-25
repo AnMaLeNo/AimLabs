@@ -75,22 +75,21 @@ describe("ce qui gâcherait une épreuve est dit avant", () => {
   const { rules } = GAME.settings;
 
   it("rien à dire quand tout est permis", () => {
-    expect(objections(crossing, rules, true)).toEqual([]);
-    expect(objections(crossing, rules, false)).toEqual([]);
+    expect(objections(crossing, rules, "bot")).toEqual([]);
   });
 
   it("un bot qui ne peut pas tirer ne peut rien réussir, sauf si l'on ne juge que sa vue", () => {
     const silent = { ...rules, fire: false };
-    expect(objections(crossing, silent, true)).toMatchObject([{ blocking: true, fix: { rules: { fire: true } } }]);
-    expect(objections({ ...crossing, success: "seen" }, silent, true)).toEqual([]);
+    expect(objections(crossing, silent, "bot")).toMatchObject([{ blocking: true, fix: { rules: { fire: true } } }]);
+    expect(objections({ ...crossing, success: "seen" }, silent, "bot")).toEqual([]);
   });
 
-  it("sans bot, personne ne signale la cible", () => {
-    expect(objections({ ...crossing, success: "seen" }, rules, false)).toMatchObject([{ blocking: true }]);
+  it("les règles ne lient pas une personne", () => {
+    expect(objections(aim, { ...rules, fire: false, look: false, truth: true }, "human")).toEqual([]);
   });
 
   it("connaître la vérité n'empêche pas de lancer, mais se dit", () => {
-    expect(objections(aim, { ...rules, truth: true }, true)).toMatchObject([{ blocking: false, fix: { rules: { truth: false } } }]);
+    expect(objections(aim, { ...rules, truth: true }, "bot")).toMatchObject([{ blocking: false, fix: { rules: { truth: false } } }]);
   });
 });
 

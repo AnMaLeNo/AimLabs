@@ -17,7 +17,7 @@ import type {
   TrainingStatus,
 } from "../src/api/types.ts";
 import { DEFAULTS } from "../src/domain/bench.ts";
-import { AUTHORS, evaluate, pastModels, pastRuns, pastSessions, record, REFERENCE_MEASURES, RULES, summarize } from "./archive.ts";
+import { type Author, AUTHORS, evaluate, pastModels, pastRuns, pastSessions, record, REFERENCE_MEASURES, RULES, summarize } from "./archive.ts";
 import { agents, weapons } from "./catalogue.ts";
 import { buildLines, connectedLines, defaults, type FakeProgram, PROGRAMS, startLines } from "./programs.ts";
 import { Random } from "./random.ts";
@@ -81,7 +81,7 @@ export class FakeLab {
   #commands = 0;
   #recording: number | null = null;
   #log: LogLine[] = [];
-  #bench: { bench: BenchConfig; oracle: boolean; played: Played; done: number; clock: number } | null = null;
+  #bench: { bench: BenchConfig; author: Author; played: Played; done: number; clock: number } | null = null;
   #runs: Run[] = [];
   #sessions: BehaviorReport[] = [];
   #models: ModelInfo[] = [];
@@ -188,7 +188,7 @@ export class FakeLab {
       recording: this.#recording,
       botAddresses: this.#settings.network.remoteBots ? ["192.168.1.10:7777"] : [],
       verticalFov: VERTICAL_FOV,
-    } as GameSnapshot;
+    };
   }
 
   #bot(wave: number): BotSnapshot | null {
@@ -268,14 +268,24 @@ export class FakeLab {
       case "startBench": {
         if (this.#bench) throw new Refused("Une épreuve est déjà en cours.");
         const { bench, oracle } = command.with;
-        const played = play(bench, (oracle ? AUTHORS.oracle : this.#connected ? AUTHORS.tireur3 : AUTHORS.human).skill, this.#random);
-        this.#bench = { bench, oracle, played, done: 0, clock: 0 };
+        const author = this.#author(bench, oracle);
+        this.#bench = { bench, author, played: play(bench, author.skill, this.#random), done: 0, clock: 0 };
         break;
       }
       case "stopBench":
         this.#finishBench(true);
         break;
     }
+  }
+
+  /** Viser, une personne le fait aussi ; tirer sans viser est l'affaire d'un bot, on l'attend. */
+  #author(bench: BenchConfig, oracle: boolean): Author {
+    return oracle ? AUTHORS.oracle : bench.kind === "aim" && !this.#connected ? AUTHORS.human : AUTHORS.tireur3;
+  }
+
+  /** Celui qui passe l'épreuve n'est pas là. */
+  get #missing(): boolean {
+    return this.#bench?.author === AUTHORS.tireur3 && !this.#connected;
   }
 
   #benchSnapshot(): GameSnapshot["bench"] {
@@ -285,8 +295,8 @@ export class FakeLab {
     return {
       bench,
       progress: done / total,
-      remainingSeconds: clock < 12 ? null : (total - done) * 2.1,
-      step: clock < 12 ? { kind: "settling" } : (played.steps[Math.min(done, total - 1)]?.step ?? { kind: "settling" }),
+      remainingSeconds: (total - done) * 2.1,
+      step: this.#missing ? { kind: "waitingForBot" } : clock < 12 ? { kind: "settling" } : (played.steps[Math.min(done, total - 1)]?.step ?? { kind: "settling" }),
       done,
       succeeded: played.steps.slice(0, done).filter(({ success }) => success).length,
     };
@@ -298,7 +308,7 @@ export class FakeLab {
 
   #advanceBench(): void {
     const running = this.#bench;
-    if (!running) return;
+    if (!running || this.#missing) return;
     running.clock++;
     if (this.scenario === "epreuve" ? running.clock % 20 === 0 : running.clock > 12 && running.clock % 2 === 0) running.done++;
     if (running.done >= running.played.steps.length) this.#finishBench(false);
@@ -306,9 +316,8 @@ export class FakeLab {
 
   #finishBench(interrupted: boolean): void {
     if (!this.#bench) return;
-    const { bench, oracle } = this.#bench;
+    const { bench, author } = this.#bench;
     this.#bench = null;
-    const author = oracle ? AUTHORS.oracle : this.#connected ? AUTHORS.tireur3 : AUTHORS.human;
     const run = record(author, bench, Math.round(Date.now() / 1000), 60, this.#random, { interrupted, rules: this.#settings.rules });
     this.#runs = [run, ...this.#runs];
     this.#send({ kind: "runSaved", run: summarize(run) });

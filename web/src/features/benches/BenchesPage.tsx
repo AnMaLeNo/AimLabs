@@ -15,28 +15,34 @@ import { useDraft } from "./useDraft";
 
 export function BenchesPage() {
   const running = useLive(({ snapshot }) => snapshot?.bench != null);
-  useResultWhenDone(running);
-  return running ? <BenchLive /> : <Preparation />;
+  const awaited = useResultWhenDone(running);
+  return running ? <BenchLive /> : <Preparation onStarted={awaited} />;
 }
 
-/** Qui attend la fin d'une épreuve veut son résultat : la page y mène. */
-function useResultWhenDone(running: boolean) {
+/**
+ * Qui attend la fin d'une épreuve veut son résultat : la page y mène. Dans la fenêtre du jeu, elle a été cachée tout du
+ * long et n'a rien vu passer : elle se souvient seulement de l'avoir lancée. Rend de quoi le lui dire.
+ */
+function useResultWhenDone(running: boolean): () => void {
   const navigate = useNavigate();
   const lastRun = useLive((state) => state.lastRun);
-  const watched = useRef(false);
+  const awaiting = useRef(false);
   const seen = useRef(lastRun);
   const open = useEffectEvent((id: string) => navigate(`/resultats/${id}`));
   useEffect(() => {
-    if (running) watched.current = true;
+    if (running) awaiting.current = true;
   }, [running]);
   useEffect(() => {
     if (lastRun === seen.current) return;
     seen.current = lastRun;
-    if (watched.current && lastRun && !lastRun.interrupted) void open(lastRun.id);
+    if (awaiting.current && lastRun && !lastRun.interrupted) void open(lastRun.id);
   }, [lastRun]);
+  return () => {
+    awaiting.current = true;
+  };
 }
 
-function Preparation() {
+function Preparation({ onStarted }: { onStarted(): void }) {
   const { bench, setBench, setKind } = useDraft();
   const { question, how, who } = BENCH_TEXTS[bench.kind];
   return (
@@ -58,7 +64,7 @@ function Preparation() {
         {bench.kind === "aim" && <AimEditor bench={bench} onChange={setBench} />}
       </section>
       <aside className="bg-panel p-4 max-lg:order-2">
-        <Launch bench={bench} />
+        <Launch bench={bench} onStarted={onStarted} />
       </aside>
     </div>
   );

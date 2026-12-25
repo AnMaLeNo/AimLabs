@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { BOT, fakeLive, GAME } from "../test/world";
+import { BOT, fakeLive, GAME, run } from "../test/world";
 import { DEFAULTS } from "../domain/bench";
 import { RequestError } from "./http";
 import { armed, botParam, sections } from "./sections";
@@ -66,18 +66,17 @@ describe("le direct", () => {
     expect(after?.settings).toBe(before?.settings);
   });
 
-  it("n'annonce rien pendant qu'on joue dans la fenêtre du jeu, sauf la pause", () => {
-    const { live, say } = fakeLive();
-    live.embedded = true;
-    const listener = vi.fn();
-    say({ ...GAME, playing: true });
-    live.subscribe(listener);
-    say({ ...GAME, playing: true, fps: 300 });
-    say({ ...GAME, playing: true, fps: 310 });
-    expect(listener).not.toHaveBeenCalled();
-    say({ ...GAME, playing: false, fps: 320 });
-    expect(listener).toHaveBeenCalledOnce();
-    expect(live.getState().snapshot?.fps).toBe(320);
+  it("apprend de la liste un résultat enregistré pendant qu'il se taisait", () => {
+    const { live } = fakeLive();
+    const older = run({ id: "avant", startedAt: 10 });
+    live.noteRuns([older]);
+    expect(live.getState().lastRun).toBeNull();
+    const newer = run({ id: "pendant", startedAt: 20 });
+    live.noteRuns([newer, older]);
+    expect(live.getState().lastRun?.id).toBe("pendant");
+    live.receive({ kind: "runSaved", run: run({ id: "annoncé", startedAt: 30 }) });
+    live.noteRuns([run({ id: "annoncé", startedAt: 30 }), newer, older]);
+    expect(live.getState().lastRun?.id).toBe("annoncé");
   });
 
   it("ajoute au journal, ou le reprend de zéro", () => {
@@ -110,6 +109,23 @@ describe("le direct", () => {
     expect(live.getState().trail).toHaveLength(2);
     say(bench(0, 0, 3));
     expect(live.getState().trail).toEqual([]);
+  });
+
+  it("n'attribue à aucun essai ce qui s'est passé pendant une coupure", () => {
+    const { live, say } = fakeLive();
+    const bench = (done: number, succeeded: number): GameSnapshot => ({
+      ...GAME,
+      bench: { bench: DEFAULTS.crossing, progress: 0, remainingSeconds: null, step: { kind: "crossing", height: "chest", distance: 10, speed: 3 }, done, succeeded },
+    });
+    live.start();
+    say(bench(0, 0));
+    say(bench(1, 1));
+    live.stop();
+    live.start();
+    say(bench(9, 5));
+    expect(live.getState().trail).toHaveLength(1);
+    say(bench(10, 6));
+    expect(live.getState().trail).toHaveLength(2);
   });
 });
 

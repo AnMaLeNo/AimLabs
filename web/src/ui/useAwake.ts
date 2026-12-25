@@ -1,21 +1,16 @@
 import { useSyncExternalStore } from "react";
 
-import { useLab, useLive } from "../api/hooks";
-
 const subscribe = (listener: () => void) => {
   document.addEventListener("visibilitychange", listener);
   return () => document.removeEventListener("visibilitychange", listener);
 };
 
 /**
- * Quelqu'un peut voir la page. Dans la fenêtre du jeu, personne pendant qu'on joue : ce qui bouge s'arrête et le jeu
- * garde toute la machine pour lui.
+ * Quelqu'un peut voir la page. Dans la fenêtre du jeu, elle est cachée pendant qu'on joue : ce qui bouge s'arrête, les
+ * connexions se ferment, et le jeu garde toute la machine pour lui.
  */
 export function useAwake(): boolean {
-  const visible = useSyncExternalStore(subscribe, () => document.visibilityState === "visible");
-  const embedded = useLab().data?.embedded ?? false;
-  const playing = useLive(({ snapshot }) => snapshot?.playing ?? false);
-  return visible && !(embedded && playing);
+  return useSyncExternalStore(subscribe, () => document.visibilityState !== "hidden");
 }
 
 const reducedMotion = "(prefers-reduced-motion: reduce)";

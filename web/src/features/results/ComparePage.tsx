@@ -81,7 +81,7 @@ function Contenders({ contenders, onRemove }: { contenders: readonly Contender[]
             </span>
             <span className="figure mt-2 block text-2xl">{headlineText(run.headline)}</span>
             <span className="block text-xs text-ink-2">
-              {headlineName(run.headline).toLowerCase()}, {when(run.startedAt)}
+              {headlineName(run).toLowerCase()}, {when(run.startedAt)}
             </span>
           </Link>
           {onRemove && <Button look="quiet" small icon="cross" aria-label={`Retirer ${letter}`} onClick={() => onRemove(run.id)} className="absolute top-2 right-1" />}

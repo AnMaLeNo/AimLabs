@@ -1,36 +1,10 @@
 import type { ReactNode } from "react";
 
-import type { Span, Zone } from "../api/types";
+import type { Span } from "../api/types";
+import type { SheetMark, SheetRow } from "../domain/sheet";
 import { Drawing, pointIn, rem, useSize } from "../ui/Drawing";
 import { legible, linear, type Mark, type Scale } from "./scale";
 import { useActive } from "./useActive";
-
-export type SheetMark =
-  /** Une balle, et ce qu'elle a touché. */
-  | { kind: "shot"; at: number; hit: Zone | null }
-  /** Le bot a dit « elle est dessous » alors qu'elle n'y était pas. */
-  | { kind: "false"; at: number }
-  /** Le réticule arrive sur la cible. */
-  | { kind: "reach"; at: number };
-
-/** Un essai : une ligne de la fiche. */
-export interface SheetRow {
-  key: string;
-  /** À gauche : ce qui distingue cet essai des autres. */
-  label: string;
-  success: boolean;
-  /** Le chemin parcouru, en filet. */
-  path: Span | null;
-  /** Quand (ou où) la cible est sous le réticule. */
-  body: readonly Span[];
-  /** Ce qu'en a vu le bot. */
-  seen: readonly Span[];
-  marks: readonly SheetMark[];
-  /** À droite : le chiffre à retenir. */
-  note: string;
-  /** L'essai raconté en une phrase, montré quand on le pointe. */
-  story: string;
-}
 
 interface SheetProps {
   /** Pour les lecteurs d'écran. */
@@ -55,7 +29,7 @@ const FOOT = 20;
 
 /**
  * La fiche : une ligne par essai, toutes à la même échelle. Le gris est le corps de la cible, le vert ce que le bot en a
- * vu, le jaune une balle. On y lit d'un coup d'œil ce qu'un bot rate, et de combien.
+ * signalé, le jaune une balle. On y lit d'un coup d'œil ce qu'un bot rate, et de combien.
  */
 export function Sheet({ label, rows, domain, marks, heads, reticle = false, limit, labelWidth = 40, noteWidth = 52, onRead }: SheetProps) {
   const [ref, { width }] = useSize<HTMLDivElement>();
@@ -177,7 +151,7 @@ function Limit({ limit, top, labelWidth, right }: { limit: NonNullable<SheetProp
 const SWATCHES = {
   body: { text: "la cible est sous le réticule", drawing: <rect x="0" y="3" width="24" height="10" fill="#4a515b" /> },
   seen: {
-    text: "le bot l’a vue",
+    text: "le bot l’a signalée",
     drawing: (
       <>
         <rect x="0" y="3" width="24" height="10" fill="#4a515b" />

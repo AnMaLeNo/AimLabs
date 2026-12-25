@@ -30,7 +30,7 @@ export const LATENCY = (think: number, transport: number): Latency => {
   return { capture, think, transport, total, totalP90: total * 1.24 };
 };
 
-interface Author {
+export interface Author {
   player: RunPlayer;
   skill: Skill;
   latency: Latency | null;
@@ -70,8 +70,8 @@ export function record(author: Author, bench: BenchConfig, startedAt: number, se
 }
 
 export function summarize(run: Run): RunSummary {
-  const { id, startedAt, player, conditions, bench, headline, interrupted } = run;
-  return { id, startedAt, player, rules: conditions.rules, bench, headline, interrupted };
+  const { id, startedAt, seconds, player, conditions, bench, headline, interrupted } = run;
+  return { id, startedAt, seconds, player, rules: conditions.rules, bench, headline, interrupted };
 }
 
 export function pastRuns(now: number, random: Random): Run[] {
@@ -102,10 +102,8 @@ export function pastRuns(now: number, random: Random): Run[] {
     record(AUTHORS.couleur, crossing, at(4, 2), 262, random),
     record(AUTHORS.tireur1, crossing, at(5, 1), 248, random),
     record(AUTHORS.tireur1, crossing, at(5, 1.3), 251, random),
-    record(AUTHORS.human, crossing, at(6, 2), 274, random),
     record(AUTHORS.tireur1, situations, at(6, 4), 281, random),
     record(AUTHORS.oracle, situations, at(6, 5), 255, random),
-    record(AUTHORS.human, situations, at(8, 5), 262, random),
   ];
 }
 

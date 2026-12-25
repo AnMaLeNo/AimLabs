@@ -30,7 +30,7 @@ npm run captures    # une image de chaque page, à trois tailles, dans tous ses 
 
 **Le direct ne redessine que ce qui change.** Dix messages arrivent par seconde. `Live` garde les mêmes objets d'un
 message à l'autre quand leur contenu n'a pas bougé ; un composant lit une petite partie de l'état avec `useLive` et ne
-se redessine que si elle change. Dans la fenêtre du jeu, pendant qu'on joue, rien ne se redessine.
+se redessine que si elle change. Cachée (dans la fenêtre du jeu, pendant qu'on joue), la page ferme ses connexions.
 
 **Un réglage répond tout de suite.** `useSection` montre la valeur demandée sans attendre, n'envoie que la dernière
 quand elles se suivent, et revient à celle du jeu, avec la raison, s'il la refuse.

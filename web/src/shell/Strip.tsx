@@ -62,7 +62,7 @@ function Saved() {
     <div role="status" className="flex items-center gap-3 border-b border-line bg-raised px-4 py-1.5 text-sm">
       <p className="min-w-0 flex-1 truncate">
         <strong className="font-[620]">{BENCH_TEXTS[run.bench.kind].name}</strong>{" "}
-        {run.interrupted ? "arrêtée avant la fin, résultat partiel gardé." : `terminée. ${playerName(run.player)}, ${headlineName(run.headline).toLowerCase()} : ${headlineText(run.headline)}.`}
+        {run.interrupted ? "arrêtée avant la fin, résultat partiel gardé." : `terminée. ${playerName(run.player)}, ${headlineName(run).toLowerCase()} : ${headlineText(run.headline)}.`}
       </p>
       <Link to={`/resultats/${run.id}`} className={buttonClass("plain", true)}>
         Voir le résultat

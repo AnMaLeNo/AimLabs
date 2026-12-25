@@ -74,7 +74,7 @@ function Header({ run }: { run: Run }) {
         </p>
       </div>
       <div>
-        <p className="text-xs text-ink-2">{headlineName(headline)}</p>
+        <p className="text-xs text-ink-2">{headlineName(run)}</p>
         <p className="figure text-3xl">{headlineText(headline)}</p>
       </div>
       <div className="flex flex-wrap gap-2">

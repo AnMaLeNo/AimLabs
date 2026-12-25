@@ -2,10 +2,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router";
 
-import { useCommand, useLab, useLive, useLiveStore } from "../api/hooks";
+import { useCommand, useLab, useLive, useLiveStore, useRuns } from "../api/hooks";
 import { RequestError } from "../api/http";
 import { useEscapeListener } from "../ui/escape";
 import { watchLayout } from "../ui/layout";
+import { useAwake } from "../ui/useAwake";
 import { Locked, Unreachable } from "./Barriers";
 import { BottomBar, TopBar } from "./Bars";
 import { PAGES } from "./pages";
@@ -17,6 +18,7 @@ export function Shell() {
   const unreachable = useLive(({ ready, connection }) => !ready && connection === "lost");
   const { error } = useLab();
   const locked = error instanceof RequestError && error.status === 401;
+  useLiveConnection();
   useEmbedding();
   useKeyboard();
   useFreshLists();
@@ -37,14 +39,37 @@ export function Shell() {
   );
 }
 
-/** Dans la fenêtre du jeu, la page laisse deviner la scène et ne redessine rien pendant qu'on joue. */
-function useEmbedding() {
+/** Le direct n'est branché que tant que quelqu'un peut voir la page. */
+function useLiveConnection() {
   const live = useLiveStore();
+  const awake = useAwake();
+  useEffect(() => {
+    if (!awake) return;
+    live.start();
+    return () => live.stop();
+  }, [live, awake]);
+}
+
+/** Recharger la page dans la fenêtre du jeu n'a pas de sens, et le menu du navigateur n'a rien à y faire. */
+const isReload = ({ key, ctrlKey, metaKey }: KeyboardEvent) => key === "F5" || ((ctrlKey || metaKey) && key.toLowerCase() === "r");
+
+/** Dans la fenêtre du jeu, la page laisse deviner la scène et ne se conduit pas comme un navigateur. */
+function useEmbedding() {
   const embedded = useLab().data?.embedded ?? false;
   useEffect(() => {
-    live.embedded = embedded;
     document.documentElement.toggleAttribute("data-embedded", embedded);
-  }, [live, embedded]);
+    if (!embedded) return;
+    const refuse = (event: Event) => event.preventDefault();
+    const refuseReload = (event: KeyboardEvent) => {
+      if (isReload(event)) event.preventDefault();
+    };
+    window.addEventListener("contextmenu", refuse);
+    window.addEventListener("keydown", refuseReload);
+    return () => {
+      window.removeEventListener("contextmenu", refuse);
+      window.removeEventListener("keydown", refuseReload);
+    };
+  }, [embedded]);
 }
 
 function useKeyboard() {
@@ -72,19 +97,29 @@ function useKeyboard() {
   useEffect(watchLayout, []);
 }
 
-/** Relit ce qui est gardé quand le direct dit que cela a changé, ou quand le labo revient après une coupure. */
+/** Relit ce qui est gardé quand le direct dit que cela a changé, et chaque fois qu'il se rebranche. */
 function useFreshLists() {
   const queries = useQueryClient();
+  const live = useLiveStore();
+  const { data: runs } = useRuns();
   const connection = useLive((state) => state.connection);
   const lastRun = useLive((state) => state.lastRun);
   const recording = useLive(({ snapshot }) => snapshot?.recording != null);
+  const open = useLive(({ snapshot }) => snapshot?.settings.network.remoteLab ?? false);
 
+  useEffect(() => {
+    if (runs) live.noteRuns(runs);
+  }, [live, runs]);
   useEffect(() => {
     if (lastRun) void queries.invalidateQueries({ queryKey: ["runs"] });
   }, [queries, lastRun]);
   useEffect(() => {
     if (!recording) void queries.invalidateQueries({ queryKey: ["sessions"] });
   }, [queries, recording]);
+  useEffect(() => {
+    // Les adresses à donner à une autre machine changent avec ce réglage.
+    void queries.invalidateQueries({ queryKey: ["lab"] });
+  }, [queries, open]);
   useEffect(() => {
     if (connection === "open") void queries.invalidateQueries();
   }, [queries, connection]);

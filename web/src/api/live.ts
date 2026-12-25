@@ -70,8 +70,6 @@ const LOG_LINES = 2000;
  * l'affichage revient à ce que dit le jeu et la raison est gardée dans `refusals`.
  */
 export class Live {
-  /** La page est dans la fenêtre du jeu : pendant qu'on joue, personne ne la voit, elle ne redessine rien. */
-  embedded = false;
   /** Le trajet des décisions depuis une minute, hors de l'état : seul le tracé qui le montre le lit. */
   readonly latencies: LatencySample[] = [];
 
@@ -89,11 +87,15 @@ export class Live {
     refusals: {},
   };
   #raw: GameSnapshot | null = null;
+  /** Quand a commencé le résultat le plus récent. `null` : la liste n'a pas encore été lue. */
+  #newestRun: number | null = null;
   #pending = new Map<string, Pending>();
   #listeners = new Set<() => void>();
   #socket: WebSocket | null = null;
   #retry: ReturnType<typeof setTimeout> | undefined;
   #attempts = 0;
+  /** Des messages ont manqué depuis le dernier état du jeu : ce qui a changé entre-temps ne s'explique pas. */
+  #blind = true;
 
   constructor(outlets: LiveOutlets) {
     this.#outlets = outlets;
@@ -110,6 +112,7 @@ export class Live {
     clearTimeout(this.#retry);
     const socket = this.#outlets.open();
     this.#socket = socket;
+    this.#blind = true;
     socket.onopen = () => {
       this.#attempts = 0;
       this.#publish({ connection: "open", retryAt: null });
@@ -123,11 +126,25 @@ export class Live {
     };
   }
 
+  /** Se tait : personne ne regarde la page, elle ne demande plus rien au jeu. `start` reprend où l'on en était. */
   stop(): void {
     clearTimeout(this.#retry);
     const socket = this.#socket;
     this.#socket = null;
     socket?.close();
+    this.latencies.push({ at: this.#outlets.now(), latency: null });
+    this.#publish({ connection: "connecting", retryAt: null });
+  }
+
+  /**
+   * La liste des résultats vient d'être lue. Un résultat enregistré pendant que la page se taisait n'a pas été annoncé :
+   * c'est ici qu'on l'apprend.
+   */
+  noteRuns(runs: readonly RunSummary[]): void {
+    const newest = runs.reduce<RunSummary | null>((latest, run) => (latest && latest.startedAt >= run.startedAt ? latest : run), null);
+    const known = this.#newestRun;
+    this.#newestRun = newest?.startedAt ?? 0;
+    if (known !== null && newest && newest.startedAt > known) this.#publish({ lastRun: newest });
   }
 
   receive(message: LiveMessage): void {
@@ -142,6 +159,7 @@ export class Live {
         this.#publish({ log: (message.reset ? message.lines : [...this.#state.log, ...message.lines]).slice(-LOG_LINES) });
         break;
       case "runSaved":
+        if (this.#newestRun !== null) this.#newestRun = Math.max(this.#newestRun, message.run.startedAt);
         this.#publish({ lastRun: message.run });
         break;
       case "detector":
@@ -196,7 +214,9 @@ export class Live {
     }
     this.latencies.push({ at: now, latency: raw?.bot?.latency ?? null });
     while ((this.latencies[0]?.at ?? now) < now - HISTORY_MS) this.latencies.shift();
-    this.#publish({ ready: true, snapshot: this.#merged(), trail: this.#trail(previous, raw) });
+    const trail = this.#trail(previous, raw);
+    this.#blind = false;
+    this.#publish({ ready: true, snapshot: this.#merged(), trail });
   }
 
   /** L'épreuve ne donne que des compteurs : ce qui s'y est ajouté depuis le message d'avant concerne l'essai d'avant. */
@@ -205,7 +225,8 @@ export class Live {
     const before = previous?.bench;
     const after = raw?.bench;
     if (!after) return trail;
-    if (!before || after.done < before.done) return trail.length === 0 ? trail : [];
+    if (!before || after.done < before.done || !same(before.bench, after.bench)) return trail.length === 0 ? trail : [];
+    if (this.#blind) return trail;
     const finished = after.done - before.done;
     if (finished === 0) return trail;
     const succeeded = after.succeeded - before.succeeded;
@@ -219,9 +240,7 @@ export class Live {
   }
 
   #publish(change: Partial<LiveState>): void {
-    const hidden = this.embedded && this.#state.snapshot?.playing === true;
     this.#state = { ...this.#state, ...change };
-    if (hidden && this.#state.snapshot?.playing === true) return;
     for (const listener of this.#listeners) listener();
   }
 }

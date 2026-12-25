@@ -50,11 +50,11 @@ export function toPoint({ origin, scale }: Frame, { left, top }: Pixel): Point {
 
 // ------------------------------------------------------------------------------------------------ le stand de tir
 
-/** Ce qu'on peut demander au stand. Le jeu refuse ou ramène aux siennes ce qui en sort. */
+/** Ce que l'interface propose au stand. Le jeu, lui, prend n'importe quel trajet à plus d'un mètre. */
 export const RANGE_LIMITS = {
-  distance: { min: 2, max: 60, step: 0.5 },
-  size: { min: 0.5, max: 30, step: 0.5 },
-  speed: { min: 0, max: 20, step: 0.25 },
+  distance: { min: 2, max: 60, step: 0.5, precision: 0.1 },
+  size: { min: 0.5, max: 30, step: 0.5, precision: 0.1 },
+  speed: { min: 0, max: 60, step: 0.5, precision: 0.05 },
 } as const;
 
 /** Ce que le trajet occupe de part et d'autre de son centre. */
@@ -100,7 +100,7 @@ export function pathLength(path: Path, size: number): number {
   }
 }
 
-/** Où est la cible, depuis le centre de son trajet, quand elle a parcouru `travelled` mètres. */
+/** Où est la cible, depuis le centre de son trajet, quand elle a parcouru `travelled` mètres : dans le sens du jeu. */
 export function positionOnPath(path: Path, size: number, travelled: number): Point {
   const length = pathLength(path, size);
   if (length === 0) return { x: 0, ahead: 0 };
@@ -120,13 +120,13 @@ export function positionOnPath(path: Path, size: number, travelled: number): Poi
       return { x: -half, ahead: rest - half };
     }
     case "circle":
-      return { x: Math.sin(along / size) * size, ahead: Math.cos(along / size) * size };
+      return { x: Math.sin(along / size) * size, ahead: -Math.cos(along / size) * size };
   }
 }
 
 // ------------------------------------------------------------------------------------------------ l'arène
 
-export const ARENA_LIMITS = { distance: { min: 4, max: 40, step: 0.5 } } as const;
+export const ARENA_LIMITS = { distance: { min: 4, max: 40, step: 0.5, precision: 0.1 } } as const;
 
 /** Trois murs de 3 m, séparés par des passages de 2 m ; la cible se déplace un mètre derrière eux. */
 export const ARENA = { walls: 3, width: 3, gap: 2, thickness: 0.3, behind: 1 } as const;

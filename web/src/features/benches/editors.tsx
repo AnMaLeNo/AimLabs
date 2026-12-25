@@ -221,7 +221,7 @@ export function AimEditor({ bench, onChange }: EditorProps<Config<"aim">>) {
           </div>
         </div>
       </Question>
-      <Question title="À quelles distances ?">
+      <Question title="À quelles distances ?" help="Les apparitions reviennent autant à l’une qu’à l’autre. Le suivi se fait à celle du milieu.">
         <Distances values={bench.distances} onChange={(distances) => onChange({ ...bench, distances })} />
       </Question>
       <div>

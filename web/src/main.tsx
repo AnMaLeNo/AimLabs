@@ -11,7 +11,6 @@ const live = new Live({
   command: (command) => request("POST", "/api/game", command),
   now: () => performance.now(),
 });
-live.start();
 
 const root = document.getElementById("root");
 if (root)

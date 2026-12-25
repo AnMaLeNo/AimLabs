@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { replaceEqualDeep, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, use, useSyncExternalStore } from "react";
 
 import { request } from "./http";
@@ -69,7 +69,13 @@ export function useDeleteModel() {
 // ------------------------------------------------------------------------------------------------ ce qui est gardé
 
 export function useLab() {
-  return useQuery({ queryKey: ["lab"], queryFn: () => request<LabInfo>("GET", "/api/lab"), staleTime: Infinity });
+  return useQuery({
+    queryKey: ["lab"],
+    queryFn: () => request<LabInfo>("GET", "/api/lab"),
+    staleTime: Infinity,
+    // La page ne change pas de fenêtre : `embedded` se décide à l'ouverture, où qu'elle soit allée depuis.
+    structuralSharing: (known, next) => replaceEqualDeep(known, known ? { ...(next as LabInfo), embedded: (known as LabInfo).embedded } : next),
+  });
 }
 
 export function useRuns() {

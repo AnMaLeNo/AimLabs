@@ -1,12 +1,12 @@
 import { useState } from "react";
 
-import type { AimHeight, AimResult, CrossingResult, SituationsResult } from "../../api/types";
+import type { AimHeight, AimResult, CrossingResult, CrossingSpeeds, SituationsResult } from "../../api/types";
 import { Figure } from "../../charts/Figure";
 import { LimitChart } from "../../charts/LimitChart";
 import { linear, type Scale, ticks } from "../../charts/scale";
 import { Sheet, SheetLegend } from "../../charts/Sheet";
 import { acquisitionDomain, acquisitionRows, sortedTracking, summarizeAim } from "../../domain/aim";
-import { CASE_TEXTS, HEIGHT_NAMES, HEIGHTS, playerName } from "../../domain/bench";
+import { CASE_TEXTS, DEFAULTS, HEIGHT_NAMES, HEIGHTS, playerName } from "../../domain/bench";
 import { DOUBTFUL_MS } from "../../domain/behavior";
 import { fixed, metres, ms, percent, plain, signed, withUnit } from "../../domain/format";
 import { passDomain, type PassView } from "../../domain/passes";
@@ -16,7 +16,7 @@ import { cx } from "../../ui/classes";
 import { Segmented } from "../../ui/Segmented";
 import { Drawing, useSize } from "../../ui/Drawing";
 import { type Contender, Letter } from "./ComparePage";
-import { PassSheet } from "./CrossingView";
+import { PassLegend, PassSheet } from "./CrossingView";
 
 /** Un concurrent dont on connaît la sorte de résultat. */
 type With<R> = Contender & { result: R };
@@ -104,12 +104,12 @@ function CompareCrossing({ contenders }: { contenders: readonly With<CrossingRes
         </div>
       </div>
       <div className="mt-2">
-        <SheetLegend items={["body", "seen", "false", "hit", "head", "missed", "limit"]} />
+        <PassLegend series={sheets.map(({ series }) => series).filter(known)} />
       </div>
       <div className={cx("mt-4 grid gap-x-7 gap-y-4", COLUMNS[contenders.length])}>
         {sheets.map((one) =>
           one.series ? (
-            <PassSheet key={one.letter} title={<Name contender={one} />} series={one.series} view={view} domain={domain} />
+            <PassSheet key={one.letter} title={<Name contender={one} />} series={one.series} speeds={speedsOf(one)} view={view} domain={domain} />
           ) : (
             <div key={one.letter}>
               <Name contender={one} />
@@ -122,6 +122,10 @@ function CompareCrossing({ contenders }: { contenders: readonly With<CrossingRes
   );
 }
 
+function speedsOf({ run: { bench } }: Contender): CrossingSpeeds {
+  return bench.kind === "crossing" ? bench.speeds : DEFAULTS.crossing.speeds;
+}
+
 // ------------------------------------------------------------------------------------------------ situations
 
 function CompareSituations({ contenders }: { contenders: readonly With<SituationsResult>[] }) {
@@ -130,7 +134,7 @@ function CompareSituations({ contenders }: { contenders: readonly With<Situation
     <>
       <CaseRows
         title="Quand la cible se montre"
-        note={`La première balle qui touche, comptée depuis l’instant où la cible devient visible. Sous ${DOUBTFUL_MS} ms, zone teintée : plus vite qu’une personne.`}
+        note={`La première balle qui atteint la cible, comptée depuis l’instant où celle-ci devient visible. Sous ${DOUBTFUL_MS} ms, zone teintée : plus vite qu’une personne.`}
         contenders={summaries}
         passing={false}
       />
@@ -170,7 +174,7 @@ function CaseRows({ title, note, contenders, passing }: { title: string; note: s
           )}
         </div>
         <span className="text-right">médiane</span>
-        <span className="text-right">touchées</span>
+        <span className="text-right">réussis</span>
       </div>
       {names.map((name) => (
         <div key={name} className="border-b border-line py-1.5">
@@ -185,7 +189,7 @@ function CaseRows({ title, note, contenders, passing }: { title: string; note: s
                 <Letter letter={letter} color={color} />
                 <Strip width={width} x={x} domain={domain} values={values} middle={middle} color={color} passing={passing} />
                 <span className="text-right font-[580]">{middle === null ? "–" : passing ? withUnit(signed(middle, 1), "ms") : ms(middle)}</span>
-                <span className={cx("text-right", own && own.hits < own.trials.length ? "text-ink" : "text-ink-3")}>{own ? `${own.hits}/${own.trials.length}` : "–"}</span>
+                <span className={cx("text-right", own && own.successes < own.trials.length ? "text-ink" : "text-ink-3")}>{own ? `${own.successes}/${own.trials.length}` : "–"}</span>
               </div>
             );
           })}
@@ -262,7 +266,7 @@ function CompareAim({ contenders }: { contenders: readonly With<AimResult>[] }) 
               })}
             </tbody>
           </table>
-          <p className="mt-1.5 text-xs text-ink-3">Part du temps où le réticule est sur la cible, puis son écart moyen au milieu du corps.</p>
+          <p className="mt-1.5 text-xs text-ink-3">Part du temps où le réticule est sur la cible, puis son écart moyen à l’axe du corps.</p>
         </section>
       )}
     </>
@@ -272,9 +276,10 @@ function CompareAim({ contenders }: { contenders: readonly With<AimResult>[] }) 
 function AcquisitionSheet({ contender, domain }: { contender: With<AimResult>; domain: [number, number] }) {
   const [story, setStory] = useState<string | null>(null);
   const { letter, result } = contender;
-  const { reach, hit, lost, count } = summarizeAim(result);
+  const { reach, hit, lost, count, denied } = summarizeAim(result);
   const facts = [
-    reach === null ? "Jamais rejointe" : `Réticule dessus en ${ms(reach)}`,
+    ...(denied === null ? [] : [`${percent(denied)} du temps retiré`]),
+    reach === null ? "jamais rejointe" : `réticule dessus en ${ms(reach)}`,
     hit === null ? "jamais touchée" : `touchée en ${ms(hit)}`,
     ...(lost > 0 && reach !== null ? [`${lost} sur ${count} jamais rejointes`] : []),
   ];

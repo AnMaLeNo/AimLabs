@@ -16,6 +16,7 @@ import type {
   Variant,
   Zone,
 } from "../src/api/types.ts";
+import { summarizeAim } from "../src/domain/aim.ts";
 import type { Random } from "./random.ts";
 
 /** Ce que vaut un joueur simulé. */
@@ -42,23 +43,26 @@ export function play(bench: BenchConfig, skill: Skill, random: Random): Played {
       return playCrossing(bench, skill, random);
     case "situations": {
       const trials = bench.cases.flatMap((name) => Array.from({ length: bench.trials }, (_, index) => situation(name, index, skill, random)));
-      const hits = trials.filter(({ hit }) => hit !== null).length;
       return {
-        steps: trials.map((trial, index) => ({ step: { kind: "situation", case: trial.case, trial: index % bench.trials }, success: trial.hit !== null })),
+        steps: trials.map((trial, index) => ({ step: { kind: "situation", case: trial.case, trial: (index % bench.trials) + 1 }, success: trial.success })),
         result: { kind: "situations", trials },
-        headline: { value: hits / Math.max(1, trials.length), unit: "share" },
+        headline: { value: trials.filter(({ success }) => success).length / Math.max(1, trials.length), unit: "share" },
       };
     }
     case "aim": {
       const acquisitions = Array.from({ length: bench.acquisitions }, () => acquire(random.pick(bench.distances), skill, random));
-      const tracking = bench.trackingSpeeds.flatMap((speed) => bench.distances.map((distance) => track(speed, distance, skill, random)));
+      // Comme dans le jeu, toutes les vitesses se suivent à la même distance : celle du milieu.
+      const middle = [...bench.distances].sort((a, b) => a - b)[Math.floor(bench.distances.length / 2)] ?? 10;
+      const tracking = bench.trackingSpeeds.map((speed) => track(speed, middle, skill, random));
+      const { denied, onTarget } = summarizeAim({ acquisitions, tracking });
+      const parts = [denied, onTarget].filter((part) => part !== null);
       return {
         steps: [
-          ...acquisitions.map(({ hitMs }, trial) => ({ step: { kind: "acquisition", trial } as const, success: hitMs !== null })),
+          ...acquisitions.map(({ hitMs }, index) => ({ step: { kind: "acquisition", trial: index + 1 } as const, success: hitMs !== null })),
           ...tracking.map(({ speed, distance, onTarget }) => ({ step: { kind: "tracking", speed, distance } as const, success: onTarget > 0.5 })),
         ],
         result: { kind: "aim", acquisitions, tracking },
-        headline: { value: tracking.reduce((sum, { onTarget }) => sum + onTarget, 0) / Math.max(1, tracking.length), unit: "share" },
+        headline: { value: parts.reduce((sum, part) => sum + part, 0) / Math.max(1, parts.length), unit: "share" },
       };
     }
   }
@@ -66,21 +70,29 @@ export function play(bench: BenchConfig, skill: Skill, random: Random): Played {
 
 // ------------------------------------------------------------------------------------------------ traversée
 
-const REACH = 2.4;
+const REACH = 1.56;
 const FRAME_MS = 1000 / 412;
 
-/** Où le corps est sous le réticule, à cette hauteur : deux jambes font deux morceaux. */
+/** Où le corps est sous le réticule, à cette hauteur : un morceau par bras, un pour le torse, un par jambe. */
 const BODY: Record<AimHeight, Span[]> = {
-  head: [{ from: -0.12, to: 0.12 }],
-  chest: [{ from: -0.24, to: 0.24 }],
-  pelvis: [{ from: -0.21, to: 0.21 }],
+  head: [{ from: -0.11, to: 0.11 }],
+  chest: [
+    { from: -0.39, to: -0.29 },
+    { from: -0.17, to: 0.17 },
+    { from: 0.29, to: 0.39 },
+  ],
+  pelvis: [
+    { from: -0.4, to: -0.33 },
+    { from: -0.18, to: 0.18 },
+    { from: 0.33, to: 0.4 },
+  ],
   knees: [
-    { from: -0.23, to: -0.05 },
-    { from: 0.05, to: 0.23 },
+    { from: -0.2, to: -0.06 },
+    { from: 0.06, to: 0.2 },
   ],
   feet: [
-    { from: -0.29, to: -0.07 },
-    { from: 0.07, to: 0.29 },
+    { from: -0.24, to: -0.08 },
+    { from: 0.08, to: 0.24 },
   ],
 };
 
@@ -136,11 +148,13 @@ function cross(bench: CrossingConfig, height: AimHeight, distance: number, speed
     }
   }
 
+  // Il a vu passer un bras, mais c'est le torse qu'il vise : la balle attend qu'il soit là.
+  const widest = body.reduce((best, span) => (span.to - span.from > best.to - best.from ? span : best));
   const shots = [];
   if (bench.success !== "seen" && first !== null) {
     for (let bullet = 0; bullet < (random.chance(0.04) ? 2 : 1); bullet++) {
-      const at = first + (speed * Math.max(1, random.normal(skill.delay, skill.jitter))) / 1000 + bullet * 0.12;
-      const hit: Zone | null = under(at) ? (height === "head" ? "head" : Math.abs(at) > 0.19 ? "arm" : "body") : null;
+      const at = Math.max(first, widest.from) + (speed * Math.max(1, random.normal(skill.delay, skill.jitter))) / 1000 + bullet * 0.12;
+      const hit: Zone | null = under(at) ? (height === "head" ? "head" : Math.abs(at) > 0.25 ? "arm" : "body") : null;
       shots.push({ at, delayMs: ((at - start) / speed) * 1000, hit });
     }
   }
@@ -151,8 +165,8 @@ function cross(bench: CrossingConfig, height: AimHeight, distance: number, speed
     speed,
     rightwards,
     success,
-    onTarget: body.map(mirrored),
-    seen: seen.map(mirrored),
+    onTarget: body,
+    seen: seen.map(mirrored).sort((a, b) => a.from - b.from),
     falseMarks: falseMarks.map(mirror),
     shots: shots.map((shot) => ({ ...shot, at: mirror(shot.at) })),
     firstMarkMs: first === null ? null : ((first - start) / speed) * 1000,
@@ -172,7 +186,7 @@ class LimitSearch {
   }
 
   next(index: number, random: Random): number {
-    return index === 0 ? 3 : this.estimate().value * Math.exp(random.between(-0.42, 0.42));
+    return index === 0 ? 100 : this.estimate().value * Math.exp(random.between(-0.42, 0.42));
   }
 
   estimate(): Estimate {
@@ -204,10 +218,10 @@ function situation(name: Case, index: number, skill: Skill, random: Random): Sit
       [400, 200],
     ][index % 4] as [number, number];
     const over = name === "sweep" ? speed : name === "sweepRamp" ? ramp[1] : random.between(180, 760);
-    const halfWidthMs = (1.31 / over) * 1000;
+    const halfWidthMs = (0.87 / over) * 1000;
     const surprise = name === "sweepRamp" ? (ramp[1] > ramp[0] ? 1.6 : -1.9) : name === "flickThrough" ? random.normal(0, 1.4) : 0;
     const shotErrorMs = seen ? random.normal(skill.delay * 0.18 + surprise, skill.jitter * 1.4 + 0.5) : null;
-    const hit = shotErrorMs !== null && Math.abs(shotErrorMs) <= halfWidthMs;
+    const success = shotErrorMs !== null && Math.abs(shotErrorMs) <= halfWidthMs;
     const variant: Variant =
       name === "flickThrough"
         ? { kind: "through", degrees: index % 2 ? 60 : 30, at: [0.3, 0.5, 0.7][index % 3] ?? 0.5 }
@@ -215,38 +229,42 @@ function situation(name: Case, index: number, skill: Skill, random: Random): Sit
     return {
       ...base,
       variant,
-      hit: hit ? "body" : null,
-      seenToHitMs: hit ? random.between(1100, 1600) : null,
-      onToHitMs: hit ? halfWidthMs + (shotErrorMs ?? 0) : null,
+      success,
+      hit: success ? "body" : null,
+      seenToHitMs: success ? random.between(1100, 1600) : null,
+      onToHitMs: success ? halfWidthMs + (shotErrorMs ?? 0) : null,
       shots: seen ? 1 : 0,
-      missed: seen && !hit ? 1 : 0,
+      missed: seen && !success ? 1 : 0,
       crossing: { speed: over, halfWidthMs, shotErrorMs },
     };
   }
 
-  const hit = seen && random.chance(0.97);
   const flick = name === "flickSide" || name === "flickFar";
   const distracted = name === "peekOtherNear" && random.chance(0.18);
+  // Une première balle à côté, puis une qui touche : la cible est atteinte, l'essai est raté.
+  const hasty = seen && !distracted && random.chance(0.1);
+  const hit = seen && !distracted;
   const degrees = random.between(14, 30) * (random.chance(0.5) ? 1 : -1);
   const speed = random.between(4, 9);
   const arrival = flick ? random.normal(455, 45) : (name === "crossHeld" ? 520 : 460) / speed;
-  const onToHitMs = late + (flick ? random.between(2, 26) : random.between(0, 9));
+  const onToHitMs = late + (flick ? random.between(2, 26) : random.between(0, 9)) + (hasty ? 104 : 0);
   return {
     ...base,
     variant: flick ? { kind: "angle", degrees } : { kind: "targetSpeed", speed },
-    hit: hit && !distracted ? random.pick<Zone>(["body", "body", "body", "arm", "head"]) : null,
-    seenToHitMs: hit && !distracted ? arrival + onToHitMs : null,
-    onToHitMs: hit && !distracted ? onToHitMs : null,
-    shots: seen ? (random.chance(0.12) ? 2 : 1) : 0,
-    missed: seen && !hit ? 1 : random.chance(0.05) ? 1 : 0,
-    wrongTarget: distracted ? 1 : 0,
+    success: hit && !hasty,
+    hit: hit ? random.pick<Zone>(["body", "body", "body", "arm", "head"]) : null,
+    seenToHitMs: hit ? arrival + onToHitMs : null,
+    onToHitMs: hit ? onToHitMs : null,
+    shots: hasty ? 2 : seen ? 1 : 0,
+    missed: hasty ? 1 : 0,
+    wrongTarget: seen && distracted ? 1 : 0,
   };
 }
 
 // ------------------------------------------------------------------------------------------------ visée
 
 function acquire(distance: number, skill: Skill, random: Random): Acquisition {
-  const angle = random.between(6, 42);
+  const angle = random.between(5, 35);
   const found = random.chance(skill.sight * (distance > 20 ? 0.9 : 1));
   const reachMs = found ? skill.delay + 40 + (angle / skill.turn) * 1000 * random.between(0.85, 1.3) + distance * 1.4 : null;
   const hitMs = reachMs !== null && random.chance(0.94) ? reachMs + random.between(4, 46) : null;

@@ -23,7 +23,7 @@ export function SituationsView({ result }: { result: SituationsResult }) {
             Quand la cible se montre
           </h2>
           <p className="mb-3 max-w-[62rem] text-sm text-ink-2">
-            Chaque point est la première balle qui touche, comptée depuis l’instant où la cible devient visible. Une personne ne réagit jamais en moins de {IMPOSSIBLE_MS} ms, et rarement en moins de {DOUBTFUL_MS}.
+            Un essai est réussi quand la première balle touche. Chaque point est la première balle qui atteint la cible, comptée depuis l’instant où celle-ci devient visible : une personne ne réagit jamais en moins de {IMPOSSIBLE_MS} ms, et rarement en moins de {DOUBTFUL_MS}.
           </p>
           <DelayTable cases={showing} />
           <SheetLegend items={["reach", "hit", "head"]} />
@@ -36,9 +36,9 @@ export function SituationsView({ result }: { result: SituationsResult }) {
             Quand le réticule passe sur une cible déjà là
           </h2>
           <p className="mb-3 max-w-[62rem] text-sm text-ink-2">
-            Zéro est l’instant où le réticule croise l’axe du corps. En gris, le temps qu’il met à traverser le corps : une balle qui en sort est à côté.
+            Zéro est l’instant où le réticule croise l’axe du corps. En gris, le temps qu’il met à traverser le torse : une balle qui en sort est à côté.
           </p>
-          <SheetLegend items={["body", "hit", "missed"]} names={{ body: "le réticule est sur le corps" }} />
+          <SheetLegend items={["body", "hit", "missed"]} names={{ body: "le réticule est sur le torse" }} />
           <Sheets cases={passing} passing />
         </section>
       )}
@@ -59,12 +59,12 @@ function Sheets({ cases, passing }: { cases: readonly CaseSummary[]; passing: bo
 
 function CaseSheet({ summary, domain, passing }: { summary: CaseSummary; domain: [number, number]; passing: boolean }) {
   const [story, setStory] = useState<string | null>(null);
-  const { name, hits, trials, medianError } = summary;
+  const { name, successes, trials, medianError } = summary;
   const marks = ticks(domain[0], domain[1], 4).map((at) => ({ at, text: at === 0 ? (passing ? "axe" : "visible") : `${plain(at)} ms` }));
   return (
     <Figure
       title={CASE_TEXTS[name].name}
-      note={`${hits} touchées sur ${trials.length}${passing && medianError !== null ? `, balles à ${withUnit(signed(medianError, 1), "ms")} de l’axe` : ""}`}
+      note={`${successes} réussis sur ${trials.length}${passing && medianError !== null ? `, balles à ${withUnit(signed(medianError, 1), "ms")} de l’axe` : ""}`}
       readout={story ?? CASE_TEXTS[name].help}
     >
       <Sheet label={CASE_TEXTS[name].name} rows={caseRows(summary)} domain={domain} marks={marks} heads={passing ? ["vue", "écart"] : ["essai", "touchée à"]} labelWidth={passing ? 92 : 76} onRead={setStory} />
@@ -97,7 +97,7 @@ function DelayTable({ cases }: { cases: readonly CaseSummary[] }) {
                 </Drawing>
               )}
             </th>
-            <Head>Touchées</Head>
+            <Head>Du premier coup</Head>
             <Head>Vue, puis touchée</Head>
             <Head>Réticule dessus, puis touchée</Head>
             <Head>Balles à côté</Head>
@@ -105,7 +105,7 @@ function DelayTable({ cases }: { cases: readonly CaseSummary[] }) {
           </tr>
         </thead>
         <tbody>
-          {cases.map(({ name, trials, hits, seenToHit, medianSeen, medianOn, missed, wrongTarget }) => (
+          {cases.map(({ name, trials, successes, seenToHit, medianSeen, medianOn, missed, wrongTarget }) => (
             <tr key={name} className="border-b border-line">
               <th scope="row" className="py-1 pr-3 text-left font-[540]">
                 {CASE_TEXTS[name].name}
@@ -123,8 +123,8 @@ function DelayTable({ cases }: { cases: readonly CaseSummary[] }) {
                   </Drawing>
                 )}
               </td>
-              <Cell strong={hits < trials.length}>
-                {hits}/{trials.length}
+              <Cell strong={successes < trials.length}>
+                {successes}/{trials.length}
               </Cell>
               <Cell>{medianSeen === null ? "–" : ms(medianSeen)}</Cell>
               <Cell>{medianOn === null ? "–" : ms(medianOn)}</Cell>
