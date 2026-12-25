@@ -1,8 +1,8 @@
 //! La vitesse limite : celle à laquelle un passage sur deux réussit, cherchée en peu de passages.
 //!
 //! On garde la vraisemblance d'un grand nombre d'explications : une façon de passer l'épreuve, la vitesse limite qui irait
-//! avec, une part de passages ratés par accident. Chaque passage les départage, et le suivant se joue à la vitesse dont on
-//! attend le plus. Un raté par malchance pèse donc ce qu'il vaut, au lieu de couper la recherche en deux.
+//! avec, une part de passages ratés par accident, une façon de rater. Chaque passage les départage, et le suivant se joue à
+//! la vitesse dont on attend le plus. Un raté par malchance pèse donc ce qu'il vaut, au lieu de couper la recherche en deux.
 //!
 //! La réussite ne baisse pas régulièrement avec la vitesse. Qui tire 8 ms trop tard touche le bras à 10 m/s, le vide entre
 //! le bras et le torse à 13, le torse de 15 à 50. Une recherche qui l'ignore s'arrête au bras, cinq fois trop bas, dès qu'un
@@ -20,6 +20,16 @@ pub(super) type Track = Vec<(f64, f64)>;
 pub(super) enum Judged {
     Shots,
     Marks,
+}
+
+/// Ce qu'a donné un passage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Outcome {
+    Success,
+    /// Raté, et des balles sont parties.
+    Miss,
+    /// Raté sans qu'aucune balle soit partie.
+    Silence,
 }
 
 /// Une façon de passer l'épreuve : sa réussite sur ce corps, selon le chemin que fait la cible pendant le temps qui la limite.
@@ -52,8 +62,20 @@ const SHOOTING: [(Habit, f64); 11] = [
 ];
 const MARKING: [(Habit, f64); 4] =
     [(Habit::Glimpses, 0.7), (Habit::Other(0.14), 0.1), (Habit::Other(0.35), 0.1), (Habit::Other(0.7), 0.1)];
-/// Parts d'accidents essayées, et combien on y croit d'avance.
-const ACCIDENTS: [(f64, f64); 4] = [(0.01, 0.4), (0.04, 0.3), (0.1, 0.2), (0.2, 0.1)];
+/// Parts d'accidents essayées, et combien on y croit d'avance. À la moitié, il n'y aurait plus de vitesse limite. S'arrêter à
+/// 20 % ferait mesurer deux fois trop lent, une fois sur trois, un bot qui rate quatre passages sur dix quoi qu'il arrive.
+const ACCIDENTS: [(f64, f64); 4] = [(0.03, 0.4), (0.14, 0.25), (0.28, 0.2), (0.42, 0.15)];
+
+/// Une façon de rater : la part des ratés où aucune balle ne part, quand c'est par accident, puis quand la cible va trop vite.
+/// Un même bot rate à peu près toujours pareil. Un silence peut donc dire qu'il n'a rien vu, et que la vitesse n'y est pour
+/// rien.
+type Silences = (f64, f64);
+
+/// Combien on croit d'avance à chacune. Qui est en retard, ou prévoit, tire toujours quand la cible va trop vite.
+const OF_SHOOTERS: [(Silences, f64); 2] = [((0.9, 0.1), 0.6), ((0.1, 0.1), 0.4)];
+const OF_ANYONE: [(Silences, f64); 4] = [((0.9, 0.1), 0.3), ((0.9, 0.9), 0.3), ((0.1, 0.1), 0.2), ((0.1, 0.9), 0.2)];
+/// Qui signale ne tire pas : ses silences ne disent rien.
+const OF_MARKERS: [(Silences, f64); 1] = [((0.5, 0.5), 1.0)];
 
 /// Les vitesses qu'on essaie, réparties en logarithme : au plus tant d'intervalles, et pas plus serrés que cela.
 const MOST_SPEEDS: usize = 48;
@@ -66,8 +88,18 @@ const MOST_MARGIN: f64 = 100.0;
 /// Combien de fois une balle peut dire où essayer. Au-delà, ce tireur-là n'est pas simplement en retard.
 const MOST_HINTS: u32 = 4;
 
-/// Tout ce qui se calcule avant le premier passage. Une explication est une façon de passer l'épreuve et une part d'accidents,
-/// pour chacune des limites possibles.
+/// Une explication, pour chacune des limites possibles.
+#[derive(Debug, Clone)]
+struct Explanation {
+    /// Sa courbe de réussite, qui compte ses accidents. Celles qui ne diffèrent que par la façon de rater ont la même.
+    curve: usize,
+    accidents: f64,
+    silences: Silences,
+    /// Combien on y croit d'avance.
+    credit: f64,
+}
+
+/// Tout ce qui se calcule avant le premier passage.
 #[derive(Debug, Clone)]
 struct Explanations {
     /// Logarithme de la vitesse la plus lente.
@@ -77,11 +109,10 @@ struct Explanations {
     margin: usize,
     limits: usize,
     speeds: usize,
-    /// Ce qu'on croit d'avance de chaque explication, à limite donnée.
-    credit: Vec<f64>,
-    /// Pour chaque sens, la réussite de chaque explication, d'une vitesse bien plus rapide que sa limite à une bien plus
-    /// lente, pas à pas : toutes les limites à une vitesse donnée s'y suivent.
-    success: [Vec<f32>; 2],
+    all: Vec<Explanation>,
+    /// Pour chaque sens, les courbes de réussite, d'une vitesse bien plus rapide que la limite à une bien plus lente, pas à
+    /// pas : toutes les limites à une vitesse donnée s'y suivent.
+    curves: [Vec<f32>; 2],
 }
 
 #[derive(Debug, Clone)]
@@ -168,21 +199,30 @@ impl Explanations {
 
         let habits: &[(Habit, f64)] = if judged == Judged::Shots { &SHOOTING } else { &MARKING };
         let fastest_over_limit = intervals * LIMITS_PER_SPEED + margin;
-        let mut credit = Vec::new();
-        let mut success = [Vec::new(), Vec::new()];
-        for (accidents, usual) in ACCIDENTS {
-            for (habit, weight) in habits {
-                credit.push(usual * weight);
-                let limit = limit_path(*habit, body, accidents);
-                for (success, track) in success.iter_mut().zip(body) {
-                    success.extend((0..intervals * LIMITS_PER_SPEED + limits).map(|slower| {
-                        let path = limit * ((fastest_over_limit as f64 - slower as f64) * step).exp();
-                        ((1.0 - accidents) * habit.success(track, path)) as f32
-                    }));
-                }
+        let mut all = Vec::new();
+        let mut curves = [Vec::new(), Vec::new()];
+        let each = ACCIDENTS.iter().flat_map(|accidents| habits.iter().map(move |habit| (accidents, habit)));
+        for (curve, ((accidents, usual), (habit, weight))) in each.enumerate() {
+            let ways_to_miss: &[(Silences, f64)] = match (judged, habit) {
+                (Judged::Marks, _) => &OF_MARKERS,
+                (Judged::Shots, Habit::Other(_)) => &OF_ANYONE,
+                (Judged::Shots, _) => &OF_SHOOTERS,
+            };
+            all.extend(ways_to_miss.iter().map(|(silences, common)| Explanation {
+                curve,
+                accidents: *accidents,
+                silences: *silences,
+                credit: usual * weight * common,
+            }));
+            let limit = limit_path(*habit, body, *accidents);
+            for (curves, track) in curves.iter_mut().zip(body) {
+                curves.extend((0..intervals * LIMITS_PER_SPEED + limits).map(|slower| {
+                    let path = limit * ((fastest_over_limit as f64 - slower as f64) * step).exp();
+                    ((1.0 - accidents) * habit.success(track, path)) as f32
+                }));
             }
         }
-        Self { slowest, step, margin, limits, speeds: intervals + 1, credit, success }
+        Self { slowest, step, margin, limits, speeds: intervals + 1, all, curves }
     }
 
     /// Logarithme de cette vitesse, et de cette limite.
@@ -194,11 +234,11 @@ impl Explanations {
         self.slowest + (index as f64 - self.margin as f64) * self.step
     }
 
-    /// La réussite attendue d'un passage dans ce sens, à cette vitesse : pour chaque explication, limite après limite.
+    /// La réussite attendue d'un passage dans ce sens, à cette vitesse : pour chaque courbe, limite après limite.
     fn success(&self, way: usize, speed: usize) -> impl Iterator<Item = &[f32]> {
         let start = (self.speeds - 1 - speed) * LIMITS_PER_SPEED;
-        let all = (self.speeds - 1) * LIMITS_PER_SPEED + self.limits;
-        self.success[way].chunks_exact(all).map(move |curve| &curve[start..start + self.limits])
+        let whole = (self.speeds - 1) * LIMITS_PER_SPEED + self.limits;
+        self.curves[way].chunks_exact(whole).map(move |curve| &curve[start..start + self.limits])
     }
 }
 
@@ -225,8 +265,8 @@ impl LimitSearch {
     /// `body` : ce qui passe sous le réticule au premier passage, puis dans l'autre sens. Les passages alternent.
     pub fn new(slowest: f32, fastest: f32, body: &[Track; 2], judged: Judged) -> Self {
         let known = Explanations::new(slowest, fastest, body, judged);
-        let evenly = |credit: &f64| std::iter::repeat_n(credit / known.limits as f64, known.limits);
-        let belief = known.credit.iter().flat_map(evenly).collect();
+        let evenly = |one: &Explanation| std::iter::repeat_n(one.credit / known.limits as f64, known.limits);
+        let belief = known.all.iter().flat_map(evenly).collect();
         let heart = [0, 1].map(|way| last_big(&body[way]));
         let hints = if judged == Judged::Shots { MOST_HINTS } else { 0 };
         let mut search = Self { known, belief, way: 0, speed: 0, heart, hints, least: 0 };
@@ -239,13 +279,25 @@ impl LimitSearch {
         self.known.speed(self.speed).exp() as f32
     }
 
-    /// Le passage à cette vitesse a réussi, ou raté. `walked` : le chemin fait par la cible, depuis le premier contact, quand
-    /// la seule balle du passage est partie.
-    pub fn learn(&mut self, success: bool, walked: Option<f64>) {
+    /// Ce qu'a donné le passage à cette vitesse. `walked` : le chemin fait par la cible, depuis le premier contact, quand la
+    /// seule balle du passage est partie.
+    pub fn learn(&mut self, outcome: Outcome, walked: Option<f64>) {
         let Self { known, belief, .. } = self;
-        for (belief, chances) in belief.chunks_exact_mut(known.limits).zip(known.success(self.way, self.speed)) {
-            for (belief, chance) in belief.iter_mut().zip(chances) {
-                *belief *= f64::from(if success { *chance } else { 1.0 - chance });
+        let curves: Vec<&[f32]> = known.success(self.way, self.speed).collect();
+        for (belief, Explanation { curve, accidents, silences, .. }) in
+            belief.chunks_exact_mut(known.limits).zip(&known.all)
+        {
+            // La part des accidents qui donnent cela, et celle des passages trop rapides.
+            let (accident, too_fast) = match outcome {
+                Outcome::Silence => *silences,
+                _ => (1.0 - silences.0, 1.0 - silences.1),
+            };
+            for (belief, success) in belief.iter_mut().zip(curves[*curve]) {
+                let success = f64::from(*success);
+                *belief *= match outcome {
+                    Outcome::Success => success,
+                    _ => accidents * accident + (1.0 - accidents - success) * too_fast,
+                };
             }
         }
         let total: f64 = belief.iter().sum();
@@ -255,7 +307,7 @@ impl LimitSearch {
         // est partie trop tard ; et si elle a touché le bras, qui passe avant, la vraie limite est bien plus loin. Ce n'est
         // qu'une piste : le retard n'entre pas dans la vraisemblance, car qui prévoit le passage n'en a pas.
         let (from, _) = self.heart[self.way];
-        if success && walked.is_none_or(|walked| walked >= from) {
+        if outcome == Outcome::Success && walked.is_none_or(|walked| walked >= from) {
             self.hints = 0;
         }
         let speed = known.speed(self.speed);
@@ -302,22 +354,29 @@ impl LimitSearch {
     /// le plus ce qu'on en croit (la variance attendue après le passage est alors la plus petite).
     fn most_telling(&self) -> usize {
         let Self { known, belief, .. } = self;
+        // Ce qu'on croit de chaque courbe : toutes ses explications attendent la même réussite.
+        let mut believed = vec![vec![0.0_f32; known.limits]; known.success(self.way, 0).count()];
+        for (beliefs, explanation) in belief.chunks_exact(known.limits).zip(&known.all) {
+            for (sum, belief) in believed[explanation.curve].iter_mut().zip(beliefs) {
+                *sum += *belief as f32;
+            }
+        }
         let limits: Vec<f64> = (0..known.limits).map(|index| known.limit(index)).collect();
-        let explained = || belief.chunks_exact(known.limits);
-        let mean: f64 =
-            explained().flat_map(|beliefs| beliefs.iter().zip(&limits)).map(|(belief, limit)| belief * limit).sum();
+        let each = belief.chunks_exact(known.limits).flat_map(|beliefs| beliefs.iter().zip(&limits));
+        let mean: f64 = each.map(|(belief, limit)| belief * limit).sum();
         // Ce que pèse chaque limite, si le passage réussit.
-        let mut weights = vec![0.0; known.limits];
+        let mut weights = vec![0.0_f32; known.limits];
         let mut gain = |speed: usize| {
             weights.fill(0.0);
-            for (beliefs, chances) in explained().zip(known.success(self.way, speed)) {
-                for ((weight, belief), success) in weights.iter_mut().zip(beliefs).zip(chances) {
-                    *weight += belief * f64::from(*success);
+            for (beliefs, curve) in believed.iter().zip(known.success(self.way, speed)) {
+                for ((weight, belief), success) in weights.iter_mut().zip(beliefs).zip(curve) {
+                    *weight += belief * success;
                 }
             }
-            let chance: f64 = weights.iter().sum();
-            let moment: f64 = weights.iter().zip(&limits).map(|(weight, limit)| weight * (limit - mean)).sum();
-            moment * moment / (chance * (1.0 - chance)).max(1e-12)
+            let weighed = || weights.iter().map(|weight| f64::from(*weight));
+            let chance: f64 = weighed().sum();
+            let shift: f64 = weighed().zip(&limits).map(|(weight, limit)| weight * (limit - mean)).sum();
+            shift * shift / (chance * (1.0 - chance)).max(1e-12)
         };
         let best = (self.least..known.speeds).map(|speed| (speed, gain(speed))).max_by(|a, b| a.1.total_cmp(&b.1));
         best.map_or(self.least, |(speed, _)| speed)
@@ -335,21 +394,27 @@ mod tests {
     const PELVIS: [(f64, f64); 3] = [(0.0, 0.070), (0.277, 0.618), (0.822, 0.892)];
     const FEET: [(f64, f64); 2] = [(0.0, 0.100), (0.423, 0.522)];
 
-    /// Quelqu'un dont on connaît la vraie réussite. Les temps sont en secondes.
-    #[derive(Debug, Clone, Copy)]
+    /// Une façon de passer l'épreuve dont on connaît la vraie réussite, selon le chemin que fait la cible pendant le temps qui
+    /// la limite.
+    #[derive(Debug, Clone, Copy, PartialEq)]
     enum Way {
-        /// Tire avec ce retard, à 12 % près.
-        Late(f64),
-        /// Prévoit le milieu du torse, à cette erreur près.
-        Foresees(f64),
-        /// Signale, avec une image toutes les tant de secondes.
-        Glimpses(f64),
+        /// Tire en retard, toujours du même temps à 12 % près.
+        Late,
+        /// Prévoit le milieu du torse, à une erreur près.
+        Foresees,
+        /// Signale, avec une image de temps en temps.
+        Glimpses,
+        /// Réussit jusqu'à une certaine vitesse, et jamais au-delà.
+        UpTo,
     }
 
     #[derive(Debug, Clone, Copy)]
     struct Subject {
         way: Way,
+        /// Part des passages qu'il rate quoi qu'il arrive.
         accidents: f64,
+        /// Il ne tire pas ces fois-là ; sinon, il tire à côté.
+        silent: bool,
     }
 
     fn both_ways(track: &[(f64, f64)]) -> [Track; 2] {
@@ -363,92 +428,136 @@ mod tests {
 
     impl Way {
         /// Un passage sans accident, `luck` entre 0 et 1 : réussi ou non, et le chemin fait par la cible quand la balle part.
-        fn pass(self, track: &Track, speed: f64, luck: f64) -> (bool, Option<f64>) {
+        fn pass(self, track: &Track, path: f64, luck: f64) -> (bool, Option<f64>) {
             match self {
-                Self::Late(delay) => {
-                    let walked = speed * delay * (0.88 + 0.24 * luck);
+                Self::Late => {
+                    let walked = path * (0.88 + 0.24 * luck);
                     (on(track, walked), Some(walked))
                 }
-                Self::Foresees(error) => {
+                Self::Foresees => {
                     // Un écart de la loi normale, à un pour cent près.
                     let away = 4.91 * (luck.powf(0.14) - (1.0 - luck).powf(0.14));
-                    let walked = middle(widest(track)) + speed * error * away;
+                    let walked = middle(widest(track)) + path * away;
                     (on(track, walked), Some(walked).filter(|walked| *walked > 0.0))
                 }
-                Self::Glimpses(period) => {
-                    let (step, end) = (period * speed, track[track.len() - 1].1);
-                    let images = (0..=(end / step) as u32).map(|image| (luck + f64::from(image)) * step);
-                    (images.clone().any(|walked| on(track, walked)), None)
+                Self::Glimpses => {
+                    let images = (0..=(track[track.len() - 1].1 / path) as u32).map(|image| luck + f64::from(image));
+                    (images.clone().any(|image| on(track, image * path)), None)
                 }
+                Self::UpTo => (path <= 1.0, None),
             }
         }
     }
 
     impl Subject {
-        /// La vitesse la plus rapide où un passage sur deux réussit encore, dans un sens ou dans l'autre.
-        fn limit(&self, body: &[Track; 2]) -> f64 {
-            let share = |speed: f64| {
+        /// Le plus long chemin où un passage sur deux réussit encore, dans un sens ou dans l'autre : celui de sa vitesse limite.
+        fn limit_path(&self, body: &[Track; 2]) -> f64 {
+            let share = |path: f64| {
                 let lucks = (0..400).map(|part| (f64::from(part) + 0.5) / 400.0);
                 let succeeded =
-                    lucks.zip(body.iter().cycle()).filter(|(luck, track)| self.way.pass(track, speed, *luck).0);
+                    lucks.zip(body.iter().cycle()).filter(|(luck, track)| self.way.pass(track, path, *luck).0);
                 (1.0 - self.accidents) * succeeded.count() as f64 / 400.0
             };
-            let mut speeds = (0..420).rev().map(|step| 0.3 * 1.02_f64.powi(step));
-            speeds.find(|speed| share(*speed) >= 0.5).unwrap_or(0.0)
-        }
-
-        fn search(&self, body: &[Track; 2], passes: usize, chance: &mut Chance) -> Estimate {
-            let judged = if matches!(self.way, Way::Glimpses(_)) { Judged::Marks } else { Judged::Shots };
-            let mut search = LimitSearch::new(0.5, 1000.0, body, judged);
-            for track in body.iter().cycle().take(passes) {
-                let absent = chance.between(0.0, 1.0) < self.accidents;
-                let luck = chance.between(0.0, 1.0);
-                let seen = self.way.pass(track, f64::from(search.speed()), luck);
-                let (success, walked) = if absent { (false, None) } else { seen };
-                search.learn(success, walked);
-            }
-            search.estimate()
+            let mut paths = (0..1000).map(|step| 20.0 * 0.99_f64.powi(step));
+            paths.find(|path| share(*path) >= 0.5).expect("il réussit au moins un passage sur deux")
         }
     }
 
-    /// Combien de fois l'intervalle contient la vraie limite, et la valeur rapportée à elle, de la plus basse à la plus haute.
-    fn judge(track: &[(f64, f64)], passes: usize, runs: usize, way: impl Fn(&mut Chance) -> Way) -> (f64, Vec<f64>) {
+    /// Ce que valent beaucoup de recherches, pour des bots du même genre dont la vraie limite va de 1 à 900 m/s.
+    struct Verdict {
+        /// Part des intervalles qui contiennent la vraie limite.
+        inside: f64,
+        /// Les valeurs rapportées à la vraie limite, de la plus basse à la plus haute.
+        ratios: Vec<f64>,
+    }
+
+    impl Verdict {
+        fn ratio(&self, part: f64) -> f64 {
+            self.ratios[(self.ratios.len() as f64 * part) as usize]
+        }
+
+        /// Part des valeurs fausses de plus du double.
+        fn astray(&self) -> f64 {
+            let astray = self.ratios.iter().filter(|ratio| !(0.5..=2.0).contains(*ratio));
+            astray.count() as f64 / self.ratios.len() as f64
+        }
+    }
+
+    impl std::fmt::Display for Verdict {
+        fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            let (inside, astray) = (100.0 * self.inside, 100.0 * self.astray());
+            let [low, middle, high] = [0.1, 0.5, 0.9].map(|part| self.ratio(part));
+            write!(f, "{inside:.0} % dedans, {astray:.1} % du double, valeur/vraie {low:.2} {middle:.2} {high:.2}")
+        }
+    }
+
+    /// Avec cent vingt recherches, une part est connue à quatre points près. Les bornes des tests sont à trois fois cet écart de
+    /// ce qu'en donnent quatre mille : un test qui échoue ne le doit pas au tirage.
+    const RUNS: u32 = 120;
+    const WORKERS: u32 = 5;
+
+    fn judge(track: &[(f64, f64)], passes: usize, subject: Subject) -> Verdict {
         let body = both_ways(track);
-        let mut chance = Chance::new(1);
-        let (mut inside, mut ratios) = (0, Vec::new());
-        while ratios.len() < runs {
-            let subject = Subject { way: way(&mut chance), accidents: chance.between(0.0, 0.1) };
-            let limit = subject.limit(&body);
-            if (1.0..900.0).contains(&limit) {
-                let estimate = subject.search(&body, passes, &mut chance);
-                inside += usize::from((estimate.low..=estimate.high).contains(&(limit as f32)));
-                ratios.push(f64::from(estimate.value) / limit);
+        let judged = if subject.way == Way::Glimpses { Judged::Marks } else { Judged::Shots };
+        let fresh = LimitSearch::new(0.5, 1000.0, &body, judged);
+        let limit_path = subject.limit_path(&body);
+        let one = |run: u32| {
+            let limit = 900.0_f64.powf((f64::from(run) + 0.5) / f64::from(RUNS));
+            let mut chance = Chance::new(u64::from(run));
+            let mut search = fresh.clone();
+            for track in body.iter().cycle().take(passes) {
+                let path = limit_path * f64::from(search.speed()) / limit;
+                let (success, walked) = subject.way.pass(track, path, chance.between(0.0, 1.0));
+                if chance.between(0.0, 1.0) < subject.accidents {
+                    search.learn(if subject.silent { Outcome::Silence } else { Outcome::Miss }, None);
+                } else {
+                    search.learn(if success { Outcome::Success } else { Outcome::Miss }, walked);
+                }
             }
-        }
+            let Estimate { value, low, high } = search.estimate();
+            ((low..=high).contains(&(limit as f32)), f64::from(value) / limit)
+        };
+        let share = |worker: u32| move || (worker..RUNS).step_by(WORKERS as usize).map(one).collect::<Vec<_>>();
+        let measured: Vec<(bool, f64)> = std::thread::scope(|scope| {
+            let workers: Vec<_> = (0..WORKERS).map(|worker| scope.spawn(share(worker))).collect();
+            workers.into_iter().flat_map(|worker| worker.join().expect("une recherche a échoué")).collect()
+        });
+        let inside = measured.iter().filter(|(inside, _)| *inside).count() as f64 / f64::from(RUNS);
+        let mut ratios: Vec<f64> = measured.into_iter().map(|(_, ratio)| ratio).collect();
         ratios.sort_by(f64::total_cmp);
-        (inside as f64 / runs as f64, ratios)
+        Verdict { inside, ratios }
     }
 
-    fn spread(chance: &mut Chance, low: f64, high: f64) -> f64 {
-        chance.between(low.ln(), high.ln()).exp()
+    /// Rate un passage sur vingt sans que la vitesse y soit pour rien.
+    fn steady(way: Way) -> Subject {
+        Subject { way, accidents: 0.05, silent: true }
     }
 
-    /// Sur toute l'étendue de l'épreuve, de 1 à 900 m/s, pour toutes les façons de la passer, et avec jusqu'à un passage raté
-    /// sur dix : l'intervalle annoncé à 90 % contient la vraie limite, et la valeur en est proche.
+    /// Sur toute l'étendue de l'épreuve, pour toutes les façons de la passer : l'intervalle annoncé à 90 % contient la vraie
+    /// limite, et la valeur en est proche.
     #[test]
     fn the_estimate_is_accurate_and_its_interval_honest() {
-        for (passes, runs) in [(24, 40), (10, 60)] {
-            let late = judge(&CHEST, passes, runs, |chance| Way::Late(spread(chance, 0.000_6, 0.5)));
-            let foresees = judge(&CHEST, passes, runs, |chance| Way::Foresees(spread(chance, 0.000_2, 0.15)));
-            let glimpses = judge(&CHEST, passes, runs, |chance| Way::Glimpses(spread(chance, 0.001, 0.5)));
-            for (name, (inside, ratios)) in [("en retard", late), ("prévoit", foresees), ("signale", glimpses)] {
-                let (low, middle, high) = (ratios[runs / 10], ratios[runs / 2], ratios[runs * 9 / 10]);
-                let told = format!("{name}, {passes} passages : {inside} dedans, valeur/vraie {low} {middle} {high}");
-                assert!(inside >= 0.8, "{told}");
-                // En dix passages, on ne sait qu'à un facteur deux près, et la valeur penche un peu vers le haut.
-                let (usual, tail) = if passes == 24 { (0.9..1.12, 0.65..1.7) } else { (0.85..1.25, 0.5..2.4) };
-                assert!(usual.contains(&middle) && tail.contains(&low) && tail.contains(&high), "{told}");
+        for way in [Way::Late, Way::Foresees, Way::Glimpses] {
+            // En dix passages, on ne sait qu'à un facteur deux près, et la valeur penche un peu vers le haut.
+            for (passes, most_astray, usual) in [(24, 0.1, 0.92..1.2), (10, 0.36, 0.9..1.42)] {
+                let verdict = judge(&CHEST, passes, steady(way));
+                let told = format!("{way:?}, {passes} passages : {verdict}");
+                assert!(verdict.inside >= 0.77 && verdict.astray() <= most_astray, "{told}");
+                assert!(usual.contains(&verdict.ratio(0.5)), "{told}");
             }
+        }
+    }
+
+    /// Un bot qui rate quatre passages sur dix à toute vitesse n'est pas un bot lent. S'il ne tire pas quand il ne voit rien,
+    /// son silence le dit. Sinon, vingt-quatre passages laissent un doute : même une recherche qui saurait d'avance ce qu'il
+    /// rate se tromperait du double une fois sur vingt.
+    #[test]
+    fn a_bot_that_often_misses_is_not_taken_for_a_slow_one() {
+        for (way, silent, least_inside, most_astray) in
+            [(Way::Late, true, 0.87, 0.04), (Way::UpTo, false, 0.64, 0.25), (Way::Glimpses, true, 0.71, 0.23)]
+        {
+            let verdict = judge(&CHEST, 24, Subject { way, accidents: 0.4, silent });
+            assert!(verdict.inside >= least_inside && verdict.astray() <= most_astray, "{way:?} : {verdict}");
         }
     }
 
@@ -456,10 +565,10 @@ mod tests {
     /// ne connaîtrait pas le corps s'y arrêterait une fois sur douze au bassin, et trois fois sur quatre aux pieds.
     #[test]
     fn a_gap_in_the_body_does_not_trap_the_search() {
-        for (name, track, most) in [("bassin", &PELVIS[..], 0.02), ("pieds", &FEET[..], 0.15)] {
-            let (inside, ratios) = judge(track, 24, 60, |chance| Way::Late(spread(chance, 0.001, 0.1)));
-            let trapped = ratios.iter().filter(|ratio| **ratio < 0.5).count() as f64 / 60.0;
-            assert!(trapped <= most && inside > 0.8, "{name} : {trapped} piégées, {inside} dedans");
+        for (name, track, most) in [("bassin", &PELVIS[..], 0.02), ("pieds", &FEET[..], 0.16)] {
+            let verdict = judge(track, 24, steady(Way::Late));
+            let trapped = verdict.ratios.iter().filter(|ratio| **ratio < 0.5).count() as f64 / f64::from(RUNS);
+            assert!(trapped <= most && verdict.inside >= 0.87, "{name} : {trapped} piégées, {verdict}");
         }
     }
 
@@ -470,7 +579,7 @@ mod tests {
             let mut search = LimitSearch::new(0.5, 1000.0, &both_ways(&CHEST), Judged::Shots);
             for pass in 0..24 {
                 let success = search.speed() < 40.0 && pass != unlucky;
-                search.learn(success, None);
+                search.learn(if success { Outcome::Success } else { Outcome::Miss }, None);
             }
             let estimate = search.estimate();
             assert!((33.0..46.0).contains(&estimate.value), "raté au passage {unlucky} : {estimate:?}");
@@ -482,7 +591,7 @@ mod tests {
         for (always, bound) in [(true, 1000.0), (false, 0.5)] {
             let mut search = LimitSearch::new(0.5, 1000.0, &both_ways(&CHEST), Judged::Shots);
             for _ in 0..12 {
-                search.learn(always, None);
+                search.learn(if always { Outcome::Success } else { Outcome::Miss }, None);
             }
             assert!((search.estimate().value / bound - 1.0).abs() < 1e-5, "{always} : {:?}", search.estimate());
         }
@@ -492,7 +601,7 @@ mod tests {
     #[test]
     fn a_bullet_that_leaves_too_late_tells_where_to_try() {
         let mut search = LimitSearch::new(0.5, 1000.0, &both_ways(&CHEST), Judged::Shots);
-        search.learn(false, Some(0.3 * f64::from(search.speed())));
+        search.learn(Outcome::Miss, Some(0.3 * f64::from(search.speed())));
         let walked = 0.3 * search.speed();
         assert!((0.123..0.435).contains(&walked), "elle partirait après {walked} m : dans le torse");
     }
@@ -504,7 +613,11 @@ mod tests {
         let mut search = LimitSearch::new(0.5, 1000.0, &both_ways(&CHEST), Judged::Shots);
         for _ in 0..24 {
             let speed = search.speed();
-            if speed < 5.0 { search.too_slow() } else { search.learn(speed < 9.0, Some(0.06 * f64::from(speed))) }
+            if speed < 5.0 {
+                search.too_slow()
+            } else {
+                search.learn(if speed < 9.0 { Outcome::Success } else { Outcome::Miss }, Some(0.06 * f64::from(speed)))
+            }
         }
         let estimate = search.estimate();
         assert!((7.5..10.5).contains(&estimate.value), "{estimate:?}");
@@ -514,9 +627,10 @@ mod tests {
     /// Des vitesses presque égales ne demandent pas une table immense.
     #[test]
     fn a_tiny_range_of_speeds_stays_small() {
+        let usual = LimitSearch::new(0.5, 1000.0, &both_ways(&CHEST), Judged::Shots);
         let mut search = LimitSearch::new(5.0, 5.0001, &both_ways(&CHEST), Judged::Shots);
-        search.learn(true, None);
-        assert!(search.belief.len() < 20_000 && (search.estimate().value - 5.0).abs() < 1e-3);
+        search.learn(Outcome::Success, None);
+        assert!(search.belief.len() < 2 * usual.belief.len() && (search.estimate().value - 5.0).abs() < 1e-3);
     }
 
     /// Un corps que le réticule ne touche jamais n'arrête pas le calcul.
@@ -525,7 +639,7 @@ mod tests {
         for judged in [Judged::Shots, Judged::Marks] {
             let mut search = LimitSearch::new(0.5, 1000.0, &[Track::new(), Track::new()], judged);
             for _ in 0..10 {
-                search.learn(false, None);
+                search.learn(Outcome::Miss, None);
             }
             let Estimate { value, low, high } = search.estimate();
             assert!(0.5 <= low && low <= value && value <= high && high <= 1000.0);

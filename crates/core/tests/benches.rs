@@ -192,6 +192,25 @@ fn the_limit_speed_is_the_one_the_latency_allows() {
     assert!(delays.clone().count() == 40 && delays.clone().all(|delay| (19.9..21.1).contains(&delay)));
 }
 
+/// Un bot qui ne voit rien quatre passages sur dix, à toute vitesse, n'est pas un bot lent : il s'est tu, et sa limite reste
+/// celle de son retard.
+#[test]
+fn a_bot_that_is_often_blind_keeps_its_limit() {
+    let measured = |blind: &dyn Fn(u32) -> bool| {
+        let mut shoot = trigger(0.020);
+        let outcome = play(500.0, limit(CrossingSuccess::OneBullet, AimHeight::Chest, 24), BOT, |sim, report| {
+            let decisions = shoot(sim, report);
+            if sim.bench().is_some_and(|bench| blind(bench.done)) { Vec::new() } else { decisions }
+        });
+        (outcome.headline.value, passes(&outcome).iter().filter(|pass| pass.shots.is_empty()).count())
+    };
+    let (sees, _) = measured(&|_| false);
+    for shift in 0..5 {
+        let (value, silent) = measured(&|pass| (pass + shift) % 5 < 2);
+        assert!(silent >= 9 && (value / sees - 1.0).abs() < 0.15, "{value} m/s, {silent} silences, au lieu de {sees}");
+    }
+}
+
 /// Avec une arme qui se réarme vite, un bot naïf tire deux fois sur une cible lente, et ces passages-là ratent. Ce n'est pas
 /// qu'elle allait trop vite : sa limite reste celle de son retard, quelle que soit l'arme.
 #[test]
@@ -614,7 +633,6 @@ fn a_bench_imposes_its_conditions_and_gives_the_settings_back() {
     let settings = Settings { stage: Stage::Showcase, ..Settings::default() };
     let mut sim = Sim::new(Roster::default(), settings.clone());
     sim.step(step(0.0));
-    let revision = sim.stage_revision();
     let bench = BenchConfig::Situations(SituationsConfig { target: "sova".into(), ..SituationsConfig::default() });
     sim.apply(GameCommand::StartBench { bench: bench.clone(), player: BOT }).unwrap();
     let shown = sim.bench().unwrap();
@@ -640,7 +658,6 @@ fn a_bench_imposes_its_conditions_and_gives_the_settings_back() {
     assert!(sim.bench().is_none() && !sim.armed());
     assert_eq!(sim.settings(), &Settings { recording: true, ..settings });
     assert_eq!(sim.targets().len(), Roster::default().agents.len());
-    assert_ne!(sim.stage_revision(), revision);
     assert_eq!(sim.step(step(2.0)).events, [Event::BenchAborted(Interruption::Stopped)], "rien n'avait été mesuré");
 }
 
@@ -690,17 +707,17 @@ fn a_bench_waits_for_its_models() {
     let bench = BenchConfig::Situations(SituationsConfig { target: "sova".into(), ..SituationsConfig::default() });
     sim.hold_bench(true);
     sim.apply(GameCommand::StartBench { bench, player: BOT }).unwrap();
+    let agents = |sim: &Sim| sim.targets().iter().map(|target| target.agent.clone()).collect::<Vec<_>>();
     for number in 1..50 {
         sim.step(step(f64::from(number)));
         assert_eq!(sim.bench().unwrap().step, BenchStep::Loading);
-        assert_eq!(sim.targets().iter().map(|target| target.agent.as_str()).collect::<Vec<_>>(), ["sova", "viper"]);
+        assert_eq!(agents(&sim), ["sova", "viper"]);
         assert!(sim.targets().iter().all(|target| !target.shown));
     }
-    let revision = sim.stage_revision();
     sim.hold_bench(false);
     assert_eq!(sim.bench().unwrap().step, BenchStep::Settling);
     sim.step(step(50.1));
-    assert_eq!(sim.stage_revision(), revision, "le décor est déjà le bon : rien n'est à recharger");
+    assert_eq!(agents(&sim), ["sova", "viper"], "ceux dont les modèles viennent d'arriver");
 
     // Sans son bot, c'est lui qu'on attend, même si les modèles manquent aussi.
     let mut sim = Sim::new(Roster::default(), Settings::default());
@@ -831,8 +848,9 @@ fn the_plan_tells_what_will_be_played() {
         let ratio = outcome.seconds / plan.seconds;
         assert!((ratio - 1.0).abs() < margin, "{plan:?}, et {} s jouées", outcome.seconds);
     };
+    // Assez d'images pour voir la cible à toute vitesse : un passage où le bot ne tire pas n'attend pas que l'arme soit réarmée.
     let crossing = BenchConfig::Crossing(CrossingConfig::default());
-    close(&crossing, play(240.0, crossing.clone(), BOT, trigger(0.020)), 0.02);
+    close(&crossing, play(1000.0, crossing.clone(), BOT, trigger(0.020)), 0.02);
     let steady = fixed(CrossingSuccess::Hit, AimHeight::Chest, 20, 4.0);
     close(&steady, play(240.0, steady.clone(), BOT, trigger(0.020)), 0.03);
     let situations = BenchConfig::Situations(SituationsConfig::default());

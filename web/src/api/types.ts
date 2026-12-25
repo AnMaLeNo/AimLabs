@@ -576,7 +576,7 @@ score: number | null, };
  */
 export type Reference = { sessions: Array<string>, 
 /**
- * Groupes d'appuis qui l'ont faite. Sous [`crate::behavior::SOLID_REFERENCE`], elle est fragile.
+ * Groupes d'appuis qui l'ont faite. Avec peu de groupes, elle est fragile.
  */
 windows: number, measures: { [key in MeasureId]?: MeasureReference }, };
 
