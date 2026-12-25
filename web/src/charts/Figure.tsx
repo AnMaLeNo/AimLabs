@@ -68,7 +68,7 @@ function DataTable({ columns, rows }: Table) {
           {rows.map((row, index) => (
             <tr key={index} className="border-b border-line">
               {row.map((cell, column) => (
-                <td key={column} className={cx("py-1 pr-4 last:pr-0", column > 0 && "text-right")}>
+                <td key={column} className={cx("py-1 pr-4 last:pr-0", column === 0 ? "whitespace-nowrap" : "text-right")}>
                   {cell}
                 </td>
               ))}

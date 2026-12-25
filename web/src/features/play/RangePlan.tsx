@@ -14,7 +14,7 @@ export const SIZE_NAMES: Record<Path, string> = { still: "Longueur", line: "Long
 
 /** Le stand de tir vu de dessus : le trajet, la cible qui le parcourt, et ce qu'en voit le bot. */
 export function RangePlan({ emphasis }: { emphasis: "distance" | "size" | null }) {
-  const { value: range, set, unknown } = useRange();
+  const { value: range, set, unknown, rough } = useRange();
   const [dragging, setDragging] = useState<"distance" | "size" | null>(null);
   const reach = range ? reachOf(range) : { x: 0, ahead: 0 };
   const farthest = range ? range.distance + reach.ahead : 0;
@@ -24,6 +24,7 @@ export function RangePlan({ emphasis }: { emphasis: "distance" | "size" | null }
   if (!range) return null;
 
   const shown = dragging ?? emphasis;
+  const size = `${rough ? "≈ " : ""}${metres(range.size)}`;
   if (unknown)
     return (
       <Ground label="Le stand de tir, vu de dessus" extent={extent}>
@@ -38,7 +39,7 @@ export function RangePlan({ emphasis }: { emphasis: "distance" | "size" | null }
         return (
           <>
             {seen !== null && <Sight frame={frame} angle={seen} name={bot} until={range.distance - reach.ahead} />}
-            <Measure frame={frame} range={range} shown={shown} />
+            <Measure frame={frame} range={range} size={size} shown={shown} />
             <Trajectory frame={frame} range={range} />
             {range.path !== "still" && (
               <Handle
@@ -48,7 +49,7 @@ export function RangePlan({ emphasis }: { emphasis: "distance" | "size" | null }
                 at={edge}
                 value={range.size}
                 limits={RANGE_LIMITS.size}
-                text={metres(range.size)}
+                text={size}
                 read={({ x }) => (range.path === "circle" ? x : 2 * x)}
                 onChange={(size) => set({ ...range, size })}
                 onDragging={(on) => setDragging(on ? "size" : null)}
@@ -133,7 +134,7 @@ function Sight({ frame, angle, name, until }: { frame: Frame; angle: number; nam
 }
 
 /** Les cotes, comme sur un dessin technique : la distance au joueur, la taille du trajet. */
-function Measure({ frame, range, shown }: { frame: Frame; range: RangeSettings; shown: "distance" | "size" | null }) {
+function Measure({ frame, range, size, shown }: { frame: Frame; range: RangeSettings; size: string; shown: "distance" | "size" | null }) {
   const reach = reachOf(range);
   const { origin } = frame;
   const centre = toPixel(frame, { x: 0, ahead: range.distance });
@@ -151,7 +152,7 @@ function Measure({ frame, range, shown }: { frame: Frame; range: RangeSettings; 
         <>
           <path d={`M${from.left} ${above - 4}v8M${from.left} ${above}H${to.left}M${to.left} ${above - 4}v8`} stroke={tone(shown === "size")} strokeWidth={shown === "size" ? 2 : 1} fill="none" />
           <Label left={(from.left + to.left) / 2} top={above} bright={shown === "size"}>
-            {metres(range.size)}
+            {size}
           </Label>
         </>
       )}

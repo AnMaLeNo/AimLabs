@@ -28,6 +28,18 @@ it("prend aussi un bouton de la souris", async () => {
   expect(sent).toHaveBeenLastCalledWith(expect.objectContaining({ with: expect.objectContaining({ bindings: expect.objectContaining({ fire: ["MouseLeft", "MouseBack"] }) }) }));
 });
 
+it("le clic qui suit l'appui saisi n'actionne rien, le suivant oui", async () => {
+  const { user } = open();
+  await user.click(screen.getByRole("button", { name: "Tirer : ajouter une touche" }));
+  const reload = screen.getByRole("button", { name: "Recharger : changer la touche R" });
+  fireEvent.pointerDown(reload, { button: 1, pointerType: "mouse" });
+  fireEvent.click(reload);
+  expect(fireEvent.contextMenu(reload)).toBe(false);
+  expect(reload).toHaveTextContent("R");
+  await user.click(reload);
+  expect(reload).toHaveTextContent("appuie sur une touche");
+});
+
 it("renonce sur Échap, sans rien demander au jeu", async () => {
   const { sent, user } = open();
   await user.click(screen.getByRole("button", { name: "Recharger : changer la touche R" }));

@@ -1,39 +1,23 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import type { AgentInfo, WeaponInfo } from "../src/api/types.ts";
 
-const AGENTS =
-  "Astra Breach Brimstone Chamber Clove Cypher Deadlock Fade Gekko Harbor Iso Jett KAY/O Killjoy Miks Neon Omen Phoenix Raze Reyna Sage Skye Sova Tejo Veto Viper Vyse Waylay Yoru";
+interface Catalogue {
+  agents: Record<string, { name: string }>;
+  /** `held` absent : elle se pose au sol, mais ne se tient pas. */
+  weapons: Record<string, { name: string; held?: { automatic: boolean; fireRate: number } }>;
+}
 
-export const agents: AgentInfo[] = AGENTS.split(" ").map((name) => ({ slug: name.toLowerCase().replace("/", ""), name }));
-
-/** Nom, coups par seconde, automatique. */
-const WEAPONS: [string, number, boolean][] = [
-  ["Ares", 13, true],
-  ["Bandit", 5.1, false],
-  ["Bucky", 1.1, false],
-  ["Bulldog", 10, true],
-  ["Classic", 6.75, false],
-  ["Frenzy", 10, true],
-  ["Ghost", 6.75, false],
-  ["Golden Gun", 3, false],
-  ["Guardian", 5.25, false],
-  ["Judge", 3.5, true],
-  ["Marshal", 1.5, false],
-  ["Melee", 2, true],
-  ["Odin", 12, true],
-  ["Operator", 0.6, false],
-  ["Outlaw", 2.75, false],
-  ["Phantom", 11, true],
-  ["Sheriff", 4, false],
-  ["Shorty", 3.33, false],
-  ["Spectre", 13.33, true],
-  ["Stinger", 16, true],
-  ["Vandal", 9.75, true],
-  ["Warden", 6.5, true],
-];
-
-export const weapons: WeaponInfo[] = WEAPONS.map(([name, shotsPerSecond, automatic]) => ({
-  slug: name.toLowerCase().replace(" ", "-"),
-  name,
-  automatic,
-  shotsPerSecond,
-}));
+/**
+ * Le vrai catalogue du jeu, et ce que le labo en dit : tous les personnages, et les armes qu'on peut tenir. `laid` : tout
+ * ce qui est posé au sol de la vitrine, dans l'ordre où la scène l'aligne.
+ */
+export function readCatalogue(): { agents: AgentInfo[]; weapons: WeaponInfo[]; laid: string[] } {
+  const { agents, weapons } = JSON.parse(readFileSync(join(import.meta.dirname, "../../assets/ka/catalog.json"), "utf8")) as Catalogue;
+  return {
+    agents: Object.entries(agents).map(([slug, { name }]) => ({ slug, name })),
+    weapons: Object.entries(weapons).flatMap(([slug, { name, held }]) => (held ? [{ slug, name, automatic: held.automatic, shotsPerSecond: held.fireRate }] : [])),
+    laid: Object.keys(weapons),
+  };
+}

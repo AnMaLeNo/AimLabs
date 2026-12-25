@@ -1,11 +1,11 @@
-import type { BenchConfig, RunPlayer, RunSummary } from "../api/types";
+import type { BenchConfig, PlayerSummary, RunSummary } from "../api/types";
 import { benchKey, counts } from "./bench";
 import { median } from "./stats";
 
 /** Un bot dans une version donnée, une personne, ou le jeu lui-même : ce qui se classe. */
 export interface Standing {
   key: string;
-  player: RunPlayer;
+  player: PlayerSummary;
   /** Du plus récent au plus ancien. */
   runs: RunSummary[];
   median: number;
@@ -25,7 +25,7 @@ export interface BenchGroup {
   count: number;
 }
 
-function playerKey(player: RunPlayer): string {
+function playerKey(player: PlayerSummary): string {
   return player.kind === "bot" ? `bot ${player.name} ${player.version}` : player.kind;
 }
 

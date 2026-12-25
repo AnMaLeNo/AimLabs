@@ -2,13 +2,14 @@ import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
 
+import { RequestError } from "../../api/http";
 import type { BenchConfig, GameSnapshot } from "../../api/types";
 import { DEFAULTS } from "../../domain/bench";
 import { BOT, fakeLive, GAME, LAB, run, serve, show } from "../../test/world";
 import { Launch } from "./Launch";
 
-function open(snapshot: GameSnapshot | null, bench: BenchConfig = DEFAULTS.crossing) {
-  const asked = serve({ "GET /api/lab": LAB, "GET /api/runs": [run({ id: "x" }), run({ id: "y", bench: { ...DEFAULTS.crossing, weapon: "vandal" }, headline: { value: 99, unit: "metresPerSecond" } })], "POST /api/game": null });
+function open(snapshot: GameSnapshot | null, bench: BenchConfig = DEFAULTS.crossing, plan: unknown = { trials: 96, seconds: 176 }) {
+  const asked = serve({ "GET /api/lab": LAB, "POST /api/bench/plan": plan, "GET /api/runs": [run({ id: "x" }), run({ id: "y", bench: { ...DEFAULTS.crossing, weapon: "vandal" }, headline: { value: 99, unit: "metresPerSecond" } })], "POST /api/game": null });
   const world = fakeLive();
   show(<Launch bench={bench} onStarted={() => {}} />, world.live);
   act(() => world.say(snapshot));
@@ -21,6 +22,20 @@ it("lance l'épreuve telle qu'elle est préparée, ou la fait passer au jeu", as
   await waitFor(() => expect(asked.at(-1)?.body).toEqual({ do: "startBench", with: { bench: DEFAULTS.crossing, oracle: false } }));
   await user.click(screen.getByRole("button", { name: "Mesurer le plafond" }));
   await waitFor(() => expect(asked.at(-1)?.body).toEqual({ do: "startBench", with: { bench: DEFAULTS.crossing, oracle: true } }));
+});
+
+it("dit combien d'essais elle demande et combien de temps, d'après le jeu", async () => {
+  const { asked } = open({ ...GAME, bot: BOT }, DEFAULTS.situations);
+  expect(await screen.findByText("96")).toBeVisible();
+  expect(screen.getByText("environ 3 min")).toBeVisible();
+  expect(asked.find(({ path }) => path === "/api/bench/plan")?.body).toEqual(DEFAULTS.situations);
+});
+
+it("ne lance pas ce que le jeu ne peut pas jouer, et montre sa phrase", async () => {
+  open({ ...GAME, bot: BOT }, { ...DEFAULTS.crossing, distances: [] }, new RequestError("Choisis au moins une distance et une hauteur de visée.", 422));
+  expect(await screen.findByText("Choisis au moins une distance et une hauteur de visée.")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Lancer l’épreuve" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Mesurer le plafond" })).toBeDisabled();
 });
 
 it("dit qui passera l'épreuve : un bot tire sans viser, une personne vise", () => {

@@ -90,33 +90,38 @@ export function KeysSection() {
   );
 }
 
+function swallow(event: Event): void {
+  event.preventDefault();
+  event.stopPropagation();
+}
+
+/** Le clic ou le menu qui suit un appui saisi lui appartient encore : la page n'y réagit pas, jusqu'au geste d'après. */
+function swallowTheRest(): void {
+  const over = new AbortController();
+  const options = { capture: true, signal: over.signal };
+  for (const consequence of ["click", "contextmenu"]) window.addEventListener(consequence, swallow, options);
+  for (const gesture of ["pointerdown", "keydown"]) window.addEventListener(gesture, () => over.abort(), options);
+}
+
 /** Attend la prochaine touche ou le prochain bouton de souris, sans que la page y réagisse. `null` : on a renoncé. */
 function useNextKey(active: boolean, done: (key: string | null) => void): void {
   const finish = useEffectEvent(done);
   useEffect(() => {
     if (!active) return;
-    const swallow = (event: Event) => {
-      event.preventDefault();
-      event.stopPropagation();
-    };
+    const over = new AbortController();
+    const options = { capture: true, signal: over.signal };
     const onKeyDown = (event: KeyboardEvent) => {
       swallow(event);
+      swallowTheRest();
       finish(event.code === "Escape" ? null : event.code);
     };
     const onPointerDown = (event: PointerEvent) => {
       swallow(event);
+      swallowTheRest();
       finish(event.pointerType === "mouse" ? mouseBinding(event.button) : null);
-      // Le clic qui suit cet appui appartient encore à la saisie.
-      window.addEventListener("click", swallow, { capture: true, once: true });
-      setTimeout(() => window.removeEventListener("click", swallow, { capture: true }), 400);
     };
-    window.addEventListener("keydown", onKeyDown, { capture: true });
-    window.addEventListener("pointerdown", onPointerDown, { capture: true });
-    window.addEventListener("contextmenu", swallow, { capture: true });
-    return () => {
-      window.removeEventListener("keydown", onKeyDown, { capture: true });
-      window.removeEventListener("pointerdown", onPointerDown, { capture: true });
-      setTimeout(() => window.removeEventListener("contextmenu", swallow, { capture: true }), 400);
-    };
+    window.addEventListener("keydown", onKeyDown, options);
+    window.addEventListener("pointerdown", onPointerDown, options);
+    return () => over.abort();
   }, [active]);
 }

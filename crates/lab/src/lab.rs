@@ -15,7 +15,7 @@ use tokio::task::spawn_blocking;
 
 use crate::api::{AgentInfo, LabInfo, LogSource, ModelInfo, WeaponInfo};
 use crate::audience::Audience;
-use crate::bots::Bots;
+use crate::bots::{BotWatch, Bots};
 use crate::detector::Detector;
 use crate::disk::Disk;
 use crate::error::ApiError;
@@ -224,6 +224,10 @@ impl Lab {
     pub fn log(&self, line: impl Into<String>) {
         // Ne peut échouer qu'à la fermeture, où plus personne ne lit.
         let _ = self.log.send(line.into());
+    }
+
+    pub fn watch_bot(&self, id: &str) -> BotWatch {
+        self.shared.bots.watch(id)
     }
 
     /// Lance un programme de visée comme le ferait l'interface, et attend qu'il soit lancé : à ne pas appeler depuis la

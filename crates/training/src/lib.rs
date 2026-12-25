@@ -26,8 +26,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use aimlabs_detector::train::{Batch, Recipe, Sample, Trainer, Tutor};
-use aimlabs_detector::{Card, Engine, Model, Size};
-use aimlabs_lab::{ModelHeader, TrainingProgress, api};
+use aimlabs_detector::{Engine, Model, Size};
+use aimlabs_lab::{ModelHeader, TrainingProgress};
 
 pub use scenes::Place;
 pub use workshop::Workshop;
@@ -129,35 +129,11 @@ pub fn train(
 
     let model = trainer.model();
     model.save(&files.weights)?;
-    let header = header(model.card());
+    let header = ModelHeader::from(model.card());
     files.write_header(&header)?;
     // Il ne sert plus ; s'il reste, il ne gêne personne.
     let _ = fs::remove_file(&files.unfinished);
     Ok(Some(header))
-}
-
-/// Ce que le labo montre d'un modèle.
-pub fn header(card: &Card) -> ModelHeader {
-    ModelHeader {
-        created_at: card.created_at,
-        parameters: card.parameters(),
-        steps: card.steps,
-        evaluation: rows(&card.evaluation),
-    }
-}
-
-fn rows(rows: &[aimlabs_detector::EvaluationRow]) -> Vec<api::EvaluationRow> {
-    let row = |row: &aimlabs_detector::EvaluationRow| api::EvaluationRow {
-        from_metres: row.from_metres,
-        to_metres: row.to_metres,
-        found: row.found,
-        head_error: row.head_error,
-        head_recall: row.head_recall,
-        head_false: row.head_false,
-        body_recall: row.body_recall,
-        body_false: row.body_false,
-    };
-    rows.iter().map(row).collect()
 }
 
 /// Dessine les images du lot numéro `step`, et prépare ce que le réseau devrait en dire.
@@ -189,7 +165,9 @@ fn follow(
         let steps_per_second = learned as f32 / told.elapsed().as_secs_f32();
         let mut answer = progress(TrainingProgress::Step { step, loss, steps_per_second });
         if judged && answer.is_continue() {
-            answer = progress(TrainingProgress::Evaluation { rows: rows(trainer.evaluate(exam)) });
+            answer = progress(TrainingProgress::Evaluation {
+                rows: trainer.evaluate(exam).iter().map(Into::into).collect(),
+            });
         }
         if answer.is_break() || saved.elapsed() > SAVE_EVERY {
             trainer.save(&files.unfinished)?;

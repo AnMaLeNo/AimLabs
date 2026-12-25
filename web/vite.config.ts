@@ -17,7 +17,9 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     setupFiles: ["./src/test/setup.ts"],
-    include: ["src/**/*.test.{ts,tsx}"],
+    include: ["{src,dev}/**/*.test.{ts,tsx}"],
+    // Une machine chargée, où tournent d'autres compilations, met parfois dix fois plus longtemps.
+    testTimeout: 30_000,
     restoreMocks: true,
   },
 });

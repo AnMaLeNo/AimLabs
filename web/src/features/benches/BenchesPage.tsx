@@ -1,9 +1,9 @@
 import { useEffect, useEffectEvent, useRef } from "react";
 import { useNavigate } from "react-router";
 
-import { useLab, useLive } from "../../api/hooks";
+import { useBenchPlan, useLive } from "../../api/hooks";
 import type { BenchConfig } from "../../api/types";
-import { BENCH_KINDS, BENCH_TEXTS, type BenchKind, estimateSeconds, PRESET_NAMES, presetOf, withPreset } from "../../domain/bench";
+import { BENCH_KINDS, BENCH_TEXTS, type BenchKind, type Preset, PRESET_NAMES, presetOf, withPreset } from "../../domain/bench";
 import { roughDuration } from "../../domain/format";
 import { cx } from "../../ui/classes";
 import { Segmented } from "../../ui/Segmented";
@@ -99,8 +99,6 @@ const SHORT_WHO: Record<BenchKind, string> = { crossing: "Le bot tire sans viser
 
 /** Des réglages prêts. Ils disent combien mesurer, pas quoi : la cible, l'arme et la hauteur restent. */
 function Presets({ bench, onChange }: { bench: BenchConfig; onChange(bench: BenchConfig): void }) {
-  const weapons = useLab().data?.weapons;
-  const rate = weapons?.find(({ slug }) => slug === bench.weapon)?.shotsPerSecond ?? 1;
   const preset = presetOf(bench);
   return (
     <div className="shrink-0">
@@ -109,15 +107,20 @@ function Presets({ bench, onChange }: { bench: BenchConfig; onChange(bench: Benc
         value={preset}
         options={(["quick", "full"] as const).map((value) => ({
           value,
-          label: (
-            <>
-              {PRESET_NAMES[value]} <span className={preset === value ? "text-sky-ink" : "text-ink-3"}>{roughDuration(estimateSeconds(withPreset(bench, value), rate)).replace("environ ", "")}</span>
-            </>
-          ),
+          label: <PresetLabel bench={bench} preset={value} chosen={preset === value} />,
         }))}
         onChange={(value) => onChange(withPreset(bench, value))}
       />
       {preset === null && <p className="mt-1 text-xs text-ink-3">Réglages à toi</p>}
     </div>
+  );
+}
+
+function PresetLabel({ bench, preset, chosen }: { bench: BenchConfig; preset: Preset; chosen: boolean }) {
+  const { plan } = useBenchPlan(withPreset(bench, preset));
+  return (
+    <>
+      {PRESET_NAMES[preset]} {plan && <span className={chosen ? "text-sky-ink" : "text-ink-3"}>{roughDuration(plan.seconds).replace("environ ", "")}</span>}
+    </>
   );
 }

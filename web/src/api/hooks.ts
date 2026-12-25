@@ -1,10 +1,11 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createContext, use, useSyncExternalStore } from "react";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { createContext, use, useEffect, useSyncExternalStore } from "react";
 
-import { request } from "./http";
-import type { Live, LiveState } from "./live";
+import { benchKey } from "../domain/bench";
+import { request, RequestError } from "./http";
+import type { Live, LiveState, News } from "./live";
 import type { Section } from "./sections";
-import type { BehaviorReport, GameCommand, LabInfo, Reference, ReferenceChoice, Run, RunSummary, SessionSummary, TrainingRequest } from "./types";
+import type { BehaviorReport, BenchConfig, BenchPlan, GameCommand, LabInfo, Reference, ReferenceChoice, Run, RunSummary, SessionSummary, TrainingRequest } from "./types";
 
 // ------------------------------------------------------------------------------------------------ le direct
 
@@ -71,21 +72,87 @@ export function useDeleteModel() {
   return useMutation({ mutationFn: (id: string) => request<void>("DELETE", `/api/detector/models/${encodeURIComponent(id)}`) });
 }
 
-// ------------------------------------------------------------------------------------------------ ce qui est gardé
+// ------------------------------------------------------------------------------------------------ le labo
 
 const labQuery = { queryKey: ["lab"], queryFn: () => request<LabInfo>("GET", "/api/lab"), staleTime: Infinity };
 
-export function useLab() {
-  return useQuery(labQuery);
+/** Ce que le labo dit de lui-même : au chargement, puis par le direct quand ses adresses changent. */
+export function useLab(): LabInfo | undefined {
+  const { data } = useQuery(labQuery);
+  return useLive(({ lab }) => lab) ?? data;
 }
 
-/** Où ouvrir l'interface depuis une autre machine. Les adresses suivent les réseaux : on les relit tant qu'on les montre. */
-export function useRemoteUrls(): string[] | undefined {
-  return useQuery({ ...labQuery, refetchInterval: 1000 }).data?.remoteUrls;
+/** Pourquoi il refuse d'ouvrir l'interface à ce navigateur. Le direct ne peut pas le dire : la demande, si. */
+export function useLocked(): string | null {
+  const { error } = useQuery(labQuery);
+  return refusalOf(error, 401);
+}
+
+/** Ce que demande une épreuve, calculé par le jeu : ses essais et sa durée, ou pourquoi elle ne peut pas se jouer. */
+export function useBenchPlan(bench: BenchConfig): { plan: BenchPlan | null; refusal: string | null } {
+  const { data, error } = useQuery({
+    queryKey: ["plan", benchKey(bench)],
+    queryFn: () => request<BenchPlan>("POST", "/api/bench/plan", bench),
+    staleTime: Infinity,
+    retry: (count, failure) => count < 1 && refusalOf(failure, 422) === null,
+    placeholderData: keepPreviousData,
+  });
+  return { plan: data ?? null, refusal: refusalOf(error, 422) };
+}
+
+function refusalOf(error: Error | null, status: number): string | null {
+  return error instanceof RequestError && error.status === status ? error.message : null;
+}
+
+// ------------------------------------------------------------------------------------------------ ce qui est gardé
+
+/** Les plus récents d'abord, comme les range le labo. Ce qui porte le même nom est remplacé. */
+function placed<T extends { id: string; startedAt: number }>(list: readonly T[], item: T): T[] {
+  return [item, ...list.filter(({ id }) => id !== item.id)].sort((a, b) => b.startedAt - a.startedAt || (a.id < b.id ? 1 : -1));
+}
+
+const withRun = (list: RunSummary[], news: News) => (news.kind === "runSaved" ? placed(list, news.run) : list);
+const withSession = (list: SessionSummary[], news: News) => (news.kind === "sessionSaved" ? placed(list, news.session) : list);
+
+/** Lit une liste, et y ajoute ce que le labo a annoncé pendant ce temps : la réponse a pu partir juste avant. */
+async function readList<T>(live: Live, path: string, add: (list: T[], news: News) => T[]): Promise<T[]> {
+  const known = live.news.length;
+  const list = await request<T[]>("GET", path);
+  return live.news.slice(known).reduce(add, list);
+}
+
+/** Tient à jour ce qui est gardé : par les nouvelles, et en relisant tout quand il a pu en manquer. */
+export function useKeptUpToDate(): void {
+  const queries = useQueryClient();
+  const live = useLiveStore();
+  const { data: runs } = useRuns();
+  const connection = useLive((state) => state.connection);
+
+  useEffect(
+    () =>
+      live.onNews((news) => {
+        queries.setQueryData<RunSummary[]>(["runs"], (list) => list && withRun(list, news));
+        queries.setQueryData<SessionSummary[]>(["sessions"], (list) => list && withSession(list, news));
+        if (news.kind !== "sessionSaved") return;
+        void queries.invalidateQueries({ queryKey: ["session", news.session.id] });
+        // Une autre référence en fait juger des dizaines à nouveau, une par une : une lecture en cours les vaut toutes.
+        void queries.invalidateQueries({ queryKey: ["reference"] }, { cancelRefetch: false });
+      }),
+    [queries, live],
+  );
+  useEffect(() => {
+    if (connection !== "open") return;
+    // Ce qui a été annoncé avant ne se répète pas : tout est relu, une lecture déjà partie comprise.
+    for (const kept of ["runs", "sessions", "session", "reference"]) void queries.cancelQueries({ queryKey: [kept] }).then(() => queries.invalidateQueries({ queryKey: [kept] }));
+  }, [queries, connection]);
+  useEffect(() => {
+    if (runs) live.noteRuns(runs);
+  }, [live, runs]);
 }
 
 export function useRuns() {
-  return useQuery({ queryKey: ["runs"], queryFn: () => request<RunSummary[]>("GET", "/api/runs") });
+  const live = useLiveStore();
+  return useQuery({ queryKey: ["runs"], queryFn: () => readList(live, "/api/runs", withRun) });
 }
 
 export const runQuery = (id: string) => ({
@@ -106,9 +173,9 @@ export function useDeleteRun() {
   });
 }
 
-/** Rien n'annonce une partie qui vient d'être enregistrée : la liste se relit tant qu'on la montre. */
 export function useSessions() {
-  return useQuery({ queryKey: ["sessions"], queryFn: () => request<SessionSummary[]>("GET", "/api/sessions"), refetchInterval: 3000 });
+  const live = useLiveStore();
+  return useQuery({ queryKey: ["sessions"], queryFn: () => readList(live, "/api/sessions", withSession) });
 }
 
 export function useSession(id: string) {

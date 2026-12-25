@@ -1,6 +1,6 @@
 //! Ce que le jeu et le studio ont en commun : placer dans une image les personnages, les murs et les mains d'une vue.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -10,7 +10,8 @@ use glam::{Affine3A, Quat, Vec3};
 
 use crate::gpu::Gpu;
 use crate::hands::{self, Grip};
-use crate::library::{Library, Urgency};
+use crate::library::Library;
+use crate::loader::Urgency;
 use crate::look::Look;
 use crate::mannequin;
 use crate::model::Model;
@@ -65,8 +66,14 @@ pub(crate) struct Cast {
 impl Cast {
     pub fn new(catalog: Catalog, gpu: &Gpu, layouts: Arc<Layouts>) -> Self {
         let uploader = Uploader::new(gpu);
-        let mannequin = Arc::new(mannequin::build(&uploader, &layouts));
+        let mannequin = mannequin::build(&uploader, &layouts).expect("de la place pour un premier modèle").into();
         Self { mannequin, library: Library::new(catalog, uploader, layouts), grips: HashMap::new() }
+    }
+
+    /// Libère les bras et les armes en main, sauf ceux de ces couples : un personnage, son arme.
+    pub fn keep_hands(&mut self, kept: &VecDeque<(String, String)>) {
+        self.library.keep_hands(kept);
+        self.grips.retain(|names, _| kept.contains(names));
     }
 
     /// Ajoute une vue à l'image, dessinée dans `tile`, avec cette part de la carte des ombres, qui fait `map` cases. Rend la

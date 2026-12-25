@@ -126,10 +126,12 @@ fn trigger(latency: f64) -> impl FnMut(&Sim, &Report) -> Vec<Decision> {
 
 #[test]
 fn the_game_reaches_the_ceiling_of_the_crossing() {
-    let outcome = by_the_game(1000.0, BenchConfig::Crossing(CrossingConfig::default()));
+    let config = CrossingConfig::default();
+    let CrossingSpeeds::Limit { fastest, .. } = config.speeds else { panic!("l'épreuve cherche une limite") };
+    let outcome = by_the_game(1000.0, BenchConfig::Crossing(config));
     assert_eq!((outcome.player, outcome.interrupted), (BenchPlayer::Oracle, false));
     assert_eq!(outcome.headline.unit, HeadlineUnit::MetresPerSecond);
-    assert!((outcome.headline.value - 100.0).abs() < 1e-3, "{:?}", outcome.headline);
+    assert!((outcome.headline.value / f64::from(fastest) - 1.0).abs() < 1e-5, "{:?}", outcome.headline);
     let series = &crossing(&outcome).series;
     assert_eq!(series.iter().map(|series| series.distance).collect::<Vec<_>>(), [5.0, 10.0, 20.0, 30.0]);
     for pass in series.iter().flat_map(|series| &series.passes) {

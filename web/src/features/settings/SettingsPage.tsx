@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 
-import { useCommand, useLab, useLive, useRemoteUrls, useSection } from "../../api/hooks";
+import { useCommand, useLab, useLive, useSection } from "../../api/hooks";
 import { sections } from "../../api/sections";
 import type { Crosshair } from "../../api/types";
 import { buttonClass, ConfirmButton } from "../../ui/Button";
@@ -185,13 +185,13 @@ function NetworkSection() {
 }
 
 function RemoteUrls() {
-  const urls = useRemoteUrls();
+  const urls = useLab()?.remoteUrls;
   if (urls?.length === 0) return <p className="text-sm text-ink-2">L’accès s’ouvre… Si aucune adresse ne vient, c’est que cette machine n’est reliée à aucun réseau.</p>;
   return urls?.map((url) => <CopyText key={url} name="l’adresse de l’interface" text={url} />);
 }
 
 function About({ game }: { game: boolean }) {
-  const lab = useLab().data;
+  const lab = useLab();
   const gpu = useLive(({ snapshot }) => snapshot?.gpu ?? null);
   const view = useLive(({ snapshot }) => snapshot?.view.join(" × ") ?? null);
   const command = useCommand();

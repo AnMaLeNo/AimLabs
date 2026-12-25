@@ -1,11 +1,11 @@
 import { expect, it } from "vitest";
 
-import type { RunPlayer } from "../api/types";
+import type { PlayerSummary } from "../api/types";
 import { GAME, run } from "../test/world";
 import { DEFAULTS } from "./bench";
 import { rankRuns } from "./ranking";
 
-const bot = (name: string, version = "1"): RunPlayer => ({ kind: "bot", name, version, params: {}, remote: false });
+const bot = (name: string, version = "1"): PlayerSummary => ({ kind: "bot", name, version, remote: false });
 const speed = (value: number) => ({ value, unit: "metresPerSecond" as const });
 
 it("ne classe ensemble que des épreuves identiques, la dernière passée en premier", () => {

@@ -3,17 +3,19 @@ import { useState } from "react";
 import { useBenchRunning, useLab, useSection } from "../../api/hooks";
 import { sections } from "../../api/sections";
 import { metres } from "../../domain/format";
-import { placeInRow, SHOWCASE, showcaseExtent, toPixel } from "../../domain/plan";
+import { type Frame, LAID_ONLY, placeInRow, SHOWCASE, showcaseExtent, toPixel, weaponPlaces } from "../../domain/plan";
 import { Ground } from "./Ground";
 
 /** La vitrine vue de dessus : qui est où dans la rangée, et les armes au sol, que l'on prend d'un clic. */
 export function ShowcasePlan() {
-  const lab = useLab().data;
+  const lab = useLab();
   const { value: loadout, set } = useSection(sections.loadout);
   const taken = useBenchRunning();
   const [pointed, setPointed] = useState<string | null>(null);
   if (!lab || !loadout) return null;
   const { agents, weapons } = lab;
+  const places = weaponPlaces(weapons.map(({ slug }) => slug));
+  const laid = (frame: Frame, slug: string) => toPixel(frame, { x: places.get(slug) ?? 0, ahead: SHOWCASE.weapons.ahead });
   return (
     <Ground
       label="La vitrine, vue de dessus"
@@ -38,8 +40,12 @@ export function ShowcasePlan() {
               );
             })}
           </g>
-          {weapons.map((weapon, index) => {
-            const { left, top } = toPixel(frame, { x: placeInRow(index, weapons.length, SHOWCASE.weapons.spacing), ahead: SHOWCASE.weapons.ahead });
+          {Object.entries(LAID_ONLY).map(([slug, name]) => {
+            const { left, top } = laid(frame, slug);
+            return <circle key={slug} cx={left} cy={top} r="2" className="fill-ink-3" onPointerEnter={() => setPointed(`${name}, qui ne se prend pas`)} onPointerLeave={() => setPointed(null)} />;
+          })}
+          {weapons.map((weapon) => {
+            const { left, top } = laid(frame, weapon.slug);
             const equipped = weapon.slug === loadout.weapon;
             const wide = SHOWCASE.weapons.spacing * frame.scale;
             return (

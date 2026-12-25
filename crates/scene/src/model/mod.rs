@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use wgpu::{BufferUsages, IndexFormat};
 
-use crate::upload::Uploader;
+use crate::upload::{Full, Uploader};
 use mesh::Mesh;
 use rig::Rig;
 
@@ -56,12 +56,12 @@ impl Model {
         rig: Rig,
         mesh: &Mesh,
         parts: Vec<(Nature, Range<u32>, Arc<wgpu::BindGroup>)>,
-    ) -> Self {
+    ) -> Result<Self, Full> {
         let end = |last: Nature| {
             let before = parts.iter().filter(|(nature, ..)| *nature <= last);
             before.map(|(_, indices, _)| indices.end).max().unwrap_or(0)
         };
-        Self {
+        Ok(Self {
             rig,
             solid: end(Nature::Solid),
             touchable: end(Nature::Glass),
@@ -74,10 +74,10 @@ impl Model {
                     spare: nature == Nature::Spare,
                 })
                 .collect(),
-            shapes: uploader.buffer("formes", BufferUsages::VERTEX, &mesh.shapes),
-            surfaces: uploader.buffer("surfaces", BufferUsages::VERTEX, &mesh.surfaces),
-            indices: uploader.buffer("triangles", BufferUsages::INDEX, &mesh.indices),
-        }
+            shapes: uploader.buffer("formes", BufferUsages::VERTEX, &mesh.shapes)?,
+            surfaces: uploader.buffer("surfaces", BufferUsages::VERTEX, &mesh.surfaces)?,
+            indices: uploader.buffer("triangles", BufferUsages::INDEX, &mesh.indices)?,
+        })
     }
 
     pub fn bind_shape(&self, pass: &mut wgpu::RenderPass) {

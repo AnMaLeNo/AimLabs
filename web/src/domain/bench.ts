@@ -1,4 +1,4 @@
-import type { AimHeight, BenchConfig, BenchStep, Case, CrossingSpeeds, CrossingSuccess, Estimate, Headline, LabInfo, Rules, Run, RunPlayer, RunSummary } from "../api/types";
+import type { AimHeight, BenchConfig, BenchStep, Case, CrossingSpeeds, CrossingSuccess, Estimate, Headline, LabInfo, PlayerSummary, Rules, Run, RunSummary } from "../api/types";
 import { fixed, list, metres, percent, plain, plural, withUnit } from "./format.ts";
 
 export type BenchKind = BenchConfig["kind"];
@@ -248,7 +248,7 @@ export const DEFAULTS: { [K in BenchKind]: Config<K> } = {
   crossing: {
     kind: "crossing",
     success: "oneBullet",
-    speeds: { kind: "limit", passes: 24, slowest: 0.5, fastest: 100 },
+    speeds: { kind: "limit", passes: 24, slowest: 0.5, fastest: 400 },
     distances: [5, 10, 20, 30],
     heights: ["chest"],
     target: "jett",
@@ -289,53 +289,6 @@ function amountOfAim() {
 
 export function presetOf(bench: BenchConfig): Preset | null {
   return (["quick", "full"] as const).find((preset) => sameBench(bench, withPreset(bench, preset))) ?? null;
-}
-
-/** Ce que dure un essai de chaque situation, en secondes : l'attente, le geste, et le temps laissé aux décisions en route. */
-const CASE_SECONDS: Record<Case, number> = {
-  flickSide: 2.9,
-  flickFar: 2.9,
-  peekHeld: 2.9,
-  peekFar: 2.9,
-  peekOtherFar: 2.9,
-  peekOtherNear: 2.9,
-  crossHeld: 2.65,
-  sweep: 2.3,
-  sweepRamp: 2.2,
-  flickThrough: 2.25,
-};
-
-/**
- * Combien de temps prendra l'épreuve, en secondes, d'après le déroulé qu'en fait `core`. À la louche : la vitesse des
- * passages et la durée des apparitions dépendent de ce que vaut le bot. `rate` : coups par seconde de l'arme, que
- * l'épreuve laisse réarmer entre deux passages.
- */
-export function estimateSeconds(bench: BenchConfig, rate: number): number {
-  const settling = 3;
-  switch (bench.kind) {
-    case "crossing": {
-      const speed = bench.speeds.kind === "fixed" ? bench.speeds.speed : 25;
-      const pass = Math.max(3.1 / speed + 0.3, bench.success === "seen" ? 0 : 1 / rate);
-      const series = bench.distances.length * bench.heights.length;
-      return settling + series * (1 + bench.speeds.passes * pass);
-    }
-    case "situations":
-      return settling + bench.trials * bench.cases.reduce((sum, name) => sum + CASE_SECONDS[name], 0);
-    case "aim":
-      return settling + bench.acquisitions * 1.85 + bench.trackingSpeeds.length * (2.75 + bench.trackingSeconds);
-  }
-}
-
-/** Pourquoi ces réglages ne peuvent pas se jouer : le jeu refuserait de même (`BenchConfig::check`). */
-export function incomplete(bench: BenchConfig): string | null {
-  if (bench.kind === "situations") return bench.cases.length === 0 ? "Choisis au moins une situation." : null;
-  if (bench.distances.length === 0) return "Choisis au moins une distance.";
-  if (bench.kind === "crossing") {
-    if (bench.heights.length === 0) return "Choisis où passe le réticule sur le corps.";
-    if (bench.speeds.kind === "limit" && bench.speeds.slowest >= bench.speeds.fastest) return "La vitesse la plus lente doit rester sous la plus rapide.";
-  }
-  if (bench.kind === "aim" && bench.acquisitions === 0 && bench.trackingSpeeds.length === 0) return "Choisis des apparitions, un suivi, ou les deux.";
-  return null;
 }
 
 /** Qui passera l'épreuve, d'après le jeu : tirer sans viser est l'affaire d'un bot, on l'attend ; viser, une personne aussi. */
@@ -395,7 +348,7 @@ export function headlineBound({ bench, result }: Pick<Run, "bench" | "result">):
   return over ? "au moins" : "au plus";
 }
 
-export function playerName(player: RunPlayer): string {
+export function playerName(player: PlayerSummary): string {
   switch (player.kind) {
     case "human":
       return "Toi, à la souris";

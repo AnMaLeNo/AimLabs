@@ -33,6 +33,7 @@ mod gestures;
 mod gpu;
 mod hands;
 mod library;
+mod loader;
 mod look;
 mod mannequin;
 mod model;

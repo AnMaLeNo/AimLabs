@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "crates/detector/simsimd", "bots/*"]
+# `cargo run`, sans rien préciser, lance le jeu.
+default-members = ["crates/app"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,11 +13,13 @@ publish = false
 [workspace.dependencies]
 aimlabs-assets = { path = "crates/assets" }
 aimlabs-core = { path = "crates/core" }
+aimlabs-game = { path = "crates/game" }
 aimlabs-bridge = { path = "crates/bridge" }
 aimlabs-detector = { path = "crates/detector" }
 aimlabs-lab = { path = "crates/lab" }
 aimlabs-scene = { path = "crates/scene" }
 
+bevy = { version = "=0.20.1", default-features = false }
 glam = { version = "0.33.2", features = ["serde", "bytemuck"] }
 rand = { version = "0.10", default-features = false }
 rand_pcg = "0.10"
@@ -48,5 +52,5 @@ debug = "line-tables-only"
 opt-level = 3
 
 [profile.release]
-debug = "line-tables-only"
 lto = "thin"
+strip = true

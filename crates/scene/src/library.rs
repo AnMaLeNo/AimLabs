@@ -1,68 +1,56 @@
-//! Les personnages et les armes, chargés en tâche de fond à la première demande et gardés ensuite. Ce qu'on regarde passe
-//! devant.
+//! Les personnages et les armes, chargés en tâche de fond à la première demande et gardés ensuite : tous, sauf ce que le
+//! joueur a eu en main, trop lourd pour tout garder.
 
-use std::collections::{BTreeSet, HashMap};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::io::ErrorKind;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, Weak};
 
 use aimlabs_assets::Error;
 use aimlabs_assets::catalog::{Catalog, Placement, first_person};
 use glam::{Affine3A, Quat, Vec3};
 use rayon::prelude::*;
-use rayon::{ThreadPool, ThreadPoolBuilder};
 
 use crate::gestures::Gestures;
+use crate::loader::{Loader, Slot, Urgency, lock};
 use crate::model::Model;
 use crate::model::assembly::{self, Assembly, Skin};
 use crate::model::glb::Glb;
 use crate::model::rig::Bound;
 use crate::picture::Pose;
 use crate::render::{Layouts, material};
-use crate::upload::Uploader;
+use crate::upload::{Full, Uploader};
 
 /// Côté des textures au plus, en pixels : de près dans la main, et partout ailleurs, où l'œil n'en approche pas autant.
 const SHARP: usize = 2048;
 const PLAIN: usize = 1024;
 
 pub(crate) struct Library {
-    shelf: Arc<Shelf>,
+    loader: Loader<Shelf>,
     bodies: HashMap<String, Slot<Body>>,
     arms: HashMap<String, Slot<Arms>>,
     held: HashMap<String, Slot<HeldWeapon>>,
     laid: HashMap<String, Slot<LaidWeapon>>,
 }
 
-/// Un modèle en route, puis arrivé ; vide s'il n'a pas pu être lu.
-type Slot<T> = Arc<OnceLock<Option<Arc<T>>>>;
-
-/// Une matière de cette taille, une fois envoyée à la carte graphique.
-type MaterialSlot = Arc<OnceLock<Arc<wgpu::BindGroup>>>;
-
 /// Ce que les fils de chargement se partagent.
 struct Shelf {
     catalog: Catalog,
     uploader: Uploader,
     layouts: Arc<Layouts>,
-    /// Plusieurs personnages ont la même matière : elle n'est lue qu'une fois par taille.
-    materials: Mutex<HashMap<(String, usize), MaterialSlot>>,
-    troubles: Mutex<Vec<String>>,
-    /// Les modèles demandés dont aucun fil ne s'occupe encore.
-    waiting: Mutex<Vec<Request>>,
-    threads: ThreadPool,
+    /// Plusieurs personnages ont la même matière : elle n'est lue qu'une fois par taille, et part avec le dernier d'entre eux.
+    materials: Mutex<HashMap<(String, usize), Weak<wgpu::BindGroup>>>,
+    /// Le programme s'arrête : le chargement en cours s'abandonne à la prochaine matière.
+    closing: AtomicBool,
 }
 
-struct Request {
-    /// L'adresse de la place qui attend ce modèle : de quoi le reconnaître.
-    slot: usize,
-    urgency: Urgency,
-    load: Box<dyn FnOnce(&Shelf) + Send>,
-}
-
-/// À quel point un modèle est attendu, du plus pressé au moins pressé.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Urgency {
-    InHand,
-    InSight,
-    Elsewhere,
+/// Ce qui empêche un modèle d'arriver.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum Trouble {
+    #[error(transparent)]
+    File(#[from] Error),
+    #[error(transparent)]
+    Full(#[from] Full),
 }
 
 /// Un personnage.
@@ -120,22 +108,20 @@ impl Body {
     }
 }
 
+impl Drop for Library {
+    fn drop(&mut self) {
+        self.loader.source().closing.store(true, Ordering::Relaxed);
+    }
+}
+
 impl Library {
     pub fn new(catalog: Catalog, uploader: Uploader, layouts: Arc<Layouts>) -> Self {
+        let (materials, closing) = (Mutex::default(), AtomicBool::new(false));
+        let shelf = Shelf { catalog, uploader, layouts, materials, closing };
         // Deux fils restent libres : celui du jeu, et celui qui donne ses images au programme de visée.
-        let count = std::thread::available_parallelism().map_or(1, |count| count.get().saturating_sub(2).max(1));
-        let threads = ThreadPoolBuilder::new().num_threads(count).thread_name(|index| format!("modèles {index}"));
-        let shelf = Shelf {
-            catalog,
-            uploader,
-            layouts,
-            materials: Mutex::default(),
-            troubles: Mutex::default(),
-            waiting: Mutex::default(),
-            threads: threads.build().expect("des fils pour charger les modèles"),
-        };
+        let threads = std::thread::available_parallelism().map_or(1, |count| count.get().saturating_sub(2).max(1));
         Self {
-            shelf: Arc::new(shelf),
+            loader: Loader::new(shelf, threads),
             bodies: HashMap::new(),
             arms: HashMap::new(),
             held: HashMap::new(),
@@ -144,12 +130,23 @@ impl Library {
     }
 
     pub fn catalog(&self) -> &Catalog {
-        &self.shelf.catalog
+        &self.loader.source().catalog
+    }
+
+    /// Une nouvelle image commence : seul ce qu'elle demandera est encore attendu.
+    pub fn begin_image(&mut self) {
+        self.loader.begin_image();
+    }
+
+    /// Oublie les bras et les armes en main, sauf ceux de ces couples : un personnage, son arme.
+    pub fn keep_hands(&mut self, kept: &VecDeque<(String, String)>) {
+        self.arms.retain(|id, _| kept.iter().any(|(agent, _)| agent == id));
+        self.held.retain(|id, _| kept.iter().any(|(_, weapon)| weapon == id));
     }
 
     pub fn body(&mut self, id: &str, urgency: Urgency) -> Option<Arc<Body>> {
-        let known = self.shelf.catalog.agents.contains_key(id);
-        fetch(&self.shelf, &mut self.bodies, id, known, urgency, Shelf::load_body)
+        let known = self.catalog().agents.contains_key(id);
+        known.then(|| self.loader.fetch(&mut self.bodies, id, urgency, Shelf::load_body))?
     }
 
     /// Ce personnage, s'il est déjà là.
@@ -158,26 +155,24 @@ impl Library {
     }
 
     pub fn arms(&mut self, id: &str) -> Option<Arc<Arms>> {
-        let known = self.shelf.catalog.agents.contains_key(id);
-        fetch(&self.shelf, &mut self.arms, id, known, Urgency::InHand, Shelf::load_arms)
+        let known = self.catalog().agents.contains_key(id);
+        known.then(|| self.loader.fetch(&mut self.arms, id, Urgency::InHand, Shelf::load_arms))?
     }
 
     pub fn held_weapon(&mut self, id: &str) -> Option<Arc<HeldWeapon>> {
-        let known = self.shelf.catalog.weapons.get(id).is_some_and(|weapon| weapon.held.is_some());
-        fetch(&self.shelf, &mut self.held, id, known, Urgency::InHand, Shelf::load_held)
+        let known = self.catalog().weapons.get(id).is_some_and(|weapon| weapon.held.is_some());
+        known.then(|| self.loader.fetch(&mut self.held, id, Urgency::InHand, Shelf::load_held))?
     }
 
     pub fn laid_weapon(&mut self, id: &str, urgency: Urgency) -> Option<Arc<LaidWeapon>> {
-        let known = self.shelf.catalog.weapons.contains_key(id);
-        fetch(&self.shelf, &mut self.laid, id, known, urgency, Shelf::load_laid)
+        let known = self.catalog().weapons.contains_key(id);
+        known.then(|| self.loader.fetch(&mut self.laid, id, urgency, Shelf::load_laid))?
     }
 
-    /// Combien de modèles demandés ne sont pas encore là.
+    /// Combien de modèles l'image en cours attend encore.
     pub fn loading(&self) -> usize {
-        fn missing<T>(slots: &HashMap<String, Slot<T>>) -> usize {
-            slots.values().filter(|slot| slot.get().is_none()).count()
-        }
-        missing(&self.bodies) + missing(&self.arms) + missing(&self.held) + missing(&self.laid)
+        let Self { loader, bodies, arms, held, laid } = self;
+        loader.missing(bodies) + loader.missing(arms) + loader.missing(held) + loader.missing(laid)
     }
 
     /// Attend tout ce qui a été demandé.
@@ -195,69 +190,12 @@ impl Library {
 
     /// Ce qui n'a pas pu être lu depuis le dernier appel : des phrases à montrer telles quelles.
     pub fn take_troubles(&self) -> Vec<String> {
-        std::mem::take(&mut *lock(&self.shelf.troubles))
+        self.loader.take_troubles()
     }
-}
-
-/// Ce modèle, s'il est là ; à la première demande, le met sur la liste.
-fn fetch<T: Send + Sync + 'static>(
-    shelf: &Arc<Shelf>,
-    slots: &mut HashMap<String, Slot<T>>,
-    id: &str,
-    known: bool,
-    urgency: Urgency,
-    load: fn(&Shelf, &str) -> Result<T, Error>,
-) -> Option<Arc<T>> {
-    if !known {
-        return None;
-    }
-    if let Some(slot) = slots.get(id) {
-        let loaded = slot.get();
-        if loaded.is_none() {
-            shelf.hurry(Arc::as_ptr(slot).addr(), urgency);
-        }
-        return loaded?.clone();
-    }
-    let slot = Slot::default();
-    slots.insert(id.to_owned(), slot.clone());
-    let (address, id) = (Arc::as_ptr(&slot).addr(), id.to_owned());
-    let load = move |shelf: &Shelf| {
-        let loaded = load(shelf, &id).map_err(|error| lock(&shelf.troubles).push(error.to_string()));
-        let _ = slot.set(loaded.ok().map(Arc::new));
-    };
-    lock(&shelf.waiting).push(Request { slot: address, urgency, load: Box::new(load) });
-    let shelf = shelf.clone();
-    shelf.clone().threads.spawn_fifo(move || shelf.load_next());
-    None
-}
-
-/// Un fil qui se serait arrêté en tenant une liste ne l'aurait pas laissée à moitié écrite.
-fn lock<T>(list: &Mutex<T>) -> MutexGuard<'_, T> {
-    list.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl Shelf {
-    /// Charge le plus pressé de ceux qui attendent ; entre deux aussi pressés, le premier demandé.
-    fn load_next(&self) {
-        let next = {
-            let mut waiting = lock(&self.waiting);
-            let index = (0..waiting.len()).min_by_key(|&index| waiting[index].urgency);
-            index.map(|index| waiting.remove(index))
-        };
-        if let Some(request) = next {
-            (request.load)(self);
-        }
-    }
-
-    /// Un modèle encore sur la liste est maintenant attendu ainsi.
-    fn hurry(&self, slot: usize, urgency: Urgency) {
-        let mut waiting = lock(&self.waiting);
-        if let Some(request) = waiting.iter_mut().find(|request| request.slot == slot) {
-            request.urgency = urgency;
-        }
-    }
-
-    fn load_body(&self, id: &str) -> Result<Body, Error> {
+    fn load_body(&self, id: &str) -> Result<Body, Trouble> {
         let agent = self.catalog.agent(id)?;
         let glb = Glb::open(self.catalog.path(&agent.body.file))?;
         let shape = self.catalog.shape(id)?;
@@ -275,7 +213,7 @@ impl Shelf {
         })
     }
 
-    fn load_arms(&self, id: &str) -> Result<Arms, Error> {
+    fn load_arms(&self, id: &str) -> Result<Arms, Trouble> {
         let model = &self.catalog.agent(id)?.arms;
         let glb = Glb::open(self.catalog.path(&model.file))?;
         let wanted = [first_person::CAMERA_BONE, first_person::WEAPON_BONE];
@@ -285,7 +223,7 @@ impl Shelf {
         Ok(Arms { model, eye, grip })
     }
 
-    fn load_held(&self, id: &str) -> Result<HeldWeapon, Error> {
+    fn load_held(&self, id: &str) -> Result<HeldWeapon, Trouble> {
         let weapon = &self.catalog.weapons[id];
         let held = weapon.held.clone().expect("une arme qui se tient");
         let glb = Glb::open(self.catalog.path(&weapon.model.file))?;
@@ -301,7 +239,7 @@ impl Shelf {
         })
     }
 
-    fn load_laid(&self, id: &str) -> Result<LaidWeapon, Error> {
+    fn load_laid(&self, id: &str) -> Result<LaidWeapon, Trouble> {
         let weapon = &self.catalog.weapons[id];
         let glb = Glb::open(self.catalog.path(&weapon.model.file))?;
         let assembly = assembly::assemble(&self.catalog, &glb, &weapon.model, &[], &[])?;
@@ -315,19 +253,23 @@ impl Shelf {
     }
 
     /// Envoie un modèle et ses matières à la carte graphique.
-    fn send(&self, assembly: Assembly, limit: usize) -> Result<(Arc<Model>, Skin), Error> {
+    fn send(&self, assembly: Assembly, limit: usize) -> Result<(Arc<Model>, Skin), Trouble> {
         let Assembly { rig, mesh, parts, skin } = assembly;
         let names: BTreeSet<&str> = parts.iter().map(|(.., name)| *name).collect();
         let materials = names.into_par_iter().map(|name| Ok((name, self.material(name, limit)?)));
-        let materials: HashMap<&str, _> = materials.collect::<Result<_, Error>>()?;
+        let materials: HashMap<&str, _> = materials.collect::<Result<_, Trouble>>()?;
         let parts = parts.into_iter().map(|(nature, indices, name)| (nature, indices, materials[name].clone()));
-        Ok((Arc::new(Model::new(&self.uploader, rig, &mesh, parts.collect())), skin))
+        Ok((Arc::new(Model::new(&self.uploader, rig, &mesh, parts.collect())?), skin))
     }
 
-    fn material(&self, name: &str, limit: usize) -> Result<Arc<wgpu::BindGroup>, Error> {
-        let slot = lock(&self.materials).entry((name.to_owned(), limit)).or_default().clone();
-        if let Some(material) = slot.get() {
-            return Ok(material.clone());
+    fn material(&self, name: &str, limit: usize) -> Result<Arc<wgpu::BindGroup>, Trouble> {
+        let key = (name.to_owned(), limit);
+        let known = lock(&self.materials).get(&key).and_then(Weak::upgrade);
+        if let Some(material) = known {
+            return Ok(material);
+        }
+        if self.closing.load(Ordering::Relaxed) {
+            return Err(Error::Io { path: self.catalog.path(name), source: ErrorKind::Interrupted.into() }.into());
         }
         let missing = || Error::BadModel {
             path: self.catalog.path("catalog.json"),
@@ -335,6 +277,10 @@ impl Shelf {
         };
         let material = self.catalog.materials.get(name).ok_or_else(missing)?;
         let loaded = Arc::new(material::load(&self.uploader, &self.layouts, &self.catalog, material, limit)?);
-        Ok(slot.get_or_init(|| loaded).clone())
+        // Un autre fil a pu la charger en même temps.
+        let mut materials = lock(&self.materials);
+        let material = materials.get(&key).and_then(Weak::upgrade).unwrap_or(loaded);
+        materials.insert(key, Arc::downgrade(&material));
+        Ok(material)
     }
 }

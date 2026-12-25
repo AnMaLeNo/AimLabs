@@ -36,6 +36,10 @@ impl Home {
         self.root.join("assets/ka")
     }
 
+    pub fn manifest(&self) -> PathBuf {
+        self.root.join("Cargo.toml")
+    }
+
     pub fn bots(&self) -> PathBuf {
         self.root.join("bots")
     }

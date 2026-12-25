@@ -1,5 +1,6 @@
 import type {
   BenchConfig,
+  BenchPlan,
   BehaviorReport,
   BotProgram,
   BotSnapshot,
@@ -17,12 +18,12 @@ import type {
   TrainingStatus,
 } from "../src/api/types.ts";
 import { DEFAULTS } from "../src/domain/bench.ts";
-import { type Author, AUTHORS, evaluate, pastModels, pastRuns, pastSessions, record, REFERENCE_MEASURES, RULES, summarize } from "./archive.ts";
-import { agents, weapons } from "./catalogue.ts";
+import { VERTICAL_FOV } from "../src/domain/plan.ts";
+import { type Author, AUTHORS, bot, evaluate, pastModels, pastRuns, pastSessions, record, REFERENCE_MEASURES, RULES, session, summarize } from "./archive.ts";
+import { readCatalogue } from "./catalogue.ts";
 import { buildLines, connectedLines, defaults, type FakeProgram, fromLab, launchLines, PROGRAMS } from "./programs.ts";
 import { Random } from "./random.ts";
 import { play, type Played } from "./trials.ts";
-import { VERTICAL_FOV } from "./vision.ts";
 
 /** Les états du monde que l'interface doit savoir montrer. */
 export const SCENARIOS = ["vivant", "vide", "a-l-arret", "compile", "en-panne", "epreuve", "sans-jeu", "refus", "entrainement", "verite", "coupe", "code"] as const;
@@ -66,9 +67,12 @@ const SETTINGS: Settings = {
   botParams: {},
 };
 
+const REMOTE_URLS = ["http://192.168.1.10:4646/?code=k3m9x2c7tq4z"];
+
 /** Un jeu et un labo de théâtre : il en répond aux demandes, il en envoie le direct. Rien de tout cela n'est mesuré. */
 export class FakeLab {
   scenario: Scenario = "vivant";
+  readonly #catalogue = readCatalogue();
   #random = new Random(7);
   #settings: Settings = SETTINGS;
   #programs: BotProgram[] = [];
@@ -86,6 +90,7 @@ export class FakeLab {
   #sessions: BehaviorReport[] = [];
   #models: ModelInfo[] = [];
   #training: TrainingStatus | null = null;
+  #remoteUrls: string[] = [];
   #timers = new Set<NodeJS.Timeout>();
   #ticks = 0;
   #send: (message: LiveMessage) => void;
@@ -112,6 +117,7 @@ export class FakeLab {
     this.#log = [];
     this.#bench = null;
     this.#training = null;
+    this.#remoteUrls = REMOTE_URLS;
     this.#ticks = 0;
     const now = Date.now() / 1000;
     this.#runs = scenario === "vide" ? [] : pastRuns(now, this.#random);
@@ -129,7 +135,7 @@ export class FakeLab {
       this.train({ name: "loin-v3", steps: 40_000, from: "loin-v2" });
       for (let step = 0; step < 260; step++) this.#learn();
     }
-    for (const message of this.greeting()) this.#send(message);
+    for (const message of this.greeting(false)) this.#send(message);
   }
 
   tick(): void {
@@ -146,9 +152,10 @@ export class FakeLab {
     this.#send({ kind: "game", snapshot: this.snapshot() });
   }
 
-  /** À l'ouverture du direct : un message de chaque sorte. */
-  greeting(): LiveMessage[] {
+  /** À l'ouverture du direct : un message de chaque sorte, le labo d'abord. */
+  greeting(embedded: boolean): LiveMessage[] {
     return [
+      { kind: "lab", info: this.info(embedded) },
       { kind: "game", snapshot: this.snapshot() },
       { kind: "bots", programs: this.#programs },
       { kind: "botLog", reset: true, lines: this.#log },
@@ -160,11 +167,19 @@ export class FakeLab {
     return {
       version: "0.1.0",
       embedded,
-      agents,
-      weapons,
+      agents: this.#catalogue.agents,
+      weapons: this.#catalogue.weapons,
       dataDir: "/home/antoine/.local/share/aimlabs",
-      remoteUrls: this.#settings.network.remoteLab ? ["http://192.168.1.10:4646/?code=k3m9x2c7tq4z"] : [],
+      remoteUrls: this.#remoteUrls,
     };
+  }
+
+  /** Les portes du réseau s'ouvrent et se ferment un instant après le réglage : le labo se présente alors à nouveau. */
+  #followNetwork(): void {
+    this.#later(300, () => {
+      this.#remoteUrls = this.#settings.network.remoteLab ? REMOTE_URLS : [];
+      this.#send({ kind: "lab", info: this.info(false) });
+    });
   }
 
   get vision() {
@@ -177,7 +192,7 @@ export class FakeLab {
     const wave = Math.sin(this.#ticks / 9) + this.#random.normal(0, 0.4);
     const bot = this.#bot(wave);
     return {
-      settings: this.#settings,
+      settings: this.#inForce(),
       playing: this.#playing,
       view: [1920, 1080],
       gpu: "NVIDIA GeForce RTX 3080",
@@ -189,6 +204,15 @@ export class FakeLab {
       botAddresses: this.#settings.network.remoteBots ? ["192.168.1.10:7777"] : [],
       verticalFov: VERTICAL_FOV,
     };
+  }
+
+  /** Pendant une épreuve, le terrain, la cible et l'arme sont les siens ; ceux de la personne reviennent à la fin. */
+  #inForce(): Settings {
+    if (!this.#bench) return this.#settings;
+    const { kind, target, weapon } = this.#bench.bench;
+    const { range, arena, loadout } = this.#settings;
+    const placed = kind === "situations" ? { stage: "arena" as const, arena: { ...arena, target } } : { stage: "range" as const, range: { ...range, target } };
+    return { ...this.#settings, ...placed, loadout: { ...loadout, weapon } };
   }
 
   #bot(wave: number): BotSnapshot | null {
@@ -223,7 +247,7 @@ export class FakeLab {
       if (this.#bench) throw new Refused("Une épreuve est en cours : arrête-la d’abord.");
       this.#settings = { ...this.#settings, ...change };
     };
-    const frozen = ["reset", "arm", "startBench"].includes(command.do) || (this.#bench?.author !== AUTHORS.human && ["pause", "setBotParam", "resetBotParams"].includes(command.do));
+    const frozen = ["reset", "arm", "startBench"].includes(command.do) || (this.#bench?.author.player.kind !== "human" && ["pause", "setBotParam", "resetBotParams"].includes(command.do));
     if (this.#bench && frozen) throw new Refused("Une épreuve est en cours : arrête-la d’abord.");
     switch (command.do) {
       case "resume":
@@ -236,7 +260,8 @@ export class FakeLab {
         this.play("sans-jeu");
         break;
       case "setStage":
-        return set({ stage: command.with });
+        set({ stage: command.with });
+        return this.#endSession();
       case "setRange":
         return set({ range: command.with });
       case "setArena":
@@ -250,9 +275,10 @@ export class FakeLab {
       case "setDisplay":
         return set({ display: command.with });
       case "setNetwork":
-        return set({ network: command.with });
+        set({ network: command.with });
+        return this.#followNetwork();
       case "setRecording":
-        if (!command.with) this.#recording = null;
+        if (!command.with) this.#endSession();
         return set({ recording: command.with });
       case "reset":
         this.#stats = { shots: 0, hits: 0, headshots: 0, kills: 0 };
@@ -270,7 +296,7 @@ export class FakeLab {
       case "startBench": {
         const { bench, oracle } = command.with;
         const author = this.#author(bench, oracle);
-        this.#bench = { bench, author, played: play(bench, author.skill, this.#random), done: 0, clock: 0, fromInterface: !this.#playing };
+        this.#bench = { bench, author, played: play(bench, author.skill, null, this.#random), done: 0, clock: 0, fromInterface: !this.#playing };
         this.#playing = true;
         break;
       }
@@ -280,14 +306,60 @@ export class FakeLab {
     }
   }
 
+  /** Changer de terrain, ou ne plus enregistrer, finit la partie : elle est jugée et annoncée. Trop courte, elle est oubliée. */
+  #endSession(): void {
+    const seconds = this.#recording ?? 0;
+    this.#recording = null;
+    if (seconds < 3) return;
+    const { stage, loadout } = this.#settings;
+    const played = session({ days: 0, minutes: seconds / 60, stage: stage === "range" ? "range" : "arena", weapon: loadout.weapon, bot: this.#connected ? (this.#running?.program.name ?? null) : null, presses: 60 }, Date.now() / 1000, this.#random);
+    this.#sessions = [played, ...this.#sessions];
+    this.#later(400, () => this.#send({ kind: "sessionSaved", session: played.session }));
+  }
+
+  // ---------------------------------------------------------------------------------------------- les épreuves
+
+  /** Le vrai plan est calculé par `core`. Ici, un compte juste, une durée à la louche, et ses refus les plus courants. */
+  plan(bench: BenchConfig): BenchPlan {
+    const refuse = (message: string) => {
+      throw new Refused(message, 422);
+    };
+    switch (bench.kind) {
+      case "crossing": {
+        const { distances, heights, speeds } = bench;
+        if (distances.length === 0 || heights.length === 0) refuse("Choisis au moins une distance et une hauteur de visée.");
+        if (speeds.kind === "limit" && speeds.slowest >= speeds.fastest) refuse("La vitesse la plus lente doit rester sous la plus rapide.");
+        const trials = distances.length * heights.length * speeds.passes;
+        return { trials, seconds: 3 + trials * (bench.success === "seen" ? 0.7 : 1.8) };
+      }
+      case "situations": {
+        const trials = bench.cases.length * bench.trials;
+        if (trials === 0) refuse("Choisis au moins une situation et un essai.");
+        return { trials, seconds: 3 + trials * 2.7 };
+      }
+      case "aim": {
+        const trials = bench.acquisitions + bench.trackingSpeeds.length;
+        if (trials === 0) refuse("Choisis au moins une apparition, ou une vitesse de suivi.");
+        if (bench.distances.length === 0) refuse("Choisis au moins une distance.");
+        return { trials, seconds: 3 + bench.acquisitions * 1.85 + bench.trackingSpeeds.length * (2.75 + bench.trackingSeconds) };
+      }
+    }
+  }
+
   /** Viser, une personne le fait aussi ; tirer sans viser est l'affaire d'un bot, on l'attend. */
   #author(bench: BenchConfig, oracle: boolean): Author {
-    return oracle ? AUTHORS.oracle : bench.kind === "aim" && !this.#connected ? AUTHORS.human : AUTHORS.tireur3;
+    return oracle ? AUTHORS.oracle : bench.kind === "aim" && !this.#connected ? AUTHORS.human : this.#botAuthor();
+  }
+
+  /** Le bot connecté, avec les réglages du moment ; tous valent le meilleur Tireur. */
+  #botAuthor(): Author {
+    const id = this.#running?.program.id ?? "tireur";
+    return { ...AUTHORS.tireur3, ...bot(id, "0.3.0", this.#values) };
   }
 
   /** Celui qui passe l'épreuve n'est pas là. */
   get #missing(): boolean {
-    return this.#bench?.author === AUTHORS.tireur3 && !this.#connected;
+    return this.#bench?.author.player.kind === "bot" && !this.#connected;
   }
 
   #benchSnapshot(): GameSnapshot["bench"] {
@@ -321,7 +393,8 @@ export class FakeLab {
     const { bench, author, fromInterface } = this.#bench;
     this.#bench = null;
     this.#playing = !fromInterface;
-    const run = record(author, bench, Math.round(Date.now() / 1000), 60, this.#random, { interrupted, rules: this.#settings.rules });
+    const player = author.player.kind === "bot" ? this.#botAuthor() : author;
+    const run = record(player, bench, Math.round(Date.now() / 1000), 60, this.#random, { interrupted, rules: this.#settings.rules });
     this.#runs = [run, ...this.#runs];
     this.#send({ kind: "runSaved", run: summarize(run) });
   }
@@ -424,7 +497,12 @@ export class FakeLab {
   }
 
   chooseReference(ids: string[]): Reference {
-    this.#sessions = this.#sessions.map((report) => ({ ...report, session: { ...report.session, inReference: ids.includes(report.session.id) } }));
+    const before = this.#sessions;
+    this.#sessions = before.map((report) => ({ ...report, session: { ...report.session, inReference: ids.includes(report.session.id) } }));
+    // Celles que ce choix change s'annoncent une par une, comme quand le vrai labo les juge à nouveau.
+    this.#sessions.forEach(({ session: next }, index) => {
+      if (next.inReference !== before[index]?.session.inReference) this.#send({ kind: "sessionSaved", session: next });
+    });
     return this.reference();
   }
 

@@ -4,12 +4,12 @@ import type { AimResult } from "../../api/types";
 import { Figure } from "../../charts/Figure";
 import { ticks } from "../../charts/scale";
 import { Sheet, SheetLegend } from "../../charts/Sheet";
-import { acquisitionDomain, acquisitionRows, sortedTracking, summarizeAim } from "../../domain/aim";
+import { acquisitionDomain, acquisitionRows, edgeOfSight, lostSentence, sortedTracking, summarizeAim } from "../../domain/aim";
 import { fixed, metres, ms, percent, plain, withUnit } from "../../domain/format";
 import { ZONE_NAMES } from "../../domain/passes";
 import { Meter } from "../../ui/Meter";
 
-export function AimView({ result }: { result: AimResult }) {
+export function AimView({ result, sight }: { result: AimResult; sight: number | null }) {
   const both = result.acquisitions.length > 0 && result.tracking.length > 0;
   return (
     <>
@@ -17,7 +17,7 @@ export function AimView({ result }: { result: AimResult }) {
         {both ? "La note est la moyenne de deux parts de temps : celle qu’on retire à une cible qui apparaît, et celle qu’on passe sur une cible qu’on suit." : "La note est la part de temps ci-dessous."}
       </p>
       <div className="grid items-start gap-x-10 gap-y-8 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
-        {result.acquisitions.length > 0 && <Acquisitions result={result} />}
+        {result.acquisitions.length > 0 && <Acquisitions result={result} sight={sight} />}
         {result.tracking.length > 0 && <TrackingTable result={result} />}
       </div>
     </>
@@ -36,20 +36,21 @@ function Part({ id, title, share }: { id: string; title: string; share: number |
   );
 }
 
-function Acquisitions({ result }: { result: AimResult }) {
+function Acquisitions({ result, sight }: { result: AimResult; sight: number | null }) {
   const [story, setStory] = useState<string | null>(null);
-  const { reach, hit, lost, count, denied } = summarizeAim(result);
+  const summary = summarizeAim(result, sight);
+  const { reach, hit, denied } = summary;
   const domain = acquisitionDomain([result]);
+  const edge = edgeOfSight(result.acquisitions, sight);
   return (
     <section aria-labelledby="acquisitions">
       <Part id="acquisitions" title="Rejoindre la cible" share={denied} />
       <p className="mb-2 text-sm text-ink-2">
         Une cible reste deux secondes si rien ne la touche ; la part est ce qu’on lui en retire.{" "}
-        {reach === null
-          ? `Le réticule n’a rejoint aucune des ${count} apparitions.`
-          : `Une fois sur deux, le réticule est dessus en moins de ${ms(reach)}${hit === null ? "" : ` et la balle la touche en moins de ${ms(hit)}`}.${lost > 0 ? ` ${lost} sur ${count} n’ont jamais été rejointes.` : ""}`}
+        {reach !== null && `Une fois sur deux, le réticule est dessus en moins de ${ms(reach)}${hit === null ? "" : ` et la balle la touche en moins de ${ms(hit)}`}. `}
+        {lostSentence(summary, sight)}
       </p>
-      <SheetLegend items={["reach", "hit", "head"]} />
+      <SheetLegend items={["reach", "hit", "head", ...(edge === undefined ? [] : ["limit" as const])]} names={{ limit: "bord de ce que le bot regardait" }} />
       <Figure
         className="mt-3"
         title="Fiche des apparitions"
@@ -69,7 +70,8 @@ function Acquisitions({ result }: { result: AimResult }) {
       >
         <Sheet
           label="Apparitions"
-          rows={acquisitionRows(result.acquisitions)}
+          rows={acquisitionRows(result.acquisitions, sight)}
+          limit={edge === undefined ? undefined : { at: edge, low: edge, high: edge }}
           domain={domain}
           marks={ticks(domain[0], domain[1], 6).map((at) => ({ at, text: at === 0 ? "apparaît" : `${plain(at)} ms` }))}
           heads={["où", "touchée à"]}
@@ -84,7 +86,7 @@ function Acquisitions({ result }: { result: AimResult }) {
 function TrackingTable({ result }: { result: AimResult }) {
   return (
     <section aria-labelledby="tracking">
-      <Part id="tracking" title="Rester dessus" share={summarizeAim(result).onTarget} />
+      <Part id="tracking" title="Rester dessus" share={summarizeAim(result, null).onTarget} />
       <p className="mb-2 text-sm text-ink-2">La part du temps où le réticule est sur une cible qui change de sens sans prévenir, et de combien il s’écarte de l’axe du corps.</p>
       <table className="tabular w-full text-sm">
         <thead>

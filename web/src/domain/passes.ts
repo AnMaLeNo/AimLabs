@@ -50,6 +50,7 @@ export function passRows(series: CrossingSeries, view: PassView): SheetRow[] {
         seen: pass.seen.map((span) => moveSpan(span, move)),
         marks,
         note: noteOf(pass),
+        remark: null,
         story: storyOf(pass, index),
       };
     });

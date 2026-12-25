@@ -123,7 +123,7 @@ impl Default for CrossingConfig {
     fn default() -> Self {
         Self {
             success: CrossingSuccess::OneBullet,
-            speeds: CrossingSpeeds::Limit { passes: 24, slowest: 0.5, fastest: 100.0 },
+            speeds: CrossingSpeeds::Limit { passes: 24, slowest: 0.5, fastest: 400.0 },
             distances: vec![5.0, 10.0, 20.0, 30.0],
             heights: vec![AimHeight::Chest],
             target: "jett".into(),
@@ -159,7 +159,7 @@ pub enum CrossingSpeeds {
 
 impl CrossingSpeeds {
     /// Passages par distance et par hauteur.
-    pub(crate) fn passes(&self) -> u32 {
+    pub fn passes(&self) -> u32 {
         match self {
             Self::Limit { passes, .. } | Self::Fixed { passes, .. } => *passes,
         }

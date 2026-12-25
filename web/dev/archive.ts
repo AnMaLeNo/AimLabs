@@ -8,6 +8,7 @@ import type {
   MeasureReference,
   ModelInfo,
   ParamValue,
+  PlayerSummary,
   Run,
   RunPlayer,
   Rules,
@@ -15,6 +16,8 @@ import type {
   SessionSummary,
 } from "../src/api/types.ts";
 import { DEFAULTS, withPreset } from "../src/domain/bench.ts";
+import { sightOf } from "../src/domain/plan.ts";
+import { defaults, PROGRAMS } from "./programs.ts";
 import { play, type Skill } from "./trials.ts";
 import type { Random } from "./random.ts";
 
@@ -30,37 +33,58 @@ const LATENCY = (think: number, transport: number): Latency => {
   return { capture, think, transport, total, totalP90: total * 1.24 };
 };
 
+const SCREEN: [number, number] = [1920, 1080];
+/** Les lignes que les règles laissent à l'image d'un bot (`VisionLimit`). */
+const LINES = { native: 1080, low: 360, tiny: 180 };
+
 export interface Author {
   player: RunPlayer;
+  /** Côté du carré que regarde un bot, en pixels. */
+  region: number | null;
   skill: Skill;
   latency: Latency | null;
 }
 
-const bot = (name: string, version: string, params: Record<string, ParamValue>, remote = false): RunPlayer => ({ kind: "bot", name, version, params, remote });
-
-const TIREUR = { zone: "body", anticipate: true, confidence: 0.5, margin: 0.6, settle: 0, single: true, model: "n", draw: true };
+/** Un des programmes du faux labo, dans une version et avec des réglages à lui. */
+export function bot(id: string, version: string, change: Record<string, ParamValue> = {}, remote = false): Pick<Author, "player" | "region"> {
+  const found = PROGRAMS.find(({ program }) => program.id === id);
+  if (!found) throw new Error(`Pas de programme « ${id} »`);
+  const { program, params, region } = found;
+  return { player: { kind: "bot", name: program.name, version, params, values: { ...defaults(params), ...change }, remote }, region };
+}
 
 export const AUTHORS = {
-  tireur1: { player: bot("Tireur", "0.1.0", { ...TIREUR, anticipate: false, model: "s" }), skill: { delay: 16.5, jitter: 3.4, sight: 0.8, turn: 90 }, latency: LATENCY(5.2, 0.4) },
-  tireur2: { player: bot("Tireur", "0.2.0", { ...TIREUR, anticipate: false }), skill: { delay: 10.2, jitter: 2.1, sight: 0.84, turn: 90 }, latency: LATENCY(1.9, 0.4) },
-  tireur3: { player: bot("Tireur", "0.3.0", TIREUR), skill: { delay: 7.1, jitter: 1.3, sight: 0.9, turn: 90 }, latency: LATENCY(1.7, 0.4) },
-  prudent: { player: bot("Tireur", "0.3.0", { ...TIREUR, confidence: 0.75, margin: 0.4 }), skill: { delay: 8.2, jitter: 1.1, sight: 0.66, turn: 90 }, latency: LATENCY(1.7, 0.4) },
-  loin: { player: bot("Tireur", "0.3.0", TIREUR, true), skill: { delay: 11.4, jitter: 2.8, sight: 0.88, turn: 90 }, latency: LATENCY(2.4, 3.1) },
-  viseur: { player: bot("Viseur", "0.2.0", { smoothing: 0.35, zone: "head", lead: true }), skill: { delay: 14, jitter: 3, sight: 0.92, turn: 420 }, latency: LATENCY(4.1, 0.5) },
-  couleur: { player: bot("Couleur", "0.1.0", { hue: 24 }), skill: { delay: 27, jitter: 7, sight: 0.55, turn: 240 }, latency: LATENCY(9.8, 0.4) },
-  human: { player: { kind: "human" }, skill: { delay: 62, jitter: 30, sight: 0.75, turn: 130 }, latency: null },
-  oracle: { player: { kind: "oracle" }, skill: { delay: 1.2, jitter: 0.1, sight: 1, turn: 2000 }, latency: null },
+  tireur1: { ...bot("tireur", "0.1.0", { anticipate: false, model: "s" }), skill: { delay: 16.5, jitter: 3.4, sight: 0.8, turn: 90 }, latency: LATENCY(5.2, 0.4) },
+  tireur2: { ...bot("tireur", "0.2.0", { anticipate: false }), skill: { delay: 10.2, jitter: 2.1, sight: 0.84, turn: 90 }, latency: LATENCY(1.9, 0.4) },
+  tireur3: { ...bot("tireur", "0.3.0"), skill: { delay: 7.1, jitter: 1.3, sight: 0.9, turn: 90 }, latency: LATENCY(1.7, 0.4) },
+  prudent: { ...bot("tireur", "0.3.0", { confidence: 0.75, margin: 0.4 }), skill: { delay: 8.2, jitter: 1.1, sight: 0.66, turn: 90 }, latency: LATENCY(1.7, 0.4) },
+  loin: { ...bot("tireur", "0.3.0", {}, true), skill: { delay: 11.4, jitter: 2.8, sight: 0.88, turn: 90 }, latency: LATENCY(2.4, 3.1) },
+  viseur: { ...bot("viseur", "0.2.0"), skill: { delay: 14, jitter: 3, sight: 0.92, turn: 420 }, latency: LATENCY(4.1, 0.5) },
+  couleur: { ...bot("couleur", "0.1.0"), skill: { delay: 27, jitter: 7, sight: 0.55, turn: 240 }, latency: LATENCY(9.8, 0.4) },
+  human: { player: { kind: "human" }, region: null, skill: { delay: 62, jitter: 30, sight: 0.75, turn: 130 }, latency: null },
+  oracle: { player: { kind: "oracle" }, region: null, skill: { delay: 1.2, jitter: 0.1, sight: 1, turn: 2000 }, latency: null },
 } satisfies Record<string, Author>;
 
 export function record(author: Author, bench: BenchConfig, startedAt: number, seconds: number, random: Random, change: Partial<Run> & { rules?: Rules } = {}): Run {
-  const { result, headline } = play(bench, author.skill, random);
   const { rules = RULES, ...rest } = change;
+  const square = (side: number): [number, number] => [side, side];
+  const region = author.region === null ? null : square(author.region);
+  const { result, headline } = play(bench, author.skill, sightOf({ region, view: SCREEN }), random);
   return {
     id: new Date(startedAt * 1000).toISOString().slice(0, 19).replaceAll(":", "-"),
     startedAt,
     seconds,
     player: author.player,
-    conditions: { gameVersion: "0.1.0", rules, view: [1920, 1080], gpu: "NVIDIA GeForce RTX 3080", fps: random.between(396, 428), latency: author.latency },
+    conditions: {
+      gameVersion: "0.1.0",
+      rules,
+      view: SCREEN,
+      gpu: "NVIDIA GeForce RTX 3080",
+      fps: random.between(396, 428),
+      region,
+      image: author.region === null ? null : square(Math.round((author.region * LINES[rules.vision]) / SCREEN[1])),
+      latency: author.latency,
+    },
     bench,
     result,
     headline,
@@ -71,7 +95,8 @@ export function record(author: Author, bench: BenchConfig, startedAt: number, se
 
 export function summarize(run: Run): RunSummary {
   const { id, startedAt, seconds, player, conditions, bench, headline, interrupted } = run;
-  return { id, startedAt, seconds, player, rules: conditions.rules, bench, headline, interrupted };
+  const who: PlayerSummary = player.kind === "bot" ? { kind: "bot", name: player.name, version: player.version, remote: player.remote } : player;
+  return { id, startedAt, seconds, player: who, rules: conditions.rules, bench, headline, interrupted };
 }
 
 export function pastRuns(now: number, random: Random): Run[] {
@@ -137,7 +162,7 @@ const MACHINE: Record<MeasureId, number> = {
   slowDown: 0.94,
 };
 
-interface SessionSeed {
+export interface SessionSeed {
   days: number;
   minutes: number;
   stage: "arena" | "range";
@@ -157,41 +182,42 @@ const SESSIONS: SessionSeed[] = [
   { days: 4.6, minutes: 4.4, stage: "range", weapon: "classic", bot: "Couleur", presses: 39 },
 ];
 
-export function pastSessions(now: number, random: Random): BehaviorReport[] {
-  return SESSIONS.map((seed) => {
-    const startedAt = Math.round(now - seed.days * DAY);
-    const machine = seed.bot !== null;
-    const few = seed.presses < 5;
-    const appearances = Math.round(seed.presses * (seed.stage === "arena" ? 1.15 : 0.2));
-    const hit = few ? 2 : Math.round(appearances * (machine ? 0.93 : 0.74));
-    const prefired = few ? 0 : Math.round(hit * (machine ? 0 : 0.05));
-    const delaysMs = Array.from({ length: Math.max(0, hit - prefired) }, () => (machine ? Math.max(18, random.normal(seed.bot === "Couleur" ? 128 : 74, 21)) : Math.max(92, random.normal(238, 46))));
-    const share = (keep: (delay: number) => boolean) => delaysMs.filter(keep).length / Math.max(1, delaysMs.length);
-    const impossible = share((delay) => delay < 100);
-    const doubtful = share((delay) => delay >= 100 && delay < 150);
-    const score = few ? null : 100 * Math.max(0, 1 - impossible - 0.5 * doubtful);
-    const measures: Measure[] = (Object.keys(HUMAN) as MeasureId[]).map((id) => {
-      const reference = HUMAN[id];
-      const most = id === "pressesOnTarget" ? 1 : Infinity;
-      const value = few ? null : Math.min(most, machine ? MACHINE[id] * random.between(0.9, 1.1) : Math.max(0, random.normal(reference.median, reference.spread * 0.75)));
-      return { id, value, reference, deviation: value === null ? null : (value - reference.median) / reference.spread };
-    });
-    const away = measures.flatMap(({ deviation }) => (deviation === null ? [] : [Math.min(25, deviation ** 2)]));
-    const likeness = few ? null : 100 * Math.exp(-Math.max(0, away.reduce((sum, value) => sum + value, 0) / away.length - 1) / 2);
-    const session: SessionSummary = {
-      id: new Date(startedAt * 1000).toISOString().slice(0, 19).replaceAll(":", "-"),
-      startedAt,
-      seconds: seed.minutes * 60,
-      stage: seed.stage,
-      weapon: seed.weapon,
-      bot: seed.bot,
-      shots: Math.round(seed.presses * 1.4),
-      hits: Math.round(seed.presses * (machine ? 1.2 : 0.8)),
-      score: score === null || likeness === null ? null : (score * likeness) / 100,
-      inReference: seed.inReference ?? false,
-    };
-    return { session, reactions: { appearances, hit, prefired, delaysMs, impossible, doubtful, score }, measures, likeness };
+export const pastSessions = (now: number, random: Random): BehaviorReport[] => SESSIONS.map((seed) => session(seed, now, random));
+
+/** Une partie jouée il y a `seed.days` jours, et ce que son analyse en dit. */
+export function session(seed: SessionSeed, now: number, random: Random): BehaviorReport {
+  const startedAt = Math.round(now - seed.days * DAY);
+  const machine = seed.bot !== null;
+  const few = seed.presses < 5;
+  const appearances = Math.round(seed.presses * (seed.stage === "arena" ? 1.15 : 0.2));
+  const hit = few ? 2 : Math.round(appearances * (machine ? 0.93 : 0.74));
+  const prefired = few ? 0 : Math.round(hit * (machine ? 0 : 0.05));
+  const delaysMs = Array.from({ length: Math.max(0, hit - prefired) }, () => (machine ? Math.max(18, random.normal(seed.bot === "Couleur" ? 128 : 74, 21)) : Math.max(92, random.normal(238, 46))));
+  const share = (keep: (delay: number) => boolean) => delaysMs.filter(keep).length / Math.max(1, delaysMs.length);
+  const impossible = share((delay) => delay < 100);
+  const doubtful = share((delay) => delay >= 100 && delay < 150);
+  const score = few ? null : 100 * Math.max(0, 1 - impossible - 0.5 * doubtful);
+  const measures: Measure[] = (Object.keys(HUMAN) as MeasureId[]).map((id) => {
+    const reference = HUMAN[id];
+    const most = id === "pressesOnTarget" ? 1 : Infinity;
+    const value = few ? null : Math.min(most, machine ? MACHINE[id] * random.between(0.9, 1.1) : Math.max(0, random.normal(reference.median, reference.spread * 0.75)));
+    return { id, value, reference, deviation: value === null ? null : (value - reference.median) / reference.spread };
   });
+  const away = measures.flatMap(({ deviation }) => (deviation === null ? [] : [Math.min(25, deviation ** 2)]));
+  const likeness = few ? null : 100 * Math.exp(-Math.max(0, away.reduce((sum, value) => sum + value, 0) / away.length - 1) / 2);
+  const summary: SessionSummary = {
+    id: new Date(startedAt * 1000).toISOString().slice(0, 19).replaceAll(":", "-"),
+    startedAt,
+    seconds: seed.minutes * 60,
+    stage: seed.stage,
+    weapon: seed.weapon,
+    bot: seed.bot,
+    shots: Math.round(seed.presses * 1.4),
+    hits: Math.round(seed.presses * (machine ? 1.2 : 0.8)),
+    score: score === null || likeness === null ? null : (score * likeness) / 100,
+    inReference: seed.inReference ?? false,
+  };
+  return { session: summary, reactions: { appearances, hit, prefired, delaysMs, impossible, doubtful, score }, measures, likeness };
 }
 
 export const REFERENCE_MEASURES = HUMAN;

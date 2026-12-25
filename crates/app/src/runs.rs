@@ -1,6 +1,8 @@
 //! Les résultats, au terminal.
 
-use aimlabs_core::bench::{BenchConfig, BenchResult, CrossingSeries, CrossingSpeeds, Headline, HeadlineUnit};
+use aimlabs_core::bench::{
+    AimHeight, BenchConfig, BenchResult, Case, CrossingSeries, CrossingSpeeds, Headline, HeadlineUnit,
+};
 use aimlabs_core::run::{PlayerSummary, Run, RunSummary};
 use anyhow::Context;
 use clap::Args;
@@ -49,9 +51,11 @@ pub fn print(run: &Run) {
     let [width, height] = conditions.view;
     println!("  {width}×{height} à {:.0} images/s, {}", conditions.fps, conditions.gpu);
     if let Some(latency) = conditions.latency {
+        let [total, capture, transport, think, most] =
+            [latency.total, latency.capture, latency.transport, latency.think, latency.total_p90]
+                .map(|ms| decimal(ms, 2));
         println!(
-            "  latence {:.2} ms (capture {:.2}, transport {:.2}, réflexion {:.2}), neuf fois sur dix sous {:.2}",
-            latency.total, latency.capture, latency.transport, latency.think, latency.total_p90
+            "  latence {total} ms (capture {capture}, transport {transport}, réflexion {think}), neuf fois sur dix sous {most}"
         );
     }
     if conditions.rules.truth {
@@ -66,8 +70,9 @@ pub fn print(run: &Run) {
                 let trials: Vec<_> = result.trials.iter().filter(|trial| trial.case == case).collect();
                 let succeeded = trials.iter().filter(|trial| trial.success).count();
                 let delay = median(trials.iter().filter_map(|trial| trial.on_to_hit_ms));
-                let delay = delay.map_or(String::new(), |ms| format!(", {ms:.1} ms après que le réticule est dessus"));
-                println!("  {case:?} : {succeeded} sur {}{delay}", trials.len());
+                let delay = delay
+                    .map_or(String::new(), |ms| format!(", {} ms après que le réticule est dessus", decimal(ms, 1)));
+                println!("  {} : {succeeded} sur {}{delay}", case_name(case), trials.len());
             }
         }
         BenchResult::Aim(result) => {
@@ -78,8 +83,8 @@ pub fn print(run: &Run) {
             for tracking in &result.tracking {
                 println!(
                     "  suivi à {} m/s et {} m : sur la cible {:.0} % du temps",
-                    tracking.speed,
-                    tracking.distance,
+                    decimal(tracking.speed, 0),
+                    decimal(tracking.distance, 0),
                     100.0 * tracking.on_target
                 );
             }
@@ -91,16 +96,25 @@ fn print_series(series: &CrossingSeries) {
     let CrossingSeries { height, distance, limit, passes, .. } = series;
     let succeeded = passes.iter().filter(|pass| pass.success).count();
     let limit = limit.map_or(String::new(), |limit| {
-        format!("limite {:.1} m/s (entre {:.1} et {:.1}), ", limit.value, limit.low, limit.high)
+        let [value, low, high] = [limit.value, limit.low, limit.high].map(|speed| decimal(speed, 1));
+        format!("limite {value} m/s (entre {low} et {high}), ")
     });
-    println!("  {distance} m, {height:?} : {limit}{succeeded} réussis sur {}", passes.len());
+    let plural = if succeeded > 1 { "s" } else { "" };
+    let distance = decimal(*distance, 0);
+    println!("  {distance} m, {} : {limit}{succeeded} réussi{plural} sur {}", height_name(*height), passes.len());
 }
 
 fn figure(headline: &Headline) -> String {
     match headline.unit {
-        HeadlineUnit::MetresPerSecond => format!("{:.1} m/s", headline.value),
+        HeadlineUnit::MetresPerSecond => format!("{} m/s", decimal(headline.value as f32, 1)),
         HeadlineUnit::Share => format!("{:.0} %", 100.0 * headline.value),
     }
+}
+
+/// Un nombre écrit à la française. Ce qui n'est pas entier garde au moins une décimale.
+fn decimal(value: f32, digits: usize) -> String {
+    let digits = if value.fract() == 0.0 { digits } else { digits.max(1) };
+    format!("{value:.digits$}").replace('.', ",")
 }
 
 fn bench_name(bench: &BenchConfig) -> &'static str {
@@ -122,8 +136,46 @@ fn player_name(player: &PlayerSummary) -> &str {
     }
 }
 
+fn height_name(height: AimHeight) -> &'static str {
+    match height {
+        AimHeight::Head => "tête",
+        AimHeight::Chest => "poitrine",
+        AimHeight::Pelvis => "bassin",
+        AimHeight::Knees => "genoux",
+        AimHeight::Feet => "pieds",
+    }
+}
+
+/// Les noms de l'interface (`CASE_TEXTS`, dans `web/src/domain/bench.ts`).
+fn case_name(case: Case) -> &'static str {
+    match case {
+        Case::FlickSide => "Apparition de côté",
+        Case::PeekHeld => "Sortie de mur attendue",
+        Case::CrossHeld => "Passage gardé",
+        Case::PeekOtherFar => "Sortie de mur, quelqu'un au loin",
+        Case::PeekOtherNear => "Sortie de mur, quelqu'un à côté",
+        Case::Sweep => "Balayage régulier",
+        Case::SweepRamp => "Balayage qui change d'allure",
+        Case::FlickThrough => "Coup de souris qui traverse",
+        Case::PeekFar => "Sortie de mur à 30 m",
+        Case::FlickFar => "Apparition de côté à 30 m",
+    }
+}
+
 fn median(values: impl Iterator<Item = f32>) -> Option<f32> {
     let mut values: Vec<_> = values.collect();
     values.sort_by(f32::total_cmp);
     values.get(values.len() / 2).copied()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_number_is_written_the_french_way() {
+        assert_eq!(decimal(108.84, 1), "108,8");
+        assert_eq!(decimal(5.0, 0), "5");
+        assert_eq!(decimal(7.5, 0), "7,5");
+    }
 }
