@@ -8,6 +8,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use aimlabs_detector::Card;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
@@ -33,6 +34,33 @@ pub struct ModelHeader {
     pub parameters: f32,
     pub steps: u32,
     pub evaluation: Vec<EvaluationRow>,
+}
+
+impl From<&Card> for ModelHeader {
+    fn from(card: &Card) -> Self {
+        Self {
+            created_at: card.created_at,
+            parameters: card.parameters(),
+            steps: card.steps,
+            evaluation: card.evaluation.iter().map(EvaluationRow::from).collect(),
+        }
+    }
+}
+
+impl From<&aimlabs_detector::EvaluationRow> for EvaluationRow {
+    fn from(row: &aimlabs_detector::EvaluationRow) -> Self {
+        let &aimlabs_detector::EvaluationRow {
+            from_metres,
+            to_metres,
+            found,
+            head_error,
+            head_recall,
+            head_false,
+            body_recall,
+            body_false,
+        } = row;
+        Self { from_metres, to_metres, found, head_error, head_recall, head_false, body_recall, body_false }
+    }
 }
 
 /// Une ligne de la sortie de l'entraînement, en JSON. Ce qu'il écrit d'autre, et sur sa sortie d'erreur, ne sert qu'à

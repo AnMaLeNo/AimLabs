@@ -10,6 +10,8 @@ publish.workspace = true
 aimlabs-assets.workspace = true
 aimlabs-bridge.workspace = true
 aimlabs-core.workspace = true
+# Seulement de quoi lire les modèles : les moteurs tireraient Burn et CUDA dans le jeu.
+aimlabs-detector = { path = "../detector", default-features = false }
 aimlabs-game.workspace = true
 aimlabs-lab.workspace = true
 anyhow = "1"
