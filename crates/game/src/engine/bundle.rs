@@ -11,6 +11,10 @@ use bevy::render::renderer::{PendingCommandBuffers, RenderGraph, RenderGraphSyst
 use bevy::render::{Render, RenderApp, RenderSystems};
 use wgpu::CommandBuffer;
 
+/// Sur une puce Apple, c'est la carte graphique qu'on attend : elle reçoit l'image dès que Bevy l'a préparée, la découpe
+/// ensuite. Mesuré : grouper lui ferait perdre 0,02 ms, et un envoi de plus ne lui coûte rien.
+const BUNDLES: bool = !cfg!(target_os = "macos");
+
 /// Ce que Bevy a préparé, pas encore envoyé.
 #[derive(Resource, Default)]
 struct Held(Vec<CommandBuffer>);
@@ -19,7 +23,9 @@ struct Held(Vec<CommandBuffer>);
 pub fn hold(app: &mut App) {
     let render = app.sub_app_mut(RenderApp);
     render.init_resource::<Held>();
-    render.add_systems(RenderGraph, keep.after(RenderGraphSystems::Render).before(RenderGraphSystems::Submit));
+    if BUNDLES {
+        render.add_systems(RenderGraph, keep.after(RenderGraphSystems::Render).before(RenderGraphSystems::Submit));
+    }
     let removed = render.world_mut().schedule_scope(Render, |world, schedule| {
         schedule.remove_systems_in_set(render_system, world, ScheduleCleanupPolicy::RemoveSystemsOnly)
     });
