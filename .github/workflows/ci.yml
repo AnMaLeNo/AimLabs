@@ -1,0 +1,75 @@
+name: Vérifier et construire
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  interface:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: interface
+          path: web/dist
+
+  verifier:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup show
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # Les tests qui demandent une carte graphique sont ignorés d'office.
+      - run: cargo test --workspace --locked
+
+  # Le jeu, ses bots et le détecteur, pour chaque système : à poser à la racine d'un clone, à côté de assets/ et bots/.
+  construire:
+    needs: interface
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: linux, runner: ubuntu-24.04 }
+          - { system: windows, runner: windows-2025 }
+          - { system: macos, runner: macos-15 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup show
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/download-artifact@v8
+        with:
+          name: interface
+          path: web/dist
+      - run: cargo build --release --workspace --locked
+      - uses: actions/upload-artifact@v7
+        with:
+          name: aimlabs-${{ matrix.system }}
+          path: |
+            target/release/aimlabs
+            target/release/aimlabs.exe
+          if-no-files-found: error

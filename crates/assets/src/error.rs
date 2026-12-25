@@ -5,15 +5,15 @@ use std::path::PathBuf;
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(
-        "Il n'y a pas de catalogue des modèles dans {0}. Lance `aimlabs assets fetch` pour télécharger les personnages \
+        "Il n'y a pas de catalogue des modèles dans {0}. Lance `aimlabs fetch-assets` pour télécharger les personnages \
          et les armes."
     )]
     NoCatalog(PathBuf),
-    #[error("Le catalogue des modèles {path} est illisible ({source}). Refais-le avec `aimlabs assets fetch`.")]
+    #[error("Le catalogue des modèles {path} est illisible ({source}). Refais-le avec `aimlabs fetch-assets`.")]
     BadCatalog { path: PathBuf, source: serde_json::Error },
     #[error("Personnage inconnu : « {0} ».")]
     UnknownAgent(String),
-    #[error("Le modèle {path} ne peut pas servir : {reason}. Supprime ce fichier et relance `aimlabs assets fetch`.")]
+    #[error("Le modèle {path} ne peut pas servir : {reason}. Supprime ce fichier et relance `aimlabs fetch-assets`.")]
     BadModel { path: PathBuf, reason: String },
     #[error("{path} : {source}")]
     Io { path: PathBuf, source: io::Error },
