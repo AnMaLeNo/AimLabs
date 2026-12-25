@@ -12,7 +12,7 @@ use serde::Deserialize;
 use super::client::{self, Client};
 use super::{Shared, State};
 use crate::buffers::lock;
-use crate::wire::{self, ALIVE_PERIOD, Goodbye, Hello, Kind, PROTOCOL, SILENCE, Welcome, is_remote};
+use crate::wire::{self, ALIVE_PERIOD, Goodbye, Hello, Kind, PROTOCOL, SILENCE, Side, Welcome, is_remote};
 
 /// Le temps qu'a un visiteur pour se présenter.
 const HELLO_TIME: Duration = Duration::from_secs(2);
@@ -68,10 +68,7 @@ fn listen(port: u16, remote: bool) -> io::Result<TcpListener> {
             io::ErrorKind::AddrInUse => "il est déjà pris, sans doute par un autre jeu ouvert : ferme-le".into(),
             _ => error.to_string(),
         };
-        io::Error::new(
-            error.kind(),
-            format!("les programmes de visée ne peuvent pas se connecter au port {port} : {reason}"),
-        )
+        io::Error::new(error.kind(), format!("les bots ne peuvent pas se connecter au port {port} : {reason}"))
     })?;
     listener.set_nonblocking(true)?;
     Ok(listener)
@@ -79,7 +76,7 @@ fn listen(port: u16, remote: bool) -> io::Result<TcpListener> {
 
 pub(super) fn remote_refused() -> Goodbye {
     Goodbye::Refused {
-        reason: "il n'accepte pas les programmes d'une autre machine : c'est à permettre dans ses réglages".into(),
+        reason: "il n'accepte pas les bots d'une autre machine : c'est à permettre dans ses réglages".into(),
     }
 }
 
@@ -137,7 +134,7 @@ fn hello(stream: &TcpStream) -> io::Result<Result<Hello, String>> {
 
     let mut input = Hurried { stream, until: Instant::now() + HELLO_TIME };
     let mut body = Vec::new();
-    if wire::read_message(&mut input, &mut body)? != Kind::Hello {
+    if wire::read_message(&mut input, Side::Bot, &mut body)? != Kind::Hello {
         return Ok(Err("il doit commencer par dire bonjour (message `Hello`)".into()));
     }
     // La version d'abord : le reste du bonjour a pu changer de forme avec elle.

@@ -17,7 +17,7 @@ use crate::buffers::lock;
 use crate::strips;
 use crate::view::View;
 use crate::wire::{
-    self, ALIVE_PERIOD, COMMAND_SIZE, Encoding, FrameHeader, Goodbye, Hello, Kind, PixelFormat, SILENCE, Thought,
+    self, ALIVE_PERIOD, COMMAND_SIZE, Encoding, FrameHeader, Goodbye, Hello, Kind, PixelFormat, SILENCE, Side, Thought,
     Vision, Welcome,
 };
 
@@ -28,7 +28,7 @@ const IN_FLIGHT: usize = 2;
 const COMMANDS_KEPT: usize = 4096;
 /// Lignes de journal gardées si l'interface ne les prend pas.
 const LOG_KEPT: usize = 500;
-/// Images gardées pour l'interface pendant qu'elle les regarde, le temps que le programme y dessine.
+/// Images gardées pour l'interface pendant qu'elle les regarde, le temps que le programme annonce celle qu'il prend.
 const SEEN_KEPT: usize = 32;
 /// Le temps laissé au programme pour lire pourquoi on le coupe.
 const LINGER_TIME: Duration = Duration::from_millis(500);
@@ -54,6 +54,10 @@ pub(super) struct Client {
     // Ce que l'interface montre.
     pub view: Option<View>,
     pub drawing: Option<Arc<Drawing>>,
+    /// L'image où il a fait ce dessin, si on l'a encore.
+    pub drawn_on: Option<Arc<Deposit>>,
+    /// L'image qu'il regarde, s'il l'a annoncée.
+    looking: Option<Arc<Deposit>>,
     /// Les dernières images envoyées : une seule, sauf quand l'interface les regarde.
     pub sent: VecDeque<Arc<Deposit>>,
     pub watched_until: Option<Instant>,
@@ -87,6 +91,8 @@ impl Client {
             in_flight: VecDeque::new(),
             view: None,
             drawing: None,
+            drawn_on: None,
+            looking: None,
             sent: VecDeque::new(),
             watched_until: None,
             commands: 0,
@@ -107,6 +113,10 @@ impl Client {
             self.next_image = if now - self.next_image > period { now } else { self.next_image } + period;
         }
         true
+    }
+
+    fn find_sent(&self, id: u64) -> Option<Arc<Deposit>> {
+        self.sent.iter().rev().find(|sent| sent.picture.id == id).cloned()
     }
 
     /// La prochaine chose à lui envoyer, la plus pressée d'abord.
@@ -147,6 +157,7 @@ enum Errand {
 enum Said {
     Alive,
     Received(u64),
+    Looking(u64),
     Commands { seen: u64, commands: Vec<BotCommand> },
     Thought(Thought),
     Drawing(Drawing),
@@ -157,9 +168,11 @@ enum Said {
 impl Said {
     fn parse(kind: Kind, body: &[u8]) -> io::Result<Self> {
         let malformed = || wire::invalid(format!("message {kind:?} de {} octets, mal formé", body.len()));
+        let number = || body.try_into().map(u64::from_le_bytes).map_err(|_| malformed());
         Ok(match kind {
             Kind::Alive => Self::Alive,
-            Kind::Received => Self::Received(u64::from_le_bytes(body.try_into().map_err(|_| malformed())?)),
+            Kind::Received => Self::Received(number()?),
+            Kind::Looking => Self::Looking(number()?),
             Kind::Commands => {
                 let (seen, commands) = body.split_first_chunk::<8>().ok_or_else(malformed)?;
                 let (commands, []) = commands.as_chunks::<COMMAND_SIZE>() else {
@@ -177,8 +190,8 @@ impl Said {
                 Self::Drawing(drawing)
             }
             Kind::Vision => Self::Vision(wire::from_json(body)?),
-            Kind::Log => Self::Log(String::from_utf8_lossy(body).into_owned()),
-            _ => return Err(wire::invalid(format!("un programme n'envoie pas de message {kind:?}"))),
+            Kind::Log => Self::Log(wire::printable(&String::from_utf8_lossy(body))),
+            _ => return Err(wire::invalid(format!("message {kind:?} hors de propos"))),
         })
     }
 }
@@ -209,7 +222,7 @@ fn read_from(shared: &Shared, serial: u64, stream: &TcpStream) -> io::Result<()>
     let mut input = BufReader::with_capacity(16 << 10, stream);
     let mut body = Vec::new();
     loop {
-        let kind = wire::read_message(&mut input, &mut body)?;
+        let kind = wire::read_message(&mut input, Side::Bot, &mut body)?;
         let at = (shared.clock)();
         if !shared.hear(serial, Said::parse(kind, &body)?, at) {
             return Ok(());
@@ -295,6 +308,7 @@ impl Shared {
                 client.in_flight.retain(|sent| *sent > id);
                 self.to_send.notify_all();
             }
+            Said::Looking(id) => client.looking = client.find_sent(id),
             Said::Commands { seen, commands } => {
                 client.commands = client.commands.saturating_add(commands.len() as u32);
                 client.timings.decided(seen, at);
@@ -306,7 +320,11 @@ impl Shared {
                 // Un dessin vaut pour son image : si le programme n'a rien dessiné sur celle-ci, il n'y a plus rien.
                 client.drawing.take_if(|drawing| drawing.frame != thought.frame);
             }
-            Said::Drawing(drawing) => client.drawing = Some(Arc::new(drawing)),
+            Said::Drawing(drawing) => {
+                let looking = client.looking.take().filter(|looking| looking.picture.id == drawing.frame);
+                client.drawn_on = looking.or_else(|| client.find_sent(drawing.frame));
+                client.drawing = Some(Arc::new(drawing));
+            }
             Said::Vision(vision) => client.hello.vision = vision,
             Said::Log(text) => state.log(text.lines()),
         }

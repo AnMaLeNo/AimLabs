@@ -12,8 +12,9 @@ use crate::wire::Thought;
 
 /// Durée sur laquelle les médianes sont prises, en secondes.
 const RECENT: f64 = 3.0;
-/// Images dont on attend encore ce que le programme en dit, au plus : deux secondes à 500 par seconde.
-const AWAITED: usize = 1000;
+/// Temps pendant lequel on attend ce que le programme dira d'une image, en secondes. Ce n'est pas un nombre d'images : une
+/// carte rapide en fait des milliers par seconde, et un programme lent n'aurait plus de latence.
+const PATIENCE: f64 = 2.0;
 
 #[derive(Default)]
 pub(super) struct Timings {
@@ -47,9 +48,7 @@ impl Timings {
         if self.awaited.back().is_some_and(|last| last.id >= id) {
             self.awaited.clear();
         }
-        if self.awaited.len() == AWAITED {
-            self.awaited.pop_front();
-        }
+        while self.awaited.pop_front_if(|first| time - first.time > PATIENCE).is_some() {}
         self.awaited.push_back(Awaited { id, time, captured_at, decided_at: None });
     }
 
@@ -168,6 +167,16 @@ mod tests {
         }
         timings.thought(Thought { frame: 1, think_us: 100 }, 10.004);
         assert_eq!(timings.recent(10.01).len(), 1);
+    }
+
+    #[test]
+    fn a_slow_program_has_a_latency_whatever_the_rate() {
+        let mut timings = Timings::default();
+        for id in 0..8000 {
+            timings.sent(&picture(id, id as f64 / 4000.0));
+        }
+        timings.thought(Thought { frame: 400, think_us: 1_800_000 }, 1.95);
+        assert!(close(summarize(&timings.recent(1.95)).unwrap().total, 1850.0));
     }
 
     #[test]

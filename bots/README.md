@@ -100,7 +100,7 @@ def read(count):
     return bytes(data)
 
 send(1, json.dumps({                                              # Hello
-    "protocol": 1, "name": "Python", "version": "1", "host": socket.gethostname(), "params": [],
+    "protocol": 2, "name": "Python", "version": "1", "host": socket.gethostname(), "params": [],
     "vision": {"region": [64, 64], "image": [0, 0], "encoding": "raw", "maxRate": 0},
 }).encode())
 

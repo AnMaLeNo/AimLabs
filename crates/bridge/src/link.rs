@@ -16,7 +16,7 @@ use crate::buffers::{Buffers, lock};
 use crate::frame::Frame;
 use crate::game::{Error, Result};
 use crate::strips;
-use crate::wire::{self, FrameHeader, Goodbye, Hello, Kind, PixelFormat, SILENCE, Welcome, is_remote};
+use crate::wire::{self, FrameHeader, Goodbye, Hello, Kind, PixelFormat, SILENCE, Side, Welcome, is_remote};
 
 /// Entre deux essais, quand le jeu n'est pas là.
 const RETRY_PERIOD: Duration = Duration::from_millis(250);
@@ -84,7 +84,7 @@ impl Link {
         stream.set_write_timeout(Some(SILENCE))?;
         wire::write_json(&mut stream, Kind::Hello, hello)?;
         let mut body = Vec::new();
-        match wire::read_message(&mut stream, &mut body)? {
+        match wire::read_message(&mut stream, Side::Game, &mut body)? {
             Kind::Welcome => Ok(Ok((Self::new(stream)?, wire::from_json(&body)?))),
             Kind::Goodbye => Ok(Err(wire::from_json(&body)?)),
             kind => Err(wire::invalid(format!("message {kind:?} au lieu d'une réponse"))),
@@ -179,7 +179,7 @@ fn explain(error: &io::Error) -> String {
         io::ErrorKind::NotFound => error.to_string(),
         // macOS répond ainsi à un programme qui n'a pas le droit au réseau local, même si la machine est là.
         io::ErrorKind::HostUnreachable if cfg!(target_os = "macos") => {
-            "cette machine est injoignable. Si elle est allumée, macOS interdit sans doute le réseau local à ce programme : \
+            "cette machine est injoignable. Si elle est allumée, macOS interdit sans doute le réseau local à ce bot : \
              Réglages Système, Confidentialité et sécurité, Réseau local, puis autorise l'app qui le lance (le Terminal)"
                 .into()
         }
@@ -193,7 +193,7 @@ fn receive(stream: &TcpStream, replies: &Mutex<TcpStream>, inbox: &Inbox) -> io:
     let buffers = Buffers::default();
     let mut body = Vec::new();
     loop {
-        let (kind, length) = wire::read_header(&mut input)?;
+        let (kind, length) = wire::read_header(&mut input, Side::Game)?;
         if kind == Kind::Frame {
             let frame = read_frame(&mut input, length, &buffers, &mut body)?;
             let id = frame.id();
@@ -204,8 +204,7 @@ fn receive(stream: &TcpStream, replies: &Mutex<TcpStream>, inbox: &Inbox) -> io:
             wire::write_message(&mut *lock(replies), Kind::Received, &id.to_le_bytes())?;
             continue;
         }
-        body.resize(length, 0);
-        input.read_exact(&mut body)?;
+        wire::read_body(&mut input, length, &mut body)?;
         match kind {
             Kind::Params => lock(&inbox.news).params = Some(wire::from_json(&body)?),
             Kind::Rules => lock(&inbox.news).rules = Some(wire::from_json(&body)?),

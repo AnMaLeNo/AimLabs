@@ -19,13 +19,13 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub enum Error {
     #[error("adresse du jeu incomprise : « {0} ». Il faut un hôte, ou un hôte et un port : 192.168.1.181:7777")]
     Address(String),
-    #[error("option inconnue : « {0} ». Ce programme ne connaît que --game et --help")]
+    #[error("option inconnue : « {0} ». Ce bot ne connaît que --game et --help")]
     Argument(String),
     #[error("ce qui répond en {0} n'est pas AimLabs")]
     NotTheGame(String),
-    #[error("programme mal déclaré : {0}")]
+    #[error("bot mal déclaré : {0}")]
     Declaration(String),
-    #[error("le jeu a refusé ce programme : {0}")]
+    #[error("le jeu a refusé ce bot : {0}")]
     Refused(String),
     #[error("{0} : une valeur n'est pas un nombre (une division par zéro, sans doute)")]
     NotANumber(&'static str),
@@ -49,6 +49,8 @@ pub struct Game {
     rules: Rules,
     values: BTreeMap<String, ParamValue>,
     thinking: Option<Thinking>,
+    /// Il dessine : le jeu doit savoir quelle image il regarde.
+    draws: bool,
 }
 
 /// L'image en main.
@@ -63,7 +65,7 @@ impl Game {
     pub(crate) fn join(hello: Hello, address: String) -> Result<Self> {
         let (link, welcome) = Link::open(&hello, &address)?;
         let values = hello.values(Some(&welcome.params));
-        Ok(Self { hello, address, link, rules: welcome.rules, values, thinking: None })
+        Ok(Self { hello, address, link, rules: welcome.rules, values, thinking: None, draws: false })
     }
 
     /// Attend l'image suivante : la plus récente, celles que le programme n'a pas eu le temps de voir sont sautées. Si le
@@ -82,6 +84,9 @@ impl Game {
                 self.values = self.hello.values(Some(&values));
             }
             if let Some((frame, since)) = news.frame {
+                if self.draws {
+                    self.link.send(Kind::Looking, &frame.id().to_le_bytes());
+                }
                 self.thinking = Some(Thinking { frame: frame.id(), since, decided: None });
                 return Ok(Some(frame));
             }
@@ -142,6 +147,7 @@ impl Game {
         if !drawing.shapes.iter().all(is_drawable) {
             return Err(Error::NotANumber("draw"));
         }
+        self.draws = true;
         self.link.send_json(Kind::Drawing, &drawing);
         Ok(())
     }
@@ -206,7 +212,7 @@ impl Game {
 }
 
 fn undeclared(kind: &str, id: &str) -> ! {
-    panic!("ce programme n'a pas déclaré {kind} « {id} »")
+    panic!("ce bot n'a pas déclaré {kind} « {id} »")
 }
 
 fn finite<const N: usize>(what: &'static str, values: [f32; N]) -> Result<()> {

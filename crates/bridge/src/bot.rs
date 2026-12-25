@@ -152,7 +152,7 @@ fn program_name() -> String {
 fn usage(hello: &Hello, program: &str) -> String {
     let mut text = format!(
         "\
-{} {}, un programme de visée pour AimLabs
+{} {}, un bot pour AimLabs
 
 Usage : {program} [--game HÔTE[:PORT]]
 
@@ -253,7 +253,7 @@ mod tests {
             .slider("margin", "Marge", "Jusqu'où tirer.", 0.0..=1.0, 0.1, "°", 0.5);
         let text = usage(&bot.hello, "tireur");
         for line in [
-            "Tireur 1.2, un programme de visée pour AimLabs",
+            "Tireur 1.2, un bot pour AimLabs",
             "Usage : tireur [--game HÔTE[:PORT]]",
             "  zone    Ce qu'il faut toucher. [body, head ; par défaut : body]",
             "  margin  Jusqu'où tirer. [de 0 à 1 ° ; par défaut : 0.5]",
