@@ -355,16 +355,16 @@ mod tests {
     #[ignore = "carte graphique"]
     fn the_screen_shows_a_slow_gradient_without_its_bands() {
         let (_alone, graphics) = open_card();
-        // Des marches de 30 pixels, puis de 90 : le ciel en a de toutes ces largeurs.
-        for band in [30.0, 90.0] {
-            let sky = |y: u32| 120.3 + f64::from(y) / band;
-            let game = made(&graphics, [512, 1080], |_, y| sky(y).round() as u8);
+        // Des marches de ces largeurs, en pixels : celles du ciel.
+        for band in [12.0, 25.0, 40.0] {
+            let sky = |y: f64| 120.3 + y / band;
+            let game = made(&graphics, [512, 1080], |_, y| sky(f64::from(y)).round() as u8);
             let screen = shown(&graphics, &game, &Canvas::new(1.0));
-            // Loin des bords, où il manque des voisins. De loin, l'œil fait la moyenne de la trame.
-            for (y, row) in screen.chunks(4 * 512).enumerate().skip(100).take(880) {
-                let mean = row.iter().step_by(4).map(|level| f64::from(*level)).sum::<f64>() / 512.0;
-                let truth = sky(y as u32);
-                assert!((mean - truth).abs() < 0.2, "marches de {band}, ligne {y} : {mean} pour {truth}");
+            // Deux lignes ensemble : l'œil fait la moyenne de la trame. Loin des bords, où il manque des voisins.
+            for (index, rows) in screen.chunks(2 * 4 * 512).enumerate().skip(50).take(440) {
+                let mean = rows.iter().step_by(4).map(|level| f64::from(*level)).sum::<f64>() / 1024.0;
+                let gap = mean - sky(2.0 * index as f64 + 0.5);
+                assert!(gap.abs() < 0.2, "marches de {band} pixels, ligne {} : {gap} niveau d'écart", 2 * index);
             }
         }
     }

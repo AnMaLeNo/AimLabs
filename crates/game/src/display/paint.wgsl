@@ -23,42 +23,32 @@ fn game_pixel(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
 }
 
 // La couleur de ce pixel, en niveaux de 0 à 255 : entre deux niveaux, si c'est là que l'aurait mise un dégradé trop lent pour
-// huit bits, dont on ne voit que les marches. C'est la moyenne de deux voisins opposés, pris de plus en plus loin tant
-// qu'ils ne s'écartent de lui que d'un niveau. Un bord ou un détail arrête tout au premier pas.
+// huit bits, dont on ne voit que les marches. C'est la moyenne de deux voisins opposés, s'ils ne s'écartent de lui que d'un
+// niveau ; un aplat, un bord ou un détail ne changent pas.
+//
+// À la même distance pour tous, on verrait des marches plus petites : huit pixels côte à côte prennent chacun les leurs, dans
+// huit directions, jusqu'au trente-deuxième de la hauteur. Les marches du ciel y perdent quatre cinquièmes de leur relief.
+// D'autres voisins les effaceraient encore un peu mieux, mais chaque lecture coûte autant que tout le reste.
 fn unbanded(pixel: vec2<i32>) -> vec3<f32> {
-    let here = levels(pixel);
-    var color = here;
-    var gradual = vec3(true);
     let size = vec2<i32>(textureDimensions(game));
-    // Au bord de l'image, les deux voisins se rapprochent ensemble : un seul des deux donnerait une autre couleur.
+    let turn = TURNS[(pixel.x & 3) + 4 * (pixel.y & 1)];
+    let way = vec2(cos(TAU * turn), sin(TAU * turn)) * turn * f32(size.y) / 32.0;
+    // Au bord de l'image, ils se rapprochent ensemble : un seul des deux donnerait une autre couleur.
     let room = min(pixel, size - 1 - pixel);
-    // Au hasard d'un pixel à l'autre : à la même distance pour tous, on verrait des marches plus petites. Elles sont d'autant
-    // plus larges que l'image est grande.
-    let dice = random(vec2<f32>(pixel));
-    var way = vec2(cos(TURN * dice.x), sin(TURN * dice.x)) * dice.y * f32(size.y) / 90.0;
-    // Deux distances suffisent : une troisième coûte moitié plus et ne se voit pas, même au contraste poussé vingt fois.
-    for (var step = 0; step < 2 && any(gradual); step++) {
-        let gap = clamp(vec2<i32>(round(way)), -room, room);
-        let one = levels(pixel + gap);
-        let other = levels(pixel - gap);
-        gradual = gradual & (max(abs(one - here), abs(other - here)) <= vec3(1.0));
-        color = select(color, (one + other) / 2.0, gradual);
-        way = vec2(-way.y, way.x) * 6.0;
-    }
-    return color;
+    let gap = clamp(vec2<i32>(round(way)), -room, room);
+    let here = levels(pixel);
+    let one = levels(pixel + gap);
+    let other = levels(pixel - gap);
+    let gradual = max(abs(one - here), abs(other - here)) <= vec3(1.0);
+    return select(here, (one + other) / 2.0, gradual);
 }
 
-const TURN = 6.2831853;
+const TAU = 6.2831853;
+// Leur direction, en tours, et leur distance, en part de la plus grande.
+const TURNS = array(0.0625, 0.5625, 0.1875, 0.6875, 0.8125, 0.3125, 0.9375, 0.4375);
 
 fn levels(pixel: vec2<i32>) -> vec3<f32> {
     return round(textureLoad(game, pixel, 0).rgb * 255.0);
-}
-
-// Deux nombres de 0 à 1, toujours les mêmes pour ce pixel (Hoskins, « Hash without Sine »).
-fn random(pixel: vec2<f32>) -> vec2<f32> {
-    var mixed = fract(pixel.xyx * vec3(0.1031, 0.1030, 0.0973));
-    mixed += dot(mixed, mixed.yzx + 33.33);
-    return fract((mixed.xx + mixed.yz) * mixed.zy);
 }
 
 struct Shape {
