@@ -3,20 +3,23 @@
 //! | | |
 //! |---|---|
 //! | `GET /api/lab` | [`LabInfo`] |
-//! | `GET /api/live` (WebSocket) | une suite de [`LiveMessage`] ; à l'ouverture, un message de chaque sorte |
+//! | `GET /api/live` (WebSocket) | une suite de [`LiveMessage`] ; à l'ouverture, un de chaque sorte (sauf `runSaved`, qui n'est pas un état mais un évènement) |
 //! | `GET /api/vision` (WebSocket) | ce que voit le programme : une image JPEG et ses dessins, voir [`VisionMeta`] |
 //! | `POST /api/game` | une `GameCommand` ; 409 et [`Refusal`] si le jeu ne peut pas |
-//! | `POST /api/bots/{id}/start`, `POST /api/bots/stop` | lance un programme (un seul à la fois), l'arrête |
+//! | `POST /api/bots/{id}/start`, `POST /api/bots/stop` | lance un programme (un seul à la fois), l'arrête ; répond quand c'est fait |
 //! | `GET /api/runs` | `RunSummary[]`, les plus récents d'abord |
 //! | `GET /api/runs/{id}`, `DELETE /api/runs/{id}` | `Run` |
-//! | `GET /api/sessions` | `SessionSummary[]` |
-//! | `GET /api/sessions/{id}`, `DELETE /api/sessions/{id}` | `BehaviorReport` |
+//! | `GET /api/sessions` | `SessionSummary[]`, les plus récentes d'abord |
+//! | `GET /api/sessions/{id}`, `DELETE /api/sessions/{id}` | `BehaviorReport` ; 409 pour supprimer une partie de la référence |
 //! | `GET /api/reference`, `PUT /api/reference` | `Reference` ; `PUT` reçoit [`ReferenceChoice`] |
 //! | `GET /api/detector` | [`DetectorOverview`] |
-//! | `POST /api/detector/training`, `DELETE /api/detector/training` | lance ([`TrainingRequest`]) ou arrête un entraînement |
+//! | `POST /api/detector/training`, `DELETE /api/detector/training` | lance ([`TrainingRequest`]) ou arrête un entraînement, ou efface l'échec du dernier |
 //! | `DELETE /api/detector/models/{id}` | |
+//! | `GET /?code=…` | depuis une autre machine : pose un témoin et ramène à `/` ; sans lui, tout répond 401 |
 //!
-//! Toute erreur est un [`Refusal`] en JSON, avec un code HTTP qui dit de quelle sorte.
+//! Une demande sans réponse à donner rend 204. Toute erreur est un [`Refusal`] en JSON, avec un code HTTP qui dit de
+//! quelle sorte : 401 il faut le code, 403 la demande vient d'ailleurs que de l'interface, 404 cela n'existe pas, 409 pas
+//! maintenant, 422 la demande n'a pas de sens.
 
 use aimlabs_core::bot::DrawnShape;
 use aimlabs_core::control::GameSnapshot;
@@ -61,6 +64,7 @@ pub struct WeaponInfo {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 #[ts(export_to = "types.ts")]
+#[expect(clippy::large_enum_variant, reason = "un message est écrit en JSON aussitôt fait, il ne voyage pas")]
 pub enum LiveMessage {
     /// Dix fois par seconde. `null` : aucun jeu n'est ouvert, le labo ne montre que ce qui est gardé.
     Game {
@@ -103,7 +107,8 @@ pub enum BotProgramState {
     /// Il se compile.
     Building,
     Running,
-    /// Il s'est arrêté tout seul.
+    /// Il s'est arrêté tout seul sur une erreur, ou n'a pas pu être lancé. `code` absent : tué par le système, ou jamais
+    /// lancé.
     Failed {
         code: Option<i32>,
     },
