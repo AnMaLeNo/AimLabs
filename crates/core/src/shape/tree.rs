@@ -22,7 +22,7 @@ impl Triangle {
         Self { corner: a, sides: [b - a, c - a], zone }
     }
 
-    fn corners(&self) -> [Vec3; 3] {
+    pub fn corners(&self) -> [Vec3; 3] {
         [self.corner, self.corner + self.sides[0], self.corner + self.sides[1]]
     }
 
@@ -115,7 +115,8 @@ pub(super) struct Tree {
 }
 
 impl Tree {
-    pub fn new(triangles: Vec<Triangle>) -> Self {
+    /// L'arbre, et l'ordre dans lequel il a rangé les triangles.
+    pub fn new(triangles: Vec<Triangle>) -> (Self, Vec<u32>) {
         // On trie les milieux, pas les triangles : c'est quatre fois moins à déplacer.
         let mut order: Vec<(Vec3, u32)> = triangles.iter().map(Triangle::centre).zip(0..).collect();
         let root = Node { bounds: Bounds::EMPTY, first: 0, count: triangles.len() as u32 };
@@ -135,20 +136,35 @@ impl Tree {
             }
             index += 1;
         }
-        let triangles: Vec<Triangle> = order.iter().map(|(_, index)| triangles[*index as usize]).collect();
-        // Les branches viennent après leur nœud : en remontant, elles ont déjà leur boîte.
-        for index in (0..nodes.len()).rev() {
-            let Node { first, count, .. } = nodes[index];
+        let order: Vec<u32> = order.into_iter().map(|(_, index)| index).collect();
+        let triangles = order.iter().map(|index| triangles[*index as usize]).collect();
+        let mut tree = Self { nodes, triangles };
+        tree.fit();
+        (tree, order)
+    }
+
+    /// Le même partage, ses triangles ailleurs : `corners` les donne dans l'ordre de l'arbre. Un rayon y trouve toujours le
+    /// bon ; il n'essaie que quelques boîtes de plus qu'avec un arbre neuf.
+    pub fn moved(&self, corners: impl Iterator<Item = [Vec3; 3]>) -> Self {
+        let triangles = corners.zip(&self.triangles).map(|(corners, old)| Triangle::new(corners, old.zone)).collect();
+        let mut tree = Self { nodes: self.nodes.clone(), triangles };
+        tree.fit();
+        tree
+    }
+
+    /// Ajuste les boîtes aux triangles. Les branches viennent après leur nœud : en remontant, elles ont déjà la leur.
+    fn fit(&mut self) {
+        for index in (0..self.nodes.len()).rev() {
+            let Node { first, count, .. } = self.nodes[index];
             let first = first as usize;
-            nodes[index].bounds = if count > 0 {
-                Bounds::of(&triangles[first..first + count as usize])
-            } else if triangles.is_empty() {
+            self.nodes[index].bounds = if count > 0 {
+                Bounds::of(&self.triangles[first..first + count as usize])
+            } else if self.triangles.is_empty() {
                 Bounds::EMPTY
             } else {
-                nodes[first].bounds.and(nodes[first + 1].bounds)
+                self.nodes[first].bounds.and(self.nodes[first + 1].bounds)
             };
         }
-        Self { nodes, triangles }
     }
 
     pub fn triangles(&self) -> &[Triangle] {
