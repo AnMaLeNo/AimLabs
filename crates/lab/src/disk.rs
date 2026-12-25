@@ -1,4 +1,14 @@
 //! Le dossier des données : des fichiers écrits d'un coup, et mis de côté quand ils sont abîmés.
+//!
+//! ```text
+//! settings.json               les réglages
+//! runs/<nom>.json             un résultat d'épreuve
+//! sessions/<nom>.recording    une partie enregistrée (`.ongoing` tant qu'elle ne l'est pas en entier)
+//! reference.json              la référence humaine, et les parties qui la font
+//! models/<nom>.json           l'en-tête d'un modèle, à côté de ses poids
+//! remote-code                 le code qui ouvre l'interface aux autres machines
+//! damaged/                    ce qui n'a pas pu être lu
+//! ```
 
 use std::collections::BTreeMap;
 use std::fs::{self, DirEntry, File, Metadata};

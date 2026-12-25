@@ -116,7 +116,8 @@ impl Bots {
         self.show();
     }
 
-    /// Montre la liste, si elle a changé.
+    /// Montre la liste, si elle a changé. Le verrou se garde jusqu'au bout : de deux listes faites en même temps, la plus
+    /// ancienne ne doit pas être montrée la dernière.
     fn show(&self) {
         let state = lock(&self.state);
         let current = state.current.as_ref();
@@ -136,7 +137,6 @@ impl Bots {
         {
             programs.push(program(&bot.id, &bot.manifest));
         }
-        drop(state);
         self.shown.send_if_modified(|shown| {
             let news = *shown != programs;
             *shown = programs;

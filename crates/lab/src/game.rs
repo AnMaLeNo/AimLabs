@@ -76,11 +76,14 @@ pub struct Seat {
     game: Mutex<Option<Arc<dyn Game>>>,
     /// Le dernier état montré, en JSON.
     shown: watch::Sender<Utf8Bytes>,
+    /// Une lecture à la fois : de deux qui se croisent, la plus ancienne pourrait être montrée la dernière.
+    reading: tokio::sync::Mutex<()>,
 }
 
 impl Seat {
     pub fn empty() -> Self {
-        Self { game: Mutex::default(), shown: watch::Sender::new(LiveMessage::Game { snapshot: None }.to_text()) }
+        let shown = watch::Sender::new(LiveMessage::Game { snapshot: None }.to_text());
+        Self { game: Mutex::default(), shown, reading: tokio::sync::Mutex::default() }
     }
 
     pub fn fill(&self, game: Option<Arc<dyn Game>>) {
@@ -97,6 +100,7 @@ impl Seat {
 
     /// Relit l'état du jeu et le montre à ceux qui regardent.
     pub async fn refresh(&self) {
+        let _turn = self.reading.lock().await;
         let snapshot = match self.get() {
             Some(game) => spawn_blocking(move || Arc::unwrap_or_clone(game.snapshot())).await.ok(),
             None => None,
