@@ -3,10 +3,12 @@
 use std::sync::Arc;
 
 use aimlabs_assets::Catalog;
+use aimlabs_core::settings::Stage as Terrain;
 use aimlabs_core::shape::Shape;
 use aimlabs_core::sim::Wall;
 use glam::{Affine3A, Quat, Vec2, Vec3};
 
+use crate::effects::Effects;
 use crate::gpu::Gpu;
 use crate::hands::{Grasp, stretch};
 use crate::library::Library;
@@ -25,10 +27,17 @@ const FLASH_SHARE: f32 = 0.65;
 const FIGURE_CENTER: f32 = 1.05;
 const FIGURE_RADIUS: f32 = 1.35;
 
+/// Les armes de la vitrine : à combien de mètres elles sont alignées, et l'écart entre deux.
+const WEAPONS_DISTANCE: f32 = 6.0;
+const WEAPONS_SPACING: f32 = 1.1;
+
 pub(crate) struct Stage {
     library: Library,
     mannequin: Arc<Model>,
     grasp: Grasp,
+    effects: Effects,
+    /// Le terrain de l'image précédente.
+    terrain: Option<Terrain>,
     look: Look,
 }
 
@@ -38,6 +47,8 @@ impl Stage {
             mannequin: Arc::new(mannequin::build(gpu, &layouts)),
             library: Library::new(catalog, gpu, layouts),
             grasp: Grasp::default(),
+            effects: Effects::default(),
+            terrain: None,
             look: Look::default(),
         }
     }
@@ -77,11 +88,19 @@ impl Stage {
             };
             figures.push(Drawn { model, instance, spares: false });
         }
+        let props = if picture.stage == Terrain::Showcase { self.lay_weapons(&mut frame) } else { Vec::new() };
         let eye = Affine3A::from_rotation_translation(camera.rotation, camera.eye);
         let hands = picture
             .hands
             .as_ref()
             .and_then(|hands| self.grasp.pose(&mut self.library, hands, picture.now, eye, picture.view.vertical_fov));
+        // Sans arme dessinée, une balle part d'un peu plus bas que l'œil.
+        let muzzle = hands.as_ref().and_then(|pose| pose.muzzle);
+        let muzzle = muzzle.unwrap_or_else(|| eye.transform_point3(Vec3::new(0.12, -0.14, -0.6)));
+        if self.terrain.replace(picture.stage) != Some(picture.stage) {
+            self.effects.clear();
+        }
+        frame.sprites = self.effects.show(picture.now, muzzle, &picture.shots);
         let hands = hands.map(|pose| {
             let arms = frame.add(&pose.arms_joints, pose.arms_placement, 0, 0.0);
             let weapon = frame.add(&pose.weapon_joints, pose.weapon_placement, 0, 0.0);
@@ -92,16 +111,34 @@ impl Stage {
         });
         let whole = |[width, height]: [u32; 2]| Tile { x: 0, y: 0, width, height };
         let shadows = Shadows::fit(self.look.toward_sun, &casters, whole(shadow_map), shadow_map);
+        let sprites = frame.sprites.len() as u32;
         frame.views.push(View {
             uniform: ViewUniform::new(&camera, &self.look, stretch(picture.view.vertical_fov), shadows),
             tile: whole(size),
             shadows: whole(shadow_map),
             walls,
             figures,
-            props: Vec::new(),
+            props,
             hands: hands.unwrap_or_default(),
+            sprites: 0..sprites,
         });
         frame
+    }
+}
+
+impl Stage {
+    /// Toutes les armes au sol, entre le joueur et les personnages de la vitrine.
+    fn lay_weapons(&mut self, frame: &mut Frame) -> Vec<Drawn> {
+        let ids: Vec<String> = self.library.catalog().weapons.keys().cloned().collect();
+        let left = (ids.len() as f32 - 1.0) / 2.0 * WEAPONS_SPACING;
+        let places = (0..).map(|index: u16| Vec3::new(f32::from(index) * WEAPONS_SPACING - left, 0.0, -WEAPONS_DISTANCE));
+        let laid = ids.iter().zip(places).filter_map(|(id, place)| Some((self.library.laid_weapon(id)?, place)));
+        let drawn = laid.map(|(weapon, place)| {
+            let placement = Affine3A::from_translation(place) * weapon.placement.affine();
+            let instance = frame.add(&weapon.joints, placement, 0, 0.0);
+            Drawn { model: weapon.model.clone(), instance, spares: false }
+        });
+        drawn.collect()
     }
 }
 

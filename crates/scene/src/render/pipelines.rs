@@ -14,6 +14,7 @@ const SHADERS: &str = concat!(
     include_str!("../shaders/backdrop.wgsl"),
     include_str!("../shaders/surface.wgsl"),
     include_str!("../shaders/depth.wgsl"),
+    include_str!("../shaders/effects.wgsl"),
 );
 
 pub(super) struct Pipelines {
@@ -26,6 +27,7 @@ pub(super) struct Pipelines {
     pub clear: wgpu::RenderPipeline,
     pub hands: wgpu::RenderPipeline,
     pub clear_hands: wgpu::RenderPipeline,
+    pub sprite: wgpu::RenderPipeline,
 }
 
 /// Ce qui distingue un pipeline d'image d'un autre.
@@ -129,14 +131,15 @@ impl Pipelines {
             })
         };
 
-        let backdrop =
-            |vertex, fragment, topology| image(Recipe { vertex, fragment, model: false, topology, clear: false });
+        let made = |vertex, fragment, topology| Recipe { vertex, fragment, model: false, topology, clear: false };
+        let (list, strip) = (PrimitiveTopology::TriangleList, PrimitiveTopology::TriangleStrip);
         Self {
             figure_shadow: shadow("shadow_vertex", &[Some(shape_buffer.clone())]),
             wall_shadow: shadow("wall_shadow_vertex", &[]),
-            sky: backdrop("sky_vertex", "sky_fragment", PrimitiveTopology::TriangleList),
-            ground: backdrop("ground_vertex", "ground_fragment", PrimitiveTopology::TriangleStrip),
-            wall: backdrop("wall_vertex", "wall_fragment", PrimitiveTopology::TriangleList),
+            sky: image(made("sky_vertex", "sky_fragment", list)),
+            ground: image(made("ground_vertex", "ground_fragment", strip)),
+            wall: image(made("wall_vertex", "wall_fragment", list)),
+            sprite: image(Recipe { clear: true, ..made("sprite_vertex", "sprite_fragment", strip) }),
             solid: image(SOLID),
             clear: image(Recipe { fragment: "clear_fragment", clear: true, ..SOLID }),
             hands: image(Recipe { vertex: "hands_vertex", ..SOLID }),

@@ -82,10 +82,10 @@ pub(crate) struct Gesture {
     pub weapon: Bound,
 }
 
-/// Une arme posée au sol.
+/// Une arme posée au sol. Elle n'y bouge pas.
 pub(crate) struct LaidWeapon {
     pub model: Arc<Model>,
-    pub pose: Option<Bound>,
+    pub joints: Vec<Affine3A>,
     pub placement: Placement,
 }
 
@@ -285,8 +285,11 @@ impl Shelf {
         let glb = Glb::open(self.catalog.path(&weapon.model.file))?;
         let assembly = assembly::assemble(&self.catalog, &glb, &weapon.model, &[], &[])?;
         let model = self.send(assembly, PLAIN)?.0;
-        let pose = weapon.ground.pose.as_ref().map(|pose| Ok(Bound::new(&model, glb.clip(pose)?)));
-        Ok(LaidWeapon { pose: pose.transpose()?, placement: weapon.ground.placement, model })
+        let pose = weapon.ground.pose.as_ref().map(|pose| Ok::<_, Error>(Bound::new(&model, glb.clip(pose)?)));
+        let pose = pose.transpose()?;
+        let pose = model.rig.pose(pose.as_ref().map(|pose| (&pose.clip, &pose.binding)), 0.0);
+        let joints = model.rig.carry(&pose).collect();
+        Ok(LaidWeapon { joints, placement: weapon.ground.placement, model })
     }
 
     /// Envoie un modèle et ses matières à la carte graphique.

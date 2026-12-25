@@ -13,6 +13,7 @@ use std::sync::Arc;
 use bytemuck::NoUninit;
 use wgpu::{BufferUsages, LoadOp, Operations, StoreOp, TextureFormat, TextureUsages, TextureView};
 
+use crate::effects::{MOST_SPRITES, Sprite};
 use crate::gpu::{Gpu, Refilled};
 use frame::{Drawn, Frame, Instance, Placement, Tile, View, ViewUniform};
 use pipelines::Pipelines;
@@ -47,7 +48,8 @@ pub(crate) struct Renderer {
     views: Refilled,
     instances: Refilled,
     joints: Refilled,
-    /// Les trois tampons ci-dessus.
+    sprites: Refilled,
+    /// Les tampons ci-dessus.
     content: wgpu::BindGroup,
     shadows: Attachment,
     shadow_map: wgpu::BindGroup,
@@ -103,6 +105,7 @@ impl Layouts {
                 "vue",
                 &[
                     (everywhere, buffer(BufferBindingType::Uniform, true)),
+                    (ShaderStages::VERTEX, storage),
                     (ShaderStages::VERTEX, storage),
                     (ShaderStages::VERTEX, storage),
                 ],
@@ -161,6 +164,7 @@ impl Renderer {
         let views = Refilled::new(gpu, "vues", BufferUsages::UNIFORM, stride.into());
         let instances = Refilled::new(gpu, "personnages", BufferUsages::STORAGE, 64 * size_of::<Instance>() as u64);
         let joints = Refilled::new(gpu, "os", BufferUsages::STORAGE, 1024 * size_of::<Placement>() as u64);
+        let sprites = Refilled::new(gpu, "traces", BufferUsages::STORAGE, (MOST_SPRITES * size_of::<Sprite>()) as u64);
         let shadows = Attachment {
             view: attachment(
                 gpu,
@@ -173,7 +177,7 @@ impl Renderer {
             size: shadow_size,
         };
         Self {
-            content: bind_content(gpu, &layouts, [&views, &instances, &joints]),
+            content: bind_content(gpu, &layouts, [&views, &instances, &joints, &sprites]),
             shadow_map: bind(
                 gpu,
                 "ombres",
@@ -189,6 +193,7 @@ impl Renderer {
             views,
             instances,
             joints,
+            sprites,
             shadows,
             canvas: None,
             stride,
@@ -211,9 +216,11 @@ impl Renderer {
             self.views.fill(&self.gpu, &views),
             self.instances.fill(&self.gpu, &frame.instances),
             self.joints.fill(&self.gpu, &frame.joints),
+            self.sprites.fill(&self.gpu, &frame.sprites),
         ];
         if grown.contains(&true) {
-            self.content = bind_content(&self.gpu, &self.layouts, [&self.views, &self.instances, &self.joints]);
+            let buffers = [&self.views, &self.instances, &self.joints, &self.sprites];
+            self.content = bind_content(&self.gpu, &self.layouts, buffers);
         }
     }
 
@@ -276,6 +283,8 @@ impl Renderer {
         pass.draw(0..4, 0..1);
         pass.set_pipeline(&pipelines.sky);
         pass.draw(0..3, 0..1);
+        pass.set_pipeline(&pipelines.sprite);
+        pass.draw(0..4, view.sprites.clone());
         pass.set_pipeline(&pipelines.clear);
         draw_parts(pass, view.figures.iter().rev().chain(&view.props), true);
         pass.set_pipeline(&pipelines.clear_hands);
@@ -339,10 +348,19 @@ fn depth_attachment(view: &TextureView, far: f32, store: StoreOp) -> wgpu::Rende
     }
 }
 
-fn bind_content(gpu: &Gpu, layouts: &Layouts, [views, instances, joints]: [&Refilled; 3]) -> wgpu::BindGroup {
+fn bind_content(
+    gpu: &Gpu,
+    layouts: &Layouts,
+    [views, instances, joints, sprites]: [&Refilled; 4],
+) -> wgpu::BindGroup {
     let view =
         wgpu::BufferBinding { buffer: views, offset: 0, size: wgpu::BufferSize::new(size_of::<ViewUniform>() as u64) };
-    let resources = [wgpu::BindingResource::Buffer(view), instances.as_entire_binding(), joints.as_entire_binding()];
+    let resources = [
+        wgpu::BindingResource::Buffer(view),
+        instances.as_entire_binding(),
+        joints.as_entire_binding(),
+        sprites.as_entire_binding(),
+    ];
     bind(gpu, "contenu", &layouts.view, resources)
 }
 

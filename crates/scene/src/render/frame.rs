@@ -6,6 +6,7 @@ use std::sync::Arc;
 use bytemuck::{Pod, Zeroable};
 use glam::{Affine3A, Mat4, Quat, Vec2, Vec3, Vec4};
 
+use crate::effects::Sprite;
 use crate::look::Look;
 use crate::model::Model;
 
@@ -18,6 +19,7 @@ pub(crate) struct Frame {
     pub instances: Vec<Instance>,
     /// Les os de tous les personnages à la suite ; une instance dit où commencent les siens.
     pub joints: Vec<Placement>,
+    pub sprites: Vec<Sprite>,
 }
 
 /// Ce qu'on voit d'un œil, et où le dessiner.
@@ -33,6 +35,8 @@ pub(crate) struct View {
     pub props: Vec<Drawn>,
     /// Les bras et l'arme du joueur : ils ne portent pas d'ombre.
     pub hands: Vec<Drawn>,
+    /// Les traces des tirs, parmi celles de l'image.
+    pub sprites: Range<u32>,
 }
 
 /// Un modèle à dessiner.

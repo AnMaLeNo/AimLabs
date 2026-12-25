@@ -27,6 +27,7 @@
 //! # Ok::<(), aimlabs_assets::Error>(())
 //! ```
 
+mod effects;
 mod gpu;
 mod hands;
 mod library;

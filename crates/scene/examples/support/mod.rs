@@ -1,5 +1,7 @@
 //! Une application sans fenêtre dont on récupère les images : pour les planches, les mesures et les tests.
 
+pub mod play;
+
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::time::Duration;
 
