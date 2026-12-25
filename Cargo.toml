@@ -49,8 +49,10 @@ unwrap_used = "warn"
 opt-level = 1
 debug = "line-tables-only"
 
+# Sans leurs informations de débogage : avec Burn, elles feraient près d'un gigaoctet par programme de test.
 [profile.dev.package."*"]
 opt-level = 3
+debug = false
 
 [profile.release]
 lto = "thin"
