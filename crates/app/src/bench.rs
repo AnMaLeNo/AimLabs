@@ -32,11 +32,11 @@ pub struct BenchArgs {
 
 #[derive(Subcommand)]
 enum Bench {
-    /// La cible passe sous le réticule, de plus en plus vite : jusqu'à quelle vitesse le programme la touche-t-il ?
+    /// La cible passe sous le réticule : jusqu'à quelle vitesse le bot la touche-t-il ?
     Crossing(CrossingArgs),
-    /// Dix situations de partie, la vue bougée par un joueur simulé : le programme tire-t-il au bon moment ?
+    /// Dix situations de partie, la vue bougée par un joueur simulé : le bot tire-t-il au bon moment ?
     Situations(SituationsArgs),
-    /// La cible apparaît loin du réticule, puis se déplace : le programme sait-il l'atteindre et la suivre ?
+    /// La cible apparaît loin du réticule, puis se déplace : le bot sait-il la rejoindre et la suivre ?
     Aim(AimArgs),
 }
 

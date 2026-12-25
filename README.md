@@ -27,7 +27,7 @@ L'interface est aussi sur <http://127.0.0.1:4646>, pour la garder ouverte sur un
 cargo run --release -- new-bot mon-bot
 ```
 
-copie l'exemple `bots/debutant` sous ce nom : 40 lignes à lire, puis à réécrire. Il apparaît dans l'interface, qui le compile et le lance. Le guide est dans [`bots/README.md`](bots/README.md), avec la marche à suivre pour un autre langage que Rust.
+copie l'exemple `bots/debutant` sous ce nom : une centaine de lignes commentées, à lire puis à réécrire. Il apparaît dans l'interface, qui le compile et le lance. Le guide est dans [`bots/README.md`](bots/README.md), avec la marche à suivre pour un autre langage que Rust.
 
 | Bot livré | Ce qu'il fait |
 |---|---|
@@ -53,7 +53,7 @@ cargo run --release -- bench crossing --ceiling     # le plafond : le jeu joue l
 cargo run --release -- runs                         # les résultats gardés
 ```
 
-`aimlabs bench --help` dit le reste : distances, hauteurs, vitesse fixe, taille d'écran, JSON.
+`bench --help` et `bench crossing --help` disent le reste : bot distant, réglages, taille d'écran, JSON ; distances, hauteurs, vitesse fixe.
 
 ## Le bot sur une autre machine
 
