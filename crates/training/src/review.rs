@@ -35,6 +35,10 @@ pub struct ReviewArgs {
     /// Combien d'images par distance
     #[arg(long, default_value_t = 200)]
     count: usize,
+    /// Combien d'images sans personne pour chaque paire d'un personnage et d'une arme : 3 donnent une idée, il en faut 40 pour
+    /// trouver celles qui trompent le modèle
+    #[arg(long, default_value_t = 3)]
+    hands: usize,
 }
 
 /// Images ordinaires, puis pires images, sur chaque ligne de la planche ; et le côté de chacune.
@@ -43,6 +47,8 @@ const WORST: usize = 4;
 const TILE: u32 = 200;
 /// Combien d'images sans personne se dessinent d'un coup.
 const TOGETHER: usize = 64;
+/// Combien de mains nommer, parmi celles qui trompent le plus le modèle.
+const FOOLING: usize = 8;
 
 const TRUTH: Rgb<u8> = Rgb([255, 230, 0]);
 const HEAD: Rgb<u8> = Rgb([255, 60, 40]);
@@ -87,23 +93,24 @@ pub fn run(args: &ReviewArgs, assets: &Path) -> anyhow::Result<()> {
         shots.fired, shots.missed, shots.held
     );
 
-    let (count, mut ghosts, mut weapons) = ((2 * RANGES.len() * args.count) as u64, Vec::new(), BTreeMap::new());
+    let (count, mut ghosts, mut pairs) = ((args.hands * workshop.pairs()) as u64, Vec::new(), BTreeMap::new());
     for first in (0..count).step_by(TOGETHER) {
-        for (weapon, sample) in workshop.deserted(args.lines, first..count.min(first + TOGETHER as u64))? {
+        for (hands, sample) in workshop.deserted(args.lines, first..count.min(first + TOGETHER as u64))? {
             let seen = detector.look(sample.rgb(), side)?;
             if seen.people.iter().any(|person| person.confidence > 0.5) {
-                *weapons.entry(weapon).or_insert(0) += 1;
+                *pairs.entry(format!("{} et {}", hands.agent, hands.weapon)).or_insert(0) += 1;
                 if ghosts.len() < ORDINARY + WORST {
                     ghosts.push(sample);
                 }
             }
         }
     }
-    println!("Sans personne : il voit quelqu'un {} fois sur {count}", weapons.values().sum::<usize>());
-    let mut weapons: Vec<(String, usize)> = weapons.into_iter().collect();
-    weapons.sort_by_key(|(_, times)| Reverse(*times));
-    let weapons: Vec<String> = weapons.iter().map(|(weapon, times)| format!("{weapon} {times}")).collect();
-    println!("  selon l'arme en main : {}", weapons.join(", "));
+    println!("Sans personne : il voit quelqu'un {} fois sur {count}", pairs.values().sum::<usize>());
+    let mut pairs: Vec<(String, usize)> = pairs.into_iter().collect();
+    pairs.sort_by_key(|(_, times)| Reverse(*times));
+    for (pair, times) in pairs.iter().take(FOOLING) {
+        println!("  {pair} : {times} fois sur {}", args.hands);
+    }
     rows.push(ghosts);
 
     if let Some(path) = &args.sheet {

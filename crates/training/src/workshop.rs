@@ -7,7 +7,7 @@ use std::path::Path;
 use aimlabs_assets::Catalog;
 use aimlabs_core::hit::Zone;
 use aimlabs_detector::train::{Mark, RANGES, Sample};
-use aimlabs_scene::{Studio, StudioImage, StudioScene};
+use aimlabs_scene::{Hands, Studio, StudioImage, StudioScene};
 use glam::Vec2;
 use rayon::prelude::*;
 
@@ -44,23 +44,26 @@ impl Workshop {
     /// `lines` lignes, le réticule près de la tête d'une cible. Aucune leçon ne les montre.
     pub fn exam(&mut self, place: Place, lines: u32, count: usize) -> Result<Vec<Sample>, Error> {
         let numbers = (0..(count * RANGES.len()) as u64).map(|number| (number, RANGES[number as usize % RANGES.len()]));
-        self.judge(numbers.map(|(number, range)| self.world.exam(number, range, place, lines)).collect())
-    }
-
-    /// Des images du même jeu sans personne, et l'arme que le joueur y tient : tout ce que le modèle y voit est faux.
-    pub fn deserted(&mut self, lines: u32, numbers: Range<u64>) -> Result<Vec<(String, Sample)>, Error> {
-        let scenes: Vec<StudioScene> = numbers.map(|number| self.world.deserted(number, lines)).collect();
-        let weapon = |scene: &StudioScene| scene.hands.as_ref().map(|hands| hands.weapon.clone()).unwrap_or_default();
-        let weapons: Vec<String> = scenes.iter().map(weapon).collect();
-        Ok(weapons.into_iter().zip(self.judge(scenes)?).collect())
-    }
-
-    fn judge(&mut self, scenes: Vec<StudioScene>) -> Result<Vec<Sample>, Error> {
+        let scenes: Vec<StudioScene> =
+            numbers.map(|(number, range)| self.world.exam(number, range, place, lines)).collect();
         let mut samples = Vec::with_capacity(scenes.len());
         for scenes in scenes.chunks(TOGETHER) {
             samples.extend(self.draw(scenes, TO_JUDGE)?);
         }
         Ok(samples)
+    }
+
+    /// Combien de mains différentes peut avoir le joueur : celles de chaque personnage, avec chaque arme.
+    pub fn pairs(&self) -> usize {
+        self.world.pairs()
+    }
+
+    /// Des images du même jeu sans personne, et les mains que le joueur y a : tout ce que le modèle y voit est faux. Chacune des
+    /// [`Workshop::pairs`] vient à son tour.
+    pub fn deserted(&mut self, lines: u32, numbers: Range<u64>) -> Result<Vec<(Hands, Sample)>, Error> {
+        let scenes: Vec<StudioScene> = numbers.map(|number| self.world.deserted(number, lines)).collect();
+        let samples = self.draw(&scenes, TO_LEARN)?;
+        Ok(scenes.into_iter().filter_map(|scene| scene.hands).zip(samples).collect())
     }
 
     /// Le studio dit ce que montre le milieu de chaque pixel ; un échantillon a besoin de points comptés depuis son coin, là où

@@ -162,7 +162,13 @@ impl World {
         self.shoot(dice, set, focal, view, &gestures, Look::default())
     }
 
-    /// Le même jeu, sans personne : le joueur regarde ailleurs, et manie une arme, chacune à son tour.
+    /// Combien de mains différentes peut avoir le joueur : celles de chaque personnage, avec chaque arme.
+    pub fn pairs(&self) -> usize {
+        self.agents.len() * self.weapons.len()
+    }
+
+    /// Le même jeu, sans personne : le joueur regarde ailleurs. Il a chacune de ces mains à son tour, une fois sur deux au
+    /// repos.
     pub fn deserted(&self, number: u64, lines: u32) -> StudioScene {
         let dice = &mut Dice(Pcg32::new(number, DESERTED));
         let distance = dice.spread(4.0, 40.0);
@@ -170,9 +176,11 @@ impl World {
         set.people.clear();
         let view = [dice.between(-0.6, 0.6), dice.between(-0.2, 0.1)];
         let scene = self.shoot(dice, set, focal(lines), view, &[], Look::default());
-        let weapon = &self.weapons[number as usize % self.weapons.len()];
-        let gestures = [Gesture::Idle, Gesture::Fire, Gesture::Reload, Gesture::Equip, Gesture::Inspect];
-        StudioScene { hands: Some(self.hands(dice, scene.now, weapon, &gestures)), ..scene }
+        let pair = number as usize % self.pairs();
+        let (agent, weapon) = (&self.agents[pair / self.weapons.len()], &self.weapons[pair % self.weapons.len()]);
+        let moving = [Gesture::Fire, Gesture::Reload, Gesture::Equip, Gesture::Inspect];
+        let gestures = if dice.chance(0.5) { &moving[..] } else { &[Gesture::Idle] };
+        StudioScene { hands: Some(self.hands(dice, scene.now, agent, weapon, gestures)), ..scene }
     }
 
     /// Une cible à découvert, à `distance` mètres du joueur. Avec un `stray` nul, il n'a pas bougé du départ et elle lui fait
@@ -276,19 +284,26 @@ impl World {
         look: Look,
     ) -> StudioScene {
         let now = f64::from(dice.between(10.0, 60.0));
-        let weapon = dice.pick(&self.weapons);
-        let hands = (!gestures.is_empty()).then(|| self.hands(dice, now, weapon, gestures));
+        let (agent, weapon) = (dice.pick(&self.agents), dice.pick(&self.weapons));
+        let hands = (!gestures.is_empty()).then(|| self.hands(dice, now, agent, weapon, gestures));
         let Set { eye, walls, people: figures, .. } = set;
         // Un couteau en enchaîne trois différents.
         let strikes = dice.below(3) as usize;
         StudioScene { now, eye, yaw, pitch, focal, center: Vec2::ZERO, figures, walls, hands, strikes, look }
     }
 
-    /// Les bras d'un des personnages, à un instant quelconque d'un de ces gestes.
-    fn hands(&self, dice: &mut Dice, now: f64, (weapon, held): &(String, Held), gestures: &[Gesture]) -> Hands {
+    /// Les bras de ce personnage, à un instant quelconque d'un de ces gestes.
+    fn hands(
+        &self,
+        dice: &mut Dice,
+        now: f64,
+        agent: &str,
+        (weapon, held): &(String, Held),
+        gestures: &[Gesture],
+    ) -> Hands {
         let gesture = *dice.pick(gestures);
         let since = now - f64::from(dice.between(0.0, lasting(held, gesture)));
-        Hands { agent: dice.pick(&self.agents).clone(), weapon: weapon.clone(), gesture, since }
+        Hands { agent: agent.to_owned(), weapon: weapon.clone(), gesture, since }
     }
 }
 
@@ -522,6 +537,16 @@ mod tests {
             };
             assert!(share(&there) > 0.1, "quelqu'un entre {from} et {to} m");
         }
+    }
+
+    #[test]
+    fn without_anyone_every_hand_comes_in_its_turn() {
+        let world = world();
+        let scenes: Vec<StudioScene> = (0..world.pairs() as u64).map(|number| world.deserted(number, 1440)).collect();
+        assert!(scenes.iter().all(|scene| scene.figures.is_empty()));
+        let hands = scenes.iter().filter_map(|scene| scene.hands.as_ref());
+        let pairs: BTreeSet<(&str, &str)> = hands.map(|hands| (&*hands.agent, &*hands.weapon)).collect();
+        assert_eq!(pairs.len(), world.pairs());
     }
 
     #[test]
