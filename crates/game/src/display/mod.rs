@@ -190,16 +190,15 @@ fn queued(vsync: bool) -> u32 {
     if vsync { 2 } else { 1 }
 }
 
-/// Attend l'image d'écran suivante. Rien quand la fenêtre a changé : elle est à reconfigurer.
-fn acquire(surface: &Surface) -> Option<SurfaceTexture> {
-    loop {
-        match surface.get_current_texture() {
-            CurrentSurfaceTexture::Success(image) | CurrentSurfaceTexture::Suboptimal(image) => return Some(image),
-            CurrentSurfaceTexture::Timeout => {}
-            CurrentSurfaceTexture::Occluded => thread::sleep(HIDDEN_PAUSE),
-            CurrentSurfaceTexture::Outdated | CurrentSurfaceTexture::Lost | CurrentSurfaceTexture::Validation => {
-                return None;
-            }
+/// Attend l'image d'écran suivante, une seconde au plus : c'est wgpu qui en décide.
+fn acquire(surface: &Surface) -> Turn<SurfaceTexture> {
+    match surface.get_current_texture() {
+        CurrentSurfaceTexture::Success(image) | CurrentSurfaceTexture::Suboptimal(image) => Turn::Ours(image),
+        CurrentSurfaceTexture::Timeout => Turn::Later,
+        CurrentSurfaceTexture::Occluded => {
+            thread::sleep(HIDDEN_PAUSE);
+            Turn::Later
         }
+        CurrentSurfaceTexture::Outdated | CurrentSurfaceTexture::Lost | CurrentSurfaceTexture::Validation => Turn::Lost,
     }
 }

@@ -1,6 +1,8 @@
 //! Le tour de l'écran : un fil attend l'image d'écran suivante à la place du jeu.
 
 use std::io;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -10,12 +12,10 @@ pub struct Turns<T> {
     /// Présents jusqu'à la fermeture.
     asks: Option<Sender<()>>,
     thread: Option<JoinHandle<()>>,
+    closing: Arc<AtomicBool>,
     given: Receiver<Option<T>>,
     place: Place<T>,
 }
-
-/// Temps laissé au système, à la fermeture, pour rendre l'image demandée.
-const FAREWELL: Duration = Duration::from_millis(200);
 
 enum Place<T> {
     /// Personne ne l'a demandée.
@@ -37,14 +37,26 @@ pub enum Turn<T> {
 }
 
 impl<T: Send + 'static> Turns<T> {
-    /// `acquire` attend une image d'écran aussi longtemps qu'il le faut ; rien si l'écran a changé.
-    pub fn new(mut acquire: impl FnMut() -> Option<T> + Send + 'static) -> io::Result<Self> {
+    /// `attempt` attend une image d'écran un moment, pas sans fin : à la fermeture, c'est entre deux essais que le fil finit.
+    pub fn new(mut attempt: impl FnMut() -> Turn<T> + Send + 'static) -> io::Result<Self> {
         let (asks, asked) = channel();
         let (gives, given) = channel();
+        let closing = Arc::new(AtomicBool::new(false));
+        let told = closing.clone();
+        let mut acquire = move || {
+            while !told.load(Ordering::Relaxed) {
+                match attempt() {
+                    Turn::Ours(image) => return Some(image),
+                    Turn::Later => {}
+                    Turn::Lost => break,
+                }
+            }
+            None
+        };
         let thread = thread::Builder::new()
             .name("jeu-ecran".into())
             .spawn(move || while asked.recv().is_ok() && gives.send(acquire()).is_ok() {})?;
-        Ok(Self { asks: Some(asks), thread: Some(thread), given, place: Place::Unasked })
+        Ok(Self { asks: Some(asks), thread: Some(thread), closing, given, place: Place::Unasked })
     }
 
     /// L'image d'écran, si elle est là avant la fin de `patience` ; sinon, elle reste demandée.
@@ -85,12 +97,11 @@ impl<T: Send + 'static> Turns<T> {
 }
 
 impl<T> Drop for Turns<T> {
-    /// Le fil finit avant nous : le pilote plante si on ferme la fenêtre pendant qu'il l'attend. Mais une fenêtre que rien
-    /// ne montre peut ne jamais recevoir d'image : alors on le laisse.
+    /// Le fil finit avant nous : le pilote plante si on ferme la fenêtre pendant qu'il l'attend.
     fn drop(&mut self) {
-        let answered = !matches!(self.place, Place::Awaited) || self.given.recv_timeout(FAREWELL).is_ok();
+        self.closing.store(true, Ordering::Relaxed);
         self.asks = None;
-        if let Some(thread) = self.thread.take().filter(|_| answered) {
+        if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
     }
@@ -110,7 +121,7 @@ mod tests {
         let mut turns = Turns::new(move || {
             thread::sleep(REFRESH);
             number += 1;
-            Some(number)
+            Turn::Ours(number)
         })
         .unwrap();
         assert_eq!(turns.take(Duration::ZERO), Turn::Lost, "rien n'était demandé");
@@ -152,8 +163,8 @@ mod tests {
 
     #[test]
     fn a_screen_that_changed_says_so_once() {
-        let mut answers = vec![Some("nouvelle"), None].into_iter();
-        let mut turns = Turns::new(move || answers.next_back()?).unwrap();
+        let mut answers = [Turn::Lost, Turn::Later, Turn::Ours("nouvelle")].into_iter();
+        let mut turns = Turns::new(move || answers.next().unwrap()).unwrap();
         turns.ask();
         assert_eq!(turns.take(Duration::from_secs(5)), Turn::Lost);
         turns.ask();
@@ -161,5 +172,21 @@ mod tests {
         // Prise et pas servie, elle se garde.
         turns.keep("nouvelle");
         assert_eq!(turns.take(Duration::ZERO), Turn::Ours("nouvelle"));
+    }
+
+    #[test]
+    fn a_window_nothing_shows_can_still_be_closed() {
+        let witness = Arc::new(());
+        let held = witness.clone();
+        let mut turns: Turns<u32> = Turns::new(move || {
+            let _held = &held;
+            thread::sleep(REFRESH);
+            Turn::Later
+        })
+        .unwrap();
+        turns.ask();
+        assert_eq!(turns.take(Duration::from_millis(50)), Turn::Later);
+        drop(turns);
+        assert_eq!(Arc::strong_count(&witness), 1, "le fil tourne encore");
     }
 }
