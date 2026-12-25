@@ -46,7 +46,7 @@ export function TerrainPanel() {
   const [emphasis, setEmphasis] = useState<"distance" | "size" | null>(null);
   if (!stage) return null;
   return (
-    <section aria-label="Terrain" className="flex min-h-0 min-w-0 flex-col bg-panel">
+    <section aria-label="Terrain" className="flex min-h-0 min-w-0 flex-col bg-panel max-md:order-4">
       <div className="p-3 pb-2.5">
         <Segmented label="Terrain" value={stage} options={STAGES} onChange={set} fill />
         {refusal && <Notice error className="mt-2">{refusal}</Notice>}
@@ -104,10 +104,10 @@ function ArenaControls({ onEmphasis }: { onEmphasis: Emphasis }) {
   return (
     <>
       <Toggles label="Comment la cible apparaît" values={acts} options={ACTS.map(({ act, name }) => ({ value: act, label: name }))} onToggle={toggle} />
-      <div className="grid grid-cols-[1fr_1fr_1.6fr] items-end gap-2">
+      <div className="grid grid-cols-[7.6rem_8rem_minmax(0,1fr)] items-end gap-2.5 max-sm:grid-cols-2">
         <NumberField label="Distance des murs" value={arena.distance} {...ARENA_LIMITS.distance} unit="m" onChange={(distance) => set({ ...arena, distance })} onEditing={(editing) => onEmphasis(editing ? "distance" : null)} />
         <Picker label="Cible" value={arena.target} groups={agentGroups(lab?.agents ?? [])} columns={5} onChange={(target) => set({ ...arena, target })} />
-        <div className="flex h-[1.95rem] items-center max-sm:h-11">
+        <div className="flex h-[1.95rem] items-center max-sm:col-span-2 max-sm:h-11">
           <Switch label="Même suite à chaque partie" checked={arena.seed !== null} onChange={(same) => set({ ...arena, seed: same ? 1 : null })} />
         </div>
       </div>

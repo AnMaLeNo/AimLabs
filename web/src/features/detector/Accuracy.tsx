@@ -3,7 +3,7 @@ import { Figure } from "../../charts/Figure";
 import { linear, niceTop, ticks } from "../../charts/scale";
 import { useActive } from "../../charts/useActive";
 import { fixed, percent, plain, withUnit } from "../../domain/format";
-import { useSize } from "../../ui/useSize";
+import { Drawing, pointIn, rem, useSize } from "../../ui/Drawing";
 
 export interface ShownModel {
   id: string;
@@ -73,14 +73,14 @@ function AspectChart({ aspect: { key, title, note, unit }, models }: { aspect: A
         aria-label={`${title}, par distance ; les flèches passent d’une distance à l’autre.`}
         {...area}
         onPointerMove={(event) => {
-          const left = event.clientX - event.currentTarget.getBoundingClientRect().left;
+          const { left } = pointIn(event);
           const index = bands.findIndex(({ toMetres }) => left <= x(toMetres));
           read(index < 0 ? bands.length - 1 : index);
         }}
-        style={{ height: HEIGHT }}
+        style={{ height: rem(HEIGHT) }}
       >
         {width > 0 && (
-          <svg width={width} height={HEIGHT} aria-hidden="true" className="tabular block text-xs">
+          <Drawing width={width} height={HEIGHT} aria-hidden="true" className="tabular text-xs">
             {pointed && <rect x={x(pointed.fromMetres)} y={PLOT.top} width={x(pointed.toMetres) - x(pointed.fromMetres)} height={HEIGHT - PLOT.top - PLOT.bottom} fill="var(--color-press)" />}
             {ticks(0, top, unit === "share" && top === 1 ? 4 : 3).map((mark) => (
               <g key={mark}>
@@ -103,7 +103,7 @@ function AspectChart({ aspect: { key, title, note, unit }, models }: { aspect: A
                 ))}
               </g>
             ))}
-          </svg>
+          </Drawing>
         )}
       </div>
     </Figure>

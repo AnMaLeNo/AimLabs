@@ -14,7 +14,7 @@ import { caseDomain, type CaseSummary, isPassing, summarizeCases } from "../../d
 import { known } from "../../domain/stats";
 import { cx } from "../../ui/classes";
 import { Segmented } from "../../ui/Segmented";
-import { useSize } from "../../ui/useSize";
+import { Drawing, useSize } from "../../ui/Drawing";
 import { type Contender, Letter } from "./ComparePage";
 import { PassSheet } from "./CrossingView";
 
@@ -160,13 +160,13 @@ function CaseRows({ title, note, contenders, passing }: { title: string; note: s
         <span />
         <div ref={ref}>
           {width > 0 && (
-            <svg width={width} height="14" aria-hidden="true" className="tabular block">
+            <Drawing width={width} height={14} aria-hidden="true" className="tabular text-xs">
               {ticks(domain[0], domain[1], 6).map((at) => (
                 <text key={at} x={x(at)} y="11" textAnchor={x(at) < 20 ? "start" : x(at) > width - 20 ? "end" : "middle"} className="fill-ink-3">
                   {plain(at)} ms
                 </text>
               ))}
-            </svg>
+            </Drawing>
           )}
         </div>
         <span className="text-right">médiane</span>
@@ -199,14 +199,14 @@ function Strip({ width, x, domain, values, middle, color, passing }: { width: nu
   if (width === 0) return <span />;
   const inside = (value: number) => x(Math.min(domain[1], Math.max(domain[0], value)));
   return (
-    <svg width={width} height="19" aria-hidden="true" className="block">
+    <Drawing width={width} height={19} aria-hidden="true">
       {passing ? <path d={`M${x(0)} 0v19`} stroke="var(--color-horizon)" /> : <rect x={x(0)} width={x(DOUBTFUL_MS) - x(0)} height="19" fill="var(--color-kill-ink)" fillOpacity="0.09" />}
       <path d={`M${x(domain[0])} 9.5H${x(domain[1])}`} stroke="var(--color-line)" />
       {values.map((value, index) => (
         <circle key={index} cx={inside(value)} cy="9.5" r="3.8" fill={color} stroke="var(--color-page)" strokeWidth="1" />
       ))}
       {middle !== null && <path d={`M${inside(middle)} 1.5v16`} stroke="var(--color-ink)" strokeWidth="2" />}
-    </svg>
+    </Drawing>
   );
 }
 

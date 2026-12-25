@@ -72,7 +72,7 @@
   :root {
     color-scheme: dark;
     /* La même page tient dans une fenêtre de 1280×720 et dans un écran de 2560×1440 : tout grandit un peu avec elle. */
-    font-size: clamp(14px, min(0.47vw + 8px, 0.84vh + 8px), 18px);
+    font-size: clamp(14px, round(min(0.46vw + 8px, 0.82vh + 8px), 1px), 18px);
   }
 
   @media (max-width: 639px) {
@@ -177,6 +177,19 @@
 }
 
 @layer components {
+  /* Un dessin compte en pixels de base (voir `Drawing`) : ses textes aussi, sans quoi ils grandiraient deux fois. */
+  .drawing {
+    --text-xs: 12px;
+    --text-sm: 13px;
+    --text-base: 14px;
+
+    & [stroke="var(--color-line)"],
+    & [stroke="var(--color-line-strong)"] {
+      vector-effect: non-scaling-stroke;
+      shape-rendering: crispEdges;
+    }
+  }
+
   /* Un curseur de pied à coulisse : un filet, une barre, et l'encoche de la valeur d'origine. */
   .slider {
     --fill: 0%;

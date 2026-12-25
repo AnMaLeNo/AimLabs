@@ -3,7 +3,7 @@ import { type ReactNode, useId, useState } from "react";
 import { BELOW_PLAYER, type Extent, fitFrame, type Frame, toPixel } from "../../domain/plan";
 import { useReducedMotion } from "../../ui/useAwake";
 import { useFrame } from "../../ui/useFrame";
-import { useSize } from "../../ui/useSize";
+import { Drawing, useSize } from "../../ui/Drawing";
 
 /** Une case du sol du jeu, en mètres. */
 const CELL = 2;
@@ -25,12 +25,12 @@ export function Ground({ label, extent, immediate = false, children, overlay }: 
   return (
     <div ref={ref} role="group" aria-label={label} className="relative min-h-0 flex-1 overflow-hidden bg-page max-lg:min-h-[23rem]">
       {width > 0 && (
-        <svg width={width} height={height} className="absolute inset-0 block touch-none select-none">
+        <Drawing width={width} height={height} className="absolute inset-0 touch-none select-none">
           <Checker frame={frame} />
           {children(frame)}
           <Ruler frame={frame} />
           <Player frame={frame} />
-        </svg>
+        </Drawing>
       )}
       {overlay}
     </div>

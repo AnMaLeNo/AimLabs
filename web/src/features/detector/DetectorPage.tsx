@@ -6,6 +6,7 @@ import { fixed, plain, when } from "../../domain/format";
 import { toggled } from "../../domain/stats";
 import { ConfirmButton } from "../../ui/Button";
 import { cx } from "../../ui/classes";
+import { Drawing } from "../../ui/Drawing";
 import { Empty, Notice } from "../../ui/Notice";
 import { RUN_COLORS } from "../results/colors";
 import { Accuracy, type ShownModel } from "./Accuracy";
@@ -56,10 +57,10 @@ export function DetectorPage() {
                 <ul className="mb-4 flex flex-wrap gap-x-5 gap-y-1 text-sm">
                   {compared.map(({ id, color }) => (
                     <li key={id} className="flex items-center gap-2">
-                      <svg width="22" height="10" aria-hidden="true">
+                      <Drawing width={22} height={10} aria-hidden="true">
                         <path d="M0 5h22" stroke={color} strokeWidth="2" />
                         <circle cx="11" cy="5" r="4" fill={color} />
-                      </svg>
+                      </Drawing>
                       {id}
                     </li>
                   ))}

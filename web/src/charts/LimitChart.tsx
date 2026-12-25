@@ -1,6 +1,6 @@
 import type { Estimate } from "../api/types";
 import { fixed, metres, withUnit } from "../domain/format";
-import { useSize } from "../ui/useSize";
+import { Drawing, pointIn, rem, useSize } from "../ui/Drawing";
 import { linear, niceTop, ticks } from "./scale";
 import { useActive } from "./useActive";
 
@@ -61,13 +61,13 @@ export function LimitChart({ series, onRead, height = 210 }: LimitChartProps) {
       aria-label={`Vitesse limite selon la distance, ${points.length} points ; les flèches passent de l’un à l’autre.`}
       {...area}
       onPointerMove={(event) => {
-        const box = event.currentTarget.getBoundingClientRect();
-        read(nearest(event.clientX - box.left, event.clientY - box.top));
+        const { left, top: down } = pointIn(event);
+        read(nearest(left, down));
       }}
-      style={{ height }}
+      style={{ height: rem(height) }}
     >
       {width > 0 && (
-        <svg width={width} height={height} aria-hidden="true" className="tabular block text-xs">
+        <Drawing width={width} height={height} aria-hidden="true" className="tabular text-xs">
           {ticks(0, top, 4).map((value) => (
             <g key={value}>
               <path d={`M${MARGIN.left} ${Math.round(y(value)) + 0.5}H${right}`} stroke={value === 0 ? "var(--color-line-strong)" : "var(--color-line)"} />
@@ -106,7 +106,7 @@ export function LimitChart({ series, onRead, height = 210 }: LimitChartProps) {
               )}
             </g>
           ))}
-        </svg>
+        </Drawing>
       )}
     </div>
   );

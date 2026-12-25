@@ -6,6 +6,7 @@ import type { ParamSpec, ParamValue } from "../../api/types";
 import { plain, withUnit } from "../../domain/format";
 import { keyName } from "../../domain/keys";
 import { Button } from "../../ui/Button";
+import { cx } from "../../ui/classes";
 import { Icon } from "../../ui/icons";
 import { Kbd } from "../../ui/Kbd";
 import { useLayout } from "../../ui/layout";
@@ -66,7 +67,7 @@ function Control({ spec, value, onChange }: { spec: ParamSpec; value: ParamValue
   switch (kind.type) {
     case "toggle":
       return (
-        <Row label={label} labelFor={id} help={help} marks={<>{key}</>} restore={restore}>
+        <Row label={label} labelFor={id} help={help} marks={<>{key}</>} restore={restore} short>
           <div className="flex justify-end">
             <SwitchTrack id={id} checked={value === true} onChange={onChange} />
           </div>
@@ -78,7 +79,7 @@ function Control({ spec, value, onChange }: { spec: ParamSpec; value: ParamValue
         <Row label={label} labelFor={id} help={help} marks={<>{key}</>} restore={restore}>
           <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2.5">
             <Slider id={id} value={number} min={kind.min} max={kind.max} step={kind.step} origin={Number(spec.default)} text={valueText(spec, value)} onChange={onChange} />
-            <div className="w-[6.4rem]">
+            <div className="w-[6.4rem] max-sm:w-[9rem]">
               <NumberField hideLabel label={label} value={number} min={kind.min} max={kind.max} step={kind.step} unit={kind.unit} onChange={onChange} />
             </div>
           </div>
@@ -98,12 +99,23 @@ function Control({ spec, value, onChange }: { spec: ParamSpec; value: ParamValue
   }
 }
 
+interface RowProps {
+  label: string;
+  labelFor?: string;
+  help: string;
+  marks: ReactNode;
+  restore: ReactNode;
+  /** La commande est petite : même sur un téléphone, elle reste à côté du nom. */
+  short?: boolean;
+  children: ReactNode;
+}
+
 /** Le nom à gauche, la commande à droite, l'explication dessous : les lignes se lisent en colonne. */
-function Row({ label, labelFor, help, marks, restore, children }: { label: string; labelFor?: string; help: string; marks: ReactNode; restore: ReactNode; children: ReactNode }) {
+function Row({ label, labelFor, help, marks, restore, short = false, children }: RowProps) {
   const Name = labelFor ? "label" : "span";
   return (
     <div>
-      <div className="grid grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)] items-center gap-3 max-sm:grid-cols-1 max-sm:gap-1">
+      <div className={cx("grid items-center gap-3", short ? "grid-cols-[minmax(0,1fr)_auto]" : "grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)] max-sm:grid-cols-1 max-sm:gap-1")}>
         <div className="flex min-w-0 items-center gap-2">
           <Name {...(labelFor ? { htmlFor: labelFor } : {})} className="min-w-0 font-[540] text-balance">
             {label}

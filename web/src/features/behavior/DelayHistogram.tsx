@@ -5,7 +5,7 @@ import { useActive } from "../../charts/useActive";
 import { DOUBTFUL_MS, IMPOSSIBLE_MS } from "../../domain/behavior";
 import { ms, percent, plain, plural } from "../../domain/format";
 import { median } from "../../domain/stats";
-import { useSize } from "../../ui/useSize";
+import { Drawing, pointIn, rem, useSize } from "../../ui/Drawing";
 
 const BIN = 10;
 const HEIGHT = 170;
@@ -41,11 +41,11 @@ export function DelayHistogram({ reactions }: { reactions: Reactions }) {
         role="group"
         aria-label={`${plural(delaysMs.length, "réaction")} par tranche de ${BIN} ms`}
         {...area}
-        onPointerMove={(event) => read(Math.min(bins.length - 1, Math.max(0, Math.floor((event.clientX - event.currentTarget.getBoundingClientRect().left) / (width / bins.length)))))}
-        style={{ height: HEIGHT }}
+        onPointerMove={(event) => read(Math.min(bins.length - 1, Math.max(0, Math.floor(pointIn(event).left / (width / bins.length)))))}
+        style={{ height: rem(HEIGHT) }}
       >
         {width > 0 && (
-          <svg width={width} height={HEIGHT} aria-hidden="true" className="tabular block text-xs">
+          <Drawing width={width} height={HEIGHT} aria-hidden="true" className="tabular text-xs">
             <rect x="0" y={TOP - 6} width={x(IMPOSSIBLE_MS)} height={BASE - TOP + 6} fill="var(--color-kill-ink)" fillOpacity="0.13" />
             <rect x={x(IMPOSSIBLE_MS)} y={TOP - 6} width={x(DOUBTFUL_MS) - x(IMPOSSIBLE_MS)} height={BASE - TOP + 6} fill="var(--color-kill-ink)" fillOpacity="0.06" />
             <text x="6" y="13" className="fill-ink-2">
@@ -72,7 +72,7 @@ export function DelayHistogram({ reactions }: { reactions: Reactions }) {
                 {plain(mark)} ms
               </text>
             ))}
-          </svg>
+          </Drawing>
         )}
       </div>
     </Figure>

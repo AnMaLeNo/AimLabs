@@ -3,6 +3,7 @@ import { useRef } from "react";
 import { useLive, useSection } from "../../api/hooks";
 import { sections } from "../../api/sections";
 import type { VisionLimit } from "../../api/types";
+import { Icon } from "../../ui/icons";
 import { Notice } from "../../ui/Notice";
 import { type Option, Segmented } from "../../ui/Segmented";
 import { Switch } from "../../ui/Switch";
@@ -12,7 +13,7 @@ import { useVision } from "./useVision";
 /** Ce que voit le bot, avec ce qu'il y a trouvé, puis ce que les règles lui permettent. */
 export function VisionPanel() {
   return (
-    <section aria-label="Ce que voit le bot" className="flex min-h-0 min-w-0 flex-col bg-panel">
+    <section aria-label="Ce que voit le bot" className="flex min-h-0 min-w-0 flex-col bg-panel max-md:order-1">
       <Picture />
       <div className="p-3">
         <RulesControls />
@@ -39,6 +40,12 @@ function Picture() {
           className={`absolute inset-0 block size-full ${seeing ? "" : "invisible"}`}
         />
         {seeing && <Reticle />}
+        {truth && connected && (
+          <p className="absolute top-0 left-0 flex items-center gap-1.5 bg-ink px-2.5 py-1 text-sm font-[600] text-page">
+            <Icon name="warning" />
+            Il sait où sont les cibles
+          </p>
+        )}
         {!seeing && (
           <p className="absolute inset-0 grid place-content-center px-8 text-center text-sm text-ink-2">
             {connected ? `En attente d’une image de ${name}.` : "Dès qu’un bot se connecte, son image s’affiche ici, avec ce qu’il y trouve."}
@@ -47,10 +54,7 @@ function Picture() {
       </div>
       <figcaption className="tabular flex min-h-[1.9rem] items-center justify-between gap-3 px-3 text-xs text-ink-2">
         {connected ? (
-          <>
-            <span>{region === image ? `${region} px au milieu de l’écran, pixels intacts` : `${region} px au milieu de l’écran, réduits à ${image}`}</span>
-            {truth && <span className="font-[620] text-ink">Sait où sont les cibles</span>}
-          </>
+          <span>{region === image ? `${region} px au milieu de l’écran, pixels intacts` : `${region} px au milieu de l’écran, réduits à ${image}`}</span>
         ) : null}
       </figcaption>
     </figure>

@@ -38,12 +38,12 @@ function RunningBench() {
   const command = useCommand();
   if (!kind) return <Nothing />;
   return (
-    <div className="relative flex items-center gap-4 border-b border-line bg-raised px-4 py-1.5 text-sm">
+    <div className="relative flex items-center gap-2 border-b border-line bg-raised px-4 py-1.5 text-sm">
       <div aria-hidden="true" className="absolute inset-x-0 top-0 h-[2px] origin-left bg-tracer transition-transform duration-200" style={{ transform: `scaleX(${progress})` }} />
       <p className="tabular min-w-0 flex-1 truncate">
         <strong className="font-[620]">{BENCH_TEXTS[kind].name}</strong>, {percent(progress)}. {step}. {succeeded} réussis sur {done}.
       </p>
-      <Link to="/epreuves" className={buttonClass("quiet", true)}>
+      <Link to="/epreuves" className={buttonClass("plain", true)}>
         Suivre
       </Link>
       <Button small icon="stop" onClick={() => command.mutate({ do: "stopBench" })}>

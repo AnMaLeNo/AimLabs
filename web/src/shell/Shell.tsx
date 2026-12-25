@@ -26,7 +26,7 @@ export function Shell() {
   }, [page]);
 
   return (
-    <div className="grid h-dvh grid-rows-[auto_auto_minmax(0,1fr)] max-sm:grid-rows-[auto_auto_minmax(0,1fr)_auto]">
+    <div className="grid h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)] max-sm:grid-rows-[auto_auto_minmax(0,1fr)_auto]">
       <TopBar />
       <Strip />
       <main className="min-h-0 overflow-y-auto overscroll-contain bg-page">

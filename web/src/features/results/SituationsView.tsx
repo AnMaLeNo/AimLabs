@@ -9,7 +9,7 @@ import { DOUBTFUL_MS, IMPOSSIBLE_MS } from "../../domain/behavior";
 import { fixed, ms, plain, signed, withUnit } from "../../domain/format";
 import { caseDomain, caseRows, type CaseSummary, isPassing, summarizeCases } from "../../domain/situations";
 import { cx } from "../../ui/classes";
-import { useSize } from "../../ui/useSize";
+import { Drawing, useSize } from "../../ui/Drawing";
 
 export function SituationsView({ result }: { result: SituationsResult }) {
   const cases = summarizeCases(result.trials);
@@ -88,13 +88,13 @@ function DelayTable({ cases }: { cases: readonly CaseSummary[] }) {
             <th ref={ref} scope="col" className="pb-0 text-left font-[520]">
               <span className="sr-only">Délai de chaque balle</span>
               {width > 0 && (
-                <svg width={width} height="18" aria-hidden="true" className="block text-xs">
+                <Drawing width={width} height={18} aria-hidden="true" className="text-xs">
                   {ticks(domain[0], domain[1], 5).map((at) => (
                     <text key={at} x={x(at)} y="11" textAnchor={at === 0 ? "start" : "middle"} className="fill-ink-3">
                       {at === 0 ? "0 ms" : plain(at)}
                     </text>
                   ))}
-                </svg>
+                </Drawing>
               )}
             </th>
             <Head>Touchées</Head>
@@ -112,7 +112,7 @@ function DelayTable({ cases }: { cases: readonly CaseSummary[] }) {
               </th>
               <td>
                 {width > 0 && (
-                  <svg width={width} height="22" role="img" aria-label={`Délais : ${seenToHit.map((delay) => ms(delay)).join(", ")}`} className="block">
+                  <Drawing width={width} height={22} role="img" aria-label={`Délais : ${seenToHit.map((delay) => ms(delay)).join(", ")}`}>
                     <rect x={x(0)} y="0" width={x(IMPOSSIBLE_MS) - x(0)} height="22" fill="var(--color-kill-ink)" fillOpacity="0.13" />
                     <rect x={x(IMPOSSIBLE_MS)} y="0" width={x(DOUBTFUL_MS) - x(IMPOSSIBLE_MS)} height="22" fill="var(--color-kill-ink)" fillOpacity="0.06" />
                     <path d={`M${x(0)} 11.5H${x(domain[1])}`} stroke="var(--color-line)" />
@@ -120,7 +120,7 @@ function DelayTable({ cases }: { cases: readonly CaseSummary[] }) {
                       <circle key={index} cx={x(Math.min(domain[1], delay))} cy="11.5" r="4" fill="var(--color-tracer)" fillOpacity="0.8" stroke="var(--color-page)" strokeWidth="1" />
                     ))}
                     {medianSeen !== null && <path d={`M${x(medianSeen)} 2v19`} stroke="var(--color-ink)" strokeWidth="2" />}
-                  </svg>
+                  </Drawing>
                 )}
               </td>
               <Cell strong={hits < trials.length}>

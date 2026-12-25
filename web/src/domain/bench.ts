@@ -1,5 +1,5 @@
 import type { AimHeight, BenchConfig, BenchStep, Case, CrossingSuccess, Headline, LabInfo, Rules, RunPlayer, RunSummary } from "../api/types";
-import { fixed, list, metres, percent, plain, plural, withUnit } from "./format";
+import { fixed, list, metres, percent, plain, plural, withUnit } from "./format.ts";
 
 export type BenchKind = BenchConfig["kind"];
 export type Config<K extends BenchKind> = Extract<BenchConfig, { kind: K }>;

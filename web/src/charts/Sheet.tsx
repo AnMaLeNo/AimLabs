@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import type { Span, Zone } from "../api/types";
-import { useSize } from "../ui/useSize";
+import { Drawing, pointIn, rem, useSize } from "../ui/Drawing";
 import { linear, type Scale } from "./scale";
 import { useActive } from "./useActive";
 
@@ -71,14 +71,14 @@ export function Sheet({ label, rows, domain, marks, heads, reticle = false, limi
       aria-label={`${label}. ${rows.length} essais ; les flèches passent de l’un à l’autre.`}
       {...area}
       onPointerMove={(event) => {
-        const index = Math.floor((event.clientY - event.currentTarget.getBoundingClientRect().top - HEAD) / ROW);
+        const index = Math.floor((pointIn(event).top - HEAD) / ROW);
         read(index >= 0 && index < rows.length ? index : null);
       }}
       className="min-w-0"
-      style={{ height }}
+      style={{ height: rem(height) }}
     >
       {width > 0 && (
-        <svg width={width} height={height} aria-hidden="true" className="tabular block text-xs">
+        <Drawing width={width} height={height} aria-hidden="true" className="tabular text-xs">
           {active !== null && <rect x="0" y={top(active)} width={width} height={ROW} fill="var(--color-press)" />}
           {marks.map(({ at }) => (
             <path key={at} d={`M${Math.round(x(at)) + 0.5} ${HEAD}V${height - FOOT + 4}`} stroke={at === 0 ? "var(--color-horizon)" : "var(--color-line)"} />
@@ -101,7 +101,7 @@ export function Sheet({ label, rows, domain, marks, heads, reticle = false, limi
               {text}
             </text>
           ))}
-        </svg>
+        </Drawing>
       )}
     </div>
   );
@@ -198,9 +198,9 @@ export function SheetLegend({ items, names = {} }: { items: readonly (keyof type
     <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-ink-2">
       {items.map((item) => (
         <li key={item} className="flex items-center gap-1.5">
-          <svg width="24" height="16" aria-hidden="true" className="shrink-0">
+          <Drawing width={24} height={16} aria-hidden="true" className="shrink-0">
             {SWATCHES[item].drawing}
-          </svg>
+          </Drawing>
           {names[item] ?? SWATCHES[item].text}
         </li>
       ))}

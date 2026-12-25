@@ -7,7 +7,7 @@ import { fixed, plain, withUnit } from "../../domain/format";
 import { cmPerTurn, sensitivityFor } from "../../domain/mouse";
 import { Notice } from "../../ui/Notice";
 import { NumberField } from "../../ui/NumberField";
-import { useSize } from "../../ui/useSize";
+import { Drawing, useSize } from "../../ui/Drawing";
 
 const STORED = "aimlabs.dpi";
 
@@ -54,7 +54,7 @@ function TurnRuler({ cm }: { cm: number }) {
   return (
     <div ref={ref} className="mt-4">
       {width > 0 && (
-        <svg width={width} height="54" role="img" aria-label={`${withUnit(fixed(cm, 1), "cm")} pour un tour, ${withUnit(fixed(cm / 2, 1), "cm")} pour se retourner`} className="tabular block text-xs">
+        <Drawing width={width} height={54} role="img" aria-label={`${withUnit(fixed(cm, 1), "cm")} pour un tour, ${withUnit(fixed(cm / 2, 1), "cm")} pour se retourner`} className="tabular text-xs">
           <rect x={x(0)} y="17" width={x(cm) - x(0)} height="9" fill="var(--color-transport)" fillOpacity="0.55" />
           <rect x={x(0)} y="17" width={x(cm / 2) - x(0)} height="9" fill="var(--color-transport)" />
           <text x={x(cm / 2)} y="11" textAnchor="end" className="fill-ink-2">
@@ -72,7 +72,7 @@ function TurnRuler({ cm }: { cm: number }) {
               </text>
             </g>
           ))}
-        </svg>
+        </Drawing>
       )}
     </div>
   );

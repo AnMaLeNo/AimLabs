@@ -10,7 +10,7 @@ import { Button, ConfirmButton } from "../../ui/Button";
 import { Notice } from "../../ui/Notice";
 import { NumberField } from "../../ui/NumberField";
 import { Picker } from "../../ui/Picker";
-import { useSize } from "../../ui/useSize";
+import { Drawing, pointIn, rem, useSize } from "../../ui/Drawing";
 
 const SCRATCH = "";
 
@@ -133,14 +133,14 @@ function LossCurve({ loss, steps }: { loss: readonly [number, number][]; steps: 
         aria-label={`Erreur, de ${fixed(averages[0] ?? 0, 2)} à ${fixed(averages.at(-1) ?? 0, 2)}`}
         {...area}
         onPointerMove={(event) => {
-          const step = linear([PLOT.left, Math.max(PLOT.left + 1, width - 12)], [0, steps])(event.clientX - event.currentTarget.getBoundingClientRect().left);
+          const step = linear([PLOT.left, Math.max(PLOT.left + 1, width - 12)], [0, steps])(pointIn(event).left);
           const next = loss.findIndex(([known]) => known >= step);
           read(next < 0 ? loss.length - 1 : next);
         }}
-        style={{ height: HEIGHT }}
+        style={{ height: rem(HEIGHT) }}
       >
         {width > 0 && (
-          <svg width={width} height={HEIGHT} aria-hidden="true" className="tabular block text-xs">
+          <Drawing width={width} height={HEIGHT} aria-hidden="true" className="tabular text-xs">
             {ticks(0, top, 4).map((mark) => (
               <g key={mark}>
                 <path d={`M${PLOT.left} ${Math.round(y(mark)) + 0.5}H${width - 12}`} stroke={mark === 0 ? "var(--color-line-strong)" : "var(--color-line)"} />
@@ -158,7 +158,7 @@ function LossCurve({ loss, steps }: { loss: readonly [number, number][]; steps: 
             <path d={path(averages)} stroke="var(--color-horizon)" strokeWidth="2" strokeLinejoin="round" fill="none" />
             {active !== null && <path d={`M${x(at)} ${PLOT.top}V${HEIGHT - PLOT.bottom}`} stroke="var(--color-ink-3)" />}
             <circle cx={x(at)} cy={y(average)} r="4.5" fill="var(--color-ink)" stroke="var(--color-page)" strokeWidth="2" />
-          </svg>
+          </Drawing>
         )}
       </div>
     </Figure>

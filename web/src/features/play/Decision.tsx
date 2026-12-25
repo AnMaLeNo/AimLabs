@@ -5,14 +5,14 @@ import type { Latency } from "../../api/types";
 import { fixed, ms, percent, withUnit } from "../../domain/format";
 import { Button } from "../../ui/Button";
 import { usePaced } from "../../ui/usePaced";
-import { useSize } from "../../ui/useSize";
+import { Drawing, useSize } from "../../ui/Drawing";
 
 /** Le trajet d'une décision, posé sur une règle graduée en millisecondes, puis ce que les tirs ont donné. */
 export function Decision() {
   const latency = usePaced(({ snapshot }) => snapshot?.bot?.latency ?? null, 250);
   const fps = usePaced(({ snapshot }) => snapshot?.fps ?? 0, 1000);
   return (
-    <section aria-label="Le trajet d’une décision" className="flex items-stretch gap-6 bg-panel px-4 py-2.5 max-md:flex-wrap max-md:gap-x-6 max-md:gap-y-3">
+    <section aria-label="Le trajet d’une décision" className="flex items-stretch gap-6 bg-panel px-4 py-2.5 max-md:order-2 max-md:flex-wrap max-md:gap-x-6 max-md:gap-y-3">
       {latency ? (
         <>
           <div className="w-[8.6rem] shrink-0">
@@ -21,15 +21,18 @@ export function Decision() {
               {fixed(latency.total, 1)}
               <span className="ml-[0.15em] text-[0.42em] font-[440] text-ink-2">ms</span>
             </p>
-            <p className="tabular mt-1 text-xs text-ink-2">{withUnit(fixed((latency.total * fps) / 1000, 1), "image")} du jeu</p>
+            <p className="tabular mt-1 text-xs text-ink-2">
+              <span className="max-md:hidden">{withUnit(fixed((latency.total * fps) / 1000, 1), "image")} du jeu</span>
+              <span className="whitespace-nowrap md:hidden">9 fois sur 10, sous {ms(latency.totalP90)}</span>
+            </p>
           </div>
           <LatencyRuler latency={latency} />
           <LastMinute />
         </>
       ) : (
-        <p className="flex min-h-[4.6rem] max-w-[46rem] flex-1 items-center text-sm text-ink-2">
-          Le temps entre une image et la commande qu’elle a causée se lira ici : la capture, le transport, la réflexion du bot. Il faut un bot connecté.
-        </p>
+        <div className="flex min-h-[4.6rem] flex-1 items-center text-sm text-ink-2">
+          <p className="max-w-[34rem]">Avec un bot connecté, le temps entre une image et la commande qu’elle a causée se lira ici : la capture, le transport, sa réflexion.</p>
+        </div>
       )}
       <Counters />
     </section>
@@ -78,33 +81,35 @@ function LatencyRuler({ latency }: { latency: Latency }) {
   };
   const flags = [
     ...STAGES.map(({ key, name, color }) => flag(key, `${name} ${fixed(latency[key], 1)}`, color, latency[key])),
-    flag("applied", "Commande appliquée", "var(--color-tracer)", 0),
+    flag("applied", width > 460 ? "Commande appliquée" : "", "var(--color-tracer)", 0),
   ];
   const slow = x(latency.totalP90);
 
   return (
     <div ref={ref} className="min-w-0 flex-1 max-md:order-last max-md:basis-full">
       {width > 0 && (
-        <svg
+        <Drawing
           width={width}
-          height="64"
-          className="tabular block overflow-visible text-xs"
+          height={64}
+          className="tabular overflow-visible text-xs"
           role="img"
           aria-label={`Capture ${ms(latency.capture)}, transport ${ms(latency.transport)}, réflexion ${ms(latency.think)}. Total ${ms(latency.total)}, neuf fois sur dix sous ${ms(latency.totalP90)}.`}
         >
           {flags.map(({ key, color, text, from, to, at }) => (
             <g key={key}>
               {to > from && <rect x={from} y={BAR.top} width={Math.max(1.5, to - from - 2)} height={BAR.height} fill={color} />}
-              <path d={`M${from + 0.5} ${to > from ? BAR.top - 2 : AXIS}V${at > from ? 18 : 5}${at > from ? `H${at + 0.5}V5` : ""}`} stroke={color} strokeWidth={to > from ? 1 : 2} fill="none" />
+              <path d={`M${from + 0.5} ${to > from ? BAR.top - 2 : AXIS}V${text !== "" && at > from ? 18 : 5}${text !== "" && at > from ? `H${at + 0.5}V5` : ""}`} stroke={color} strokeWidth={to > from ? 1 : 2} fill="none" />
               <text x={at + 5} y="13" className="fill-ink">
                 {text}
               </text>
             </g>
           ))}
           <path d={`M${slow} ${BAR.top - 2}V${AXIS}`} stroke="var(--color-ink-2)" strokeWidth="1.5" strokeDasharray="4 3" />
-          <text x={slow + 160 < width ? slow + 6 : slow - 6} y={BAR.top + 10} textAnchor={slow + 160 < width ? "start" : "end"} className="fill-ink-2">
-            9 fois sur 10, sous {ms(latency.totalP90)}
-          </text>
+          {slow + 160 < width && (
+            <text x={slow + 6} y={BAR.top + 10} className="fill-ink-2">
+              9 fois sur 10, sous {ms(latency.totalP90)}
+            </text>
+          )}
           <path d={`M0 ${AXIS + 0.5}H${x(top)}`} stroke="var(--color-line-strong)" />
           {marks.map(({ at, named }) => (
             <g key={at}>
@@ -116,7 +121,7 @@ function LatencyRuler({ latency }: { latency: Latency }) {
               )}
             </g>
           ))}
-        </svg>
+        </Drawing>
       )}
     </div>
   );
@@ -148,18 +153,18 @@ function LastMinute() {
     .join("");
   const last = values.at(-1) ?? 0;
   return (
-    <figure className="w-[13rem] shrink-0 max-lg:hidden">
+    <figure className="shrink-0 max-lg:hidden">
       <figcaption className="flex justify-between text-xs whitespace-nowrap text-ink-2">
         <span>Depuis une minute</span>
         <span className="tabular">
           {fixed(low, 1)} à {ms(high)}
         </span>
       </figcaption>
-      <svg viewBox={`0 0 ${MINUTE.width + 6} ${MINUTE.height + 4}`} className="mt-1 block w-full" role="img" aria-label={`Depuis une minute, entre ${ms(low)} et ${ms(high)}`}>
+      <Drawing width={MINUTE.width + 6} height={MINUTE.height + 4} className="mt-1" role="img" aria-label={`Depuis une minute, entre ${ms(low)} et ${ms(high)}`}>
         <path d={`M0 ${MINUTE.height + 1.5}H${MINUTE.width}`} stroke="var(--color-line)" />
         <path d={line} stroke="var(--color-horizon)" strokeWidth="2" strokeLinejoin="round" fill="none" />
         <circle cx={MINUTE.width} cy={y(last)} r="4" fill="var(--color-ink)" stroke="var(--color-panel)" strokeWidth="2" />
-      </svg>
+      </Drawing>
     </figure>
   );
 }

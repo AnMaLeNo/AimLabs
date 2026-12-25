@@ -3,6 +3,7 @@ import { type RefObject, useEffect, useState } from "react";
 import { socketUrl } from "../../api/http";
 import type { DrawnShape, Tone } from "../../api/types";
 import { decodeVision, type VisionFrame } from "../../api/vision";
+import { unit } from "../../ui/Drawing";
 
 const RETRY_MS = 1500;
 /** Au-delà, l'image montrée est une vieille image. */
@@ -69,9 +70,8 @@ export function useVision(canvas: RefObject<HTMLCanvasElement | null>, active: b
 function paint(canvas: HTMLCanvasElement, picture: ImageBitmap, { width, height, shapes }: VisionFrame["meta"]): void {
   const context = canvas.getContext("2d");
   if (!context) return;
-  const density = window.devicePixelRatio;
-  const wide = Math.round(canvas.clientWidth * density);
-  const tall = Math.round(canvas.clientHeight * density);
+  const wide = Math.round(canvas.clientWidth * window.devicePixelRatio);
+  const tall = Math.round(canvas.clientHeight * window.devicePixelRatio);
   if (canvas.width !== wide || canvas.height !== tall) Object.assign(canvas, { width: wide, height: tall });
   const scale = Math.min(wide / width, tall / height);
   context.setTransform(1, 0, 0, 1, 0, 0);
@@ -79,6 +79,7 @@ function paint(canvas: HTMLCanvasElement, picture: ImageBitmap, { width, height,
   context.imageSmoothingEnabled = scale < 2;
   context.translate(Math.round((wide - width * scale) / 2), Math.round((tall - height * scale) / 2));
   context.drawImage(picture, 0, 0, width * scale, height * scale);
+  const density = window.devicePixelRatio * unit();
   context.scale(density, density);
   for (const shape of shapes) drawShape(context, shape, scale / density);
 }

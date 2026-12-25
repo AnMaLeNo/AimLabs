@@ -1,7 +1,8 @@
-import { type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { type Extent, type Frame, type Pixel, toPoint } from "../../domain/plan";
 import { clamp, snap } from "../../domain/stats";
+import { pointIn } from "../../ui/Drawing";
 
 interface Limits {
   min: number;
@@ -28,6 +29,8 @@ interface HandleProps {
 /** Une prise sur le plan : on la tire à la souris ou au doigt, on la pousse aux flèches. */
 export function Handle({ label, at, frame, value, limits, text, axis, onChange, read, onDragging, children }: HandleProps) {
   const [dragging, setDragging] = useState(false);
+  /** Où est le pointeur, et de combien la prise en était écartée quand on l'a saisie : elle ne saute pas sous lui. */
+  const pointer = useRef<Pixel>({ left: 0, top: 0 });
   const grabbed = useRef(0);
 
   function commit(next: number) {
@@ -35,10 +38,16 @@ export function Handle({ label, at, frame, value, limits, text, axis, onChange, 
     if (allowed !== value) onChange(allowed);
   }
 
-  function pointAt(event: PointerEvent<SVGGElement>) {
-    const box = event.currentTarget.ownerSVGElement?.getBoundingClientRect();
-    return toPoint(frame, { left: event.clientX - (box?.left ?? 0), top: event.clientY - (box?.top ?? 0) });
+  function valueUnder(event: PointerEvent<SVGGElement>) {
+    pointer.current = pointIn(event, event.currentTarget.ownerSVGElement ?? event.currentTarget);
+    return read(toPoint(frame, pointer.current));
   }
+
+  // Le plan peut s'élargir sous un pointeur immobile : ce qu'il désigne change alors sans qu'il bouge.
+  const follow = useEffectEvent(() => dragging && commit(read(toPoint(frame, pointer.current)) + grabbed.current));
+  useEffect(() => {
+    follow();
+  }, [frame.scale]);
 
   function drag(on: boolean) {
     setDragging(on);
@@ -70,11 +79,10 @@ export function Handle({ label, at, frame, value, limits, text, axis, onChange, 
       onPointerDown={(event) => {
         if (event.button !== 0) return;
         event.currentTarget.setPointerCapture(event.pointerId);
-        // La prise ne saute pas sous le pointeur : elle garde l'écart avec lequel on l'a saisie.
-        grabbed.current = value - read(pointAt(event));
+        grabbed.current = value - valueUnder(event);
         drag(true);
       }}
-      onPointerMove={(event) => dragging && commit(read(pointAt(event)) + grabbed.current)}
+      onPointerMove={(event) => dragging && commit(valueUnder(event) + grabbed.current)}
       onPointerUp={() => drag(false)}
       onPointerCancel={() => drag(false)}
     >

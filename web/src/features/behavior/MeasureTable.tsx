@@ -3,7 +3,7 @@ import { linear } from "../../charts/scale";
 import { MEASURES, measureText, oddness } from "../../domain/behavior";
 import { signed } from "../../domain/format";
 import { cx } from "../../ui/classes";
-import { useSize } from "../../ui/useSize";
+import { Drawing, useSize } from "../../ui/Drawing";
 
 /** Au-delà, ce n'est plus une question de degré : la pointe dit seulement que c'est plus loin. */
 const REACH = 6;
@@ -26,7 +26,7 @@ export function MeasureTable({ measures }: { measures: readonly Measure[] }) {
             <th ref={ref} scope="col" className="px-3 pb-0 font-[520]">
               <span className="sr-only">Écart à la référence, en dispersions</span>
               {width > 0 && (
-                <svg width={width - 24} height="17" aria-hidden="true" className="block text-xs">
+                <Drawing width={width - 24} height={17} aria-hidden="true" className="text-xs">
                   <text x="0" y="12" className="fill-ink-3">
                     en dessous
                   </text>
@@ -36,7 +36,7 @@ export function MeasureTable({ measures }: { measures: readonly Measure[] }) {
                   <text x={width - 24} y="12" textAnchor="end" className="fill-ink-3">
                     au-dessus
                   </text>
-                </svg>
+                </Drawing>
               )}
             </th>
             <th scope="col" className="w-[8rem] py-1 text-right font-[520]">
@@ -58,14 +58,14 @@ export function MeasureTable({ measures }: { measures: readonly Measure[] }) {
                 <td className={cx("text-right text-base", value === null ? "text-ink-3" : "font-[620]")}>{value === null ? "–" : measureText(id, value)}</td>
                 <td className="px-3">
                   {width > 0 && (
-                    <svg width={width - 24} height="26" role="img" aria-label={deviation === null ? "Pas de comparaison" : `${signed(deviation, 1)} dispersions`} className="block">
+                    <Drawing width={width - 24} height={26} role="img" aria-label={deviation === null ? "Pas de comparaison" : `${signed(deviation, 1)} dispersions`}>
                       <g transform="translate(-12 0)">
                         <path d={`M${x(-REACH)} 13.5H${x(REACH)}`} stroke="var(--color-line)" />
                         {reference && <rect x={x(-1)} y="6" width={x(1) - x(-1)} height="15" fill="#4a515b" />}
                         {reference && <path d={`M${x(0)} 4v19`} stroke="var(--color-ink-2)" />}
                         {deviation !== null && <Position x={x} deviation={deviation} foreign={odd === "foreign"} />}
                       </g>
-                    </svg>
+                    </Drawing>
                   )}
                 </td>
                 <td className="text-right text-ink-2">

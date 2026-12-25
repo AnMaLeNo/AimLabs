@@ -1,5 +1,5 @@
 import type { Path, RangeSettings } from "../api/types";
-import { clamp } from "./stats";
+import { clamp } from "./stats.ts";
 
 /** Un point du sol, en mètres depuis le joueur : `x` vers sa droite, `ahead` devant lui. */
 export interface Point {
@@ -34,12 +34,10 @@ export const BELOW_PLAYER = 44;
 
 export function fitFrame(width: number, height: number, extent: Extent): Frame {
   const drawable = Math.max(1, height - BELOW_PLAYER);
-  return {
-    width,
-    height,
-    scale: Math.min(width / 2 / extent.half, drawable / extent.ahead),
-    origin: { left: width / 2, top: drawable },
-  };
+  const scale = Math.min(width / 2 / extent.half, drawable / extent.ahead);
+  // Quand c'est la largeur qui commande, il reste du sol devant et derrière : le plan se met au milieu.
+  const spare = drawable - extent.ahead * scale;
+  return { width, height, scale, origin: { left: width / 2, top: drawable - spare / 2 } };
 }
 
 export function toPixel({ origin, scale }: Frame, { x, ahead }: Point): Pixel {
@@ -176,7 +174,7 @@ export function placeInRow(index: number, count: number, spacing: number): numbe
 }
 
 export function showcaseExtent(agents: number): Extent {
-  return { half: (agents / 2) * SHOWCASE.agents.spacing + 0.5, ahead: 15 };
+  return { half: (agents / 2) * SHOWCASE.agents.spacing + 4, ahead: 18 };
 }
 
 // ------------------------------------------------------------------------------------------------ ce que voit le bot

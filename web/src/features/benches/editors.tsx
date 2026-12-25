@@ -7,6 +7,7 @@ import { plain, withUnit } from "../../domain/format";
 import { toggled } from "../../domain/stats";
 import { Button } from "../../ui/Button";
 import { cx } from "../../ui/classes";
+import { Drawing, rem } from "../../ui/Drawing";
 import { HEIGHT_CM, Mannequin } from "../../ui/Mannequin";
 import { NumberField } from "../../ui/NumberField";
 import { Picker } from "../../ui/Picker";
@@ -61,7 +62,7 @@ export function CrossingEditor({ bench, onChange }: EditorProps<Config<"crossing
   const { speeds, success } = bench;
   const setSpeeds = (next: CrossingSpeeds) => onChange({ ...bench, speeds: next });
   return (
-    <div className="grid gap-x-10 gap-y-5 md:grid-cols-[minmax(0,1fr)_13.5rem]">
+    <div className="grid gap-x-10 gap-y-5 md:grid-cols-[minmax(0,42rem)_13.5rem]">
       <div className="min-w-0 space-y-5">
         <Question title="Un passage est réussi quand la cible est…" help={SUCCESS_TEXTS[success].help}>
           <Segmented
@@ -120,8 +121,8 @@ function HeightPicker({ values, onChange }: { values: readonly AimHeight[]; onCh
   const height = 222 * SCALE;
   const top = (value: AimHeight) => (218 - HEIGHT_CM[value]) * SCALE;
   return (
-    <div role="group" aria-label="Où passe le réticule sur le corps" className="relative w-[13rem]" style={{ height }}>
-      <svg width="104" height={height} aria-hidden="true" className="absolute inset-y-0 left-0">
+    <div role="group" aria-label="Où passe le réticule sur le corps" className="relative w-[13.2rem]" style={{ height: rem(height) }}>
+      <Drawing width={104} height={height} aria-hidden="true" className="absolute inset-y-0 left-0">
         <g transform={`translate(48 ${218 * SCALE}) scale(${SCALE})`} className="text-[#4a515b]">
           <Mannequin />
         </g>
@@ -129,7 +130,7 @@ function HeightPicker({ values, onChange }: { values: readonly AimHeight[]; onCh
           const on = values.includes(value);
           return <path key={value} d={`M0 ${Math.round(top(value)) + 0.5}H104`} stroke={on ? "var(--color-reticle)" : "var(--color-line-strong)"} strokeWidth={on ? 1.5 : 1} strokeDasharray={on ? undefined : "2 4"} />;
         })}
-      </svg>
+      </Drawing>
       {HEIGHTS.map((value) => {
         const on = values.includes(value);
         return (
@@ -138,9 +139,9 @@ function HeightPicker({ values, onChange }: { values: readonly AimHeight[]; onCh
             type="button"
             aria-pressed={on}
             onClick={() => onChange(toggled(values, value))}
-            style={{ top: top(value) }}
+            style={{ top: rem(top(value)), left: rem(104) }}
             className={cx(
-              "absolute left-[104px] min-w-[6rem] -translate-y-1/2 rounded-sm border px-2.5 py-[0.3rem] text-left text-sm font-[540] max-sm:py-2",
+              "absolute min-w-[6rem] -translate-y-1/2 rounded-sm border px-2.5 py-[0.3rem] text-left text-sm font-[540] max-sm:py-2",
               on ? "border-horizon bg-sky text-ink" : "border-line-strong text-ink-2 hover:bg-press hover:text-ink",
             )}
           >

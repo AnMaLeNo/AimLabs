@@ -9,7 +9,7 @@ import { fixed, metres, percent, plain, plural, roughDuration, withUnit } from "
 import { Button } from "../../ui/Button";
 import { cx } from "../../ui/classes";
 import { Notice } from "../../ui/Notice";
-import { useSize } from "../../ui/useSize";
+import { Drawing, useSize } from "../../ui/Drawing";
 import { useBenchNames } from "../results/facts";
 
 /** L'épreuve pendant qu'elle se passe : où elle en est, ce qui a réussi, essai par essai. */
@@ -126,9 +126,9 @@ function Trail({ bench, step, done }: { bench: BenchConfig; step: BenchStep; don
 
 function Key({ children }: { children: ReactNode }) {
   return (
-    <svg width="16" height="16" aria-hidden="true" className="-mr-3.5 self-center">
+    <Drawing width={16} height={16} aria-hidden="true" className="-mr-3.5 self-center">
       {children}
-    </svg>
+    </Drawing>
   );
 }
 
@@ -173,7 +173,7 @@ function SpeedPlot({ points, current, count, range }: { points: readonly { speed
   return (
     <div ref={ref} className="h-[clamp(11rem,42vh,30rem)] max-sm:h-[11rem]">
       {width > 0 && (
-        <svg width={width} height={height} aria-hidden="true" className="tabular block text-xs">
+        <Drawing width={width} height={height} aria-hidden="true" className="tabular text-xs">
           {marks.map((mark) => (
             <g key={mark}>
               <path d={`M${PLOT.left} ${Math.round(y(mark)) + 0.5}H${width}`} stroke="var(--color-line)" />
@@ -189,7 +189,7 @@ function SpeedPlot({ points, current, count, range }: { points: readonly { speed
             <Dot key={index} x={x(index)} y={y(speed)} success={success} />
           ))}
           {current !== null && <circle cx={x(points.length)} cy={y(current)} r="4.5" fill="none" stroke="var(--color-tracer)" strokeWidth="2" />}
-        </svg>
+        </Drawing>
       )}
     </div>
   );
@@ -220,7 +220,7 @@ function TrialRows({ rows }: { rows: readonly TrialRow[] }) {
               {Array.from({ length: places }, (_, index) => {
                 const entry = trail[index];
                 return (
-                  <svg key={index} width="17" height="16" aria-hidden="true">
+                  <Drawing key={index} width={17} height={16} aria-hidden="true">
                     {entry ? (
                       <Dot x={8} y={8} success={entry.success} />
                     ) : current && index === trail.length ? (
@@ -228,7 +228,7 @@ function TrialRows({ rows }: { rows: readonly TrialRow[] }) {
                     ) : (
                       <circle cx="8" cy="8" r="1.5" fill="var(--color-line-strong)" />
                     )}
-                  </svg>
+                  </Drawing>
                 );
               })}
             </span>
