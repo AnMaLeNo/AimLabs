@@ -123,8 +123,11 @@ impl Sessions {
         let written = file.sync_all();
         let mut ongoing = lock(&self.ongoing);
         ongoing.names.remove(&id);
-        fs::rename(self.unfinished(&id), self.path(&id))?;
-        written
+        match fs::rename(self.unfinished(&id), self.path(&id)) {
+            // Un autre labo, ouvert à un instant où aucun jeu ne tenait ce dossier, l'a crue abandonnée et déjà rangée.
+            Err(_) if self.path(&id).exists() => written,
+            renamed => renamed.and(written),
+        }
     }
 
     pub fn remove(&self, id: &Id) -> Result<(), ApiError> {
