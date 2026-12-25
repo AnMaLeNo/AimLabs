@@ -7,7 +7,7 @@ mod message;
 mod package;
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc;
@@ -30,6 +30,8 @@ use objc2_core_video::{
     kCVPixelFormatType_32BGRA, kCVPixelFormatType_OneComponent16Half,
 };
 use objc2_foundation::{NSArray, NSDictionary, NSError, NSNumber, NSObjectProtocol, NSString, NSURL};
+use rustix::io::Errno;
+use rustix::process::{Pid, test_kill_process};
 
 use super::Runner;
 use crate::maps::{CELL, Maps, PLANES, Values};
@@ -57,16 +59,19 @@ impl NeuralEngine {
     }
 
     fn load(plan: &Plan, weights: &[Weights], side: usize) -> Result<Self, String> {
-        let mut files = Files::new();
+        let files = Files::new();
         let package = files.path("modele.mlpackage");
         let output_name = package::write(&package, plan, weights, side);
         let output_name = output_name.map_err(|error| format!("{} : {error}", package.display()))?;
-        let package = NSURL::fileURLWithPath(&NSString::from_str(&package.to_string_lossy()));
         // La forme asynchrone, que le système préfère, n'apporterait rien : il n'y a rien à faire en attendant.
         #[allow(deprecated)]
         // SAFETY : l'adresse désigne un dossier qui existe.
-        let compiled = unsafe { MLModel::compileModelAtURL_error(&package) }.map_err(explain)?;
-        files.compiled = compiled.path().map(|path| PathBuf::from(path.to_string()));
+        let compiled = unsafe { MLModel::compileModelAtURL_error(&address(&package)) }.map_err(explain)?;
+        // Core ML le laisse où il veut, sous un nom à lui.
+        let place = files.path("modele.mlmodelc");
+        let found = compiled.path().ok_or("Core ML ne dit pas où il a compilé le modèle")?.to_string();
+        fs::rename(&found, &place).map_err(|error| format!("{found} : {error}"))?;
+        let compiled = address(&place);
 
         // SAFETY : ces objets viennent d'être créés, et leurs réglages sont des constantes du système.
         let configuration = unsafe {
@@ -127,6 +132,10 @@ impl Runner for NeuralEngine {
 /// Le seul contenu d'un dictionnaire.
 fn dictionary(key: &str, value: Retained<AnyObject>) -> Retained<NSDictionary<NSString, AnyObject>> {
     NSDictionary::from_retained_objects(&[&*NSString::from_str(key)], &[value])
+}
+
+fn address(path: &Path) -> Retained<NSURL> {
+    NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()))
 }
 
 fn explain(error: Retained<NSError>) -> String {
@@ -249,17 +258,23 @@ fn runs_on_the_neural_engine(compiled: &NSURL, configuration: &MLModelConfigurat
     }
 }
 
-/// Les fichiers d'un modèle, effacés avec lui.
+/// Le dossier d'un modèle, effacé avec lui. Un programme tué n'efface rien, et c'est ainsi que finit presque toujours un
+/// programme de visée : le dossier porte le numéro du sien, pour que le suivant s'en charge.
 struct Files {
     folder: PathBuf,
-    compiled: Option<PathBuf>,
 }
+
+/// Le début du nom de ces dossiers. Viennent ensuite le numéro du processus, puis celui du modèle.
+const FOLDERS: &str = "aimlabs-detector-";
 
 impl Files {
     fn new() -> Self {
         static COUNT: AtomicU32 = AtomicU32::new(0);
-        let name = format!("aimlabs-detector-{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed));
-        Self { folder: std::env::temp_dir().join(name), compiled: None }
+        let (shared, number) = (std::env::temp_dir(), COUNT.fetch_add(1, Ordering::Relaxed));
+        if number == 0 {
+            sweep(&shared);
+        }
+        Self { folder: shared.join(format!("{FOLDERS}{}-{number}", std::process::id())) }
     }
 
     fn path(&self, name: &str) -> PathBuf {
@@ -269,10 +284,39 @@ impl Files {
 
 impl Drop for Files {
     fn drop(&mut self) {
-        // Au pire, le système videra lui-même son dossier temporaire.
+        // Au pire, le prochain détecteur s'en chargera.
         let _ = fs::remove_dir_all(&self.folder);
-        if let Some(compiled) = &self.compiled {
-            let _ = fs::remove_dir_all(compiled);
+    }
+}
+
+/// Efface ce qu'ont laissé dans `shared` des programmes qui ne tournent plus.
+fn sweep(shared: &Path) {
+    for entry in fs::read_dir(shared).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        let owner = name.to_str().and_then(|name| name.strip_prefix(FOLDERS)?.split('-').next()?.parse().ok());
+        if owner.and_then(Pid::from_raw).is_some_and(|owner| test_kill_process(owner) == Err(Errno::SRCH)) {
+            let _ = fs::remove_dir_all(entry.path());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_a_killed_program_left_is_swept_away_and_nothing_else() {
+        let shared = tempfile::tempdir().unwrap();
+        // Il a fini, et on l'a attendu : son numéro n'est plus à personne.
+        let mut gone = std::process::Command::new("true").spawn().unwrap();
+        gone.wait().unwrap();
+        let left = [format!("{FOLDERS}{}-0", gone.id()), format!("{FOLDERS}{}-1", gone.id())];
+        let kept = [format!("{FOLDERS}{}-0", std::process::id()), format!("{FOLDERS}notes"), "autre-12-0".into()];
+        for name in left.iter().chain(&kept) {
+            fs::create_dir_all(shared.path().join(name).join("modele.mlmodelc")).unwrap();
+        }
+        sweep(shared.path());
+        assert!(left.iter().all(|name| !shared.path().join(name).exists()));
+        assert!(kept.iter().all(|name| shared.path().join(name).exists()));
     }
 }

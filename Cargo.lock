@@ -199,11 +199,13 @@ dependencies = [
  "rand 0.10.5",
  "rand_pcg 0.10.3",
  "rayon",
+ "rustix 1.1.7",
  "safetensors 0.8.0",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.24",
+ "ts-rs",
 ]
 
 [[package]]

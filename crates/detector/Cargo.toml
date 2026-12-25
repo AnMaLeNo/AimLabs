@@ -21,6 +21,7 @@ engines = [
   "dep:objc2-core-ml",
   "dep:objc2-core-video",
   "dep:objc2-foundation",
+  "dep:rustix",
   "half/bytemuck",
 ]
 # Entraîner et évaluer un modèle. Un programme de visée n'en a pas besoin.
@@ -36,6 +37,8 @@ safetensors = "0.8"
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+# L'interface montre la justesse d'un modèle : ses types viennent d'ici.
+ts-rs.workspace = true
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 bytemuck = { version = "1", optional = true }
@@ -52,6 +55,7 @@ objc2-core-foundation = { version = "0.3", optional = true }
 objc2-core-ml = { version = "0.3", optional = true }
 objc2-core-video = { version = "0.3", optional = true }
 objc2-foundation = { version = "0.3", optional = true }
+rustix = { version = "1", optional = true, features = ["process"] }
 
 [dev-dependencies]
 image = { version = "0.25", default-features = false, features = ["png"] }
