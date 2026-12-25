@@ -1,5 +1,5 @@
 //! La lecture d'un fichier GLB : ses nœuds, ses clips, ses maillages. Ce qui en sort est vérifié : les indices visent ce qui
-//! existe, et les listes d'un maillage ont toutes un élément par sommet.
+//! existe, les listes d'un maillage ont toutes un élément par sommet, et celles d'une piste une valeur par instant.
 //!
 //! Le téléchargement s'en sert pour écrire le catalogue, [`Catalog::shape`](crate::Catalog::shape) pour la forme des
 //! personnages, et la scène pour les dessiner.
@@ -176,23 +176,28 @@ impl Glb {
             });
             let bone = &mut bones[place];
             let reader = channel.reader(|_| Some(&self.data));
-            let (Some(times), Some(values)) = (reader.read_inputs(), reader.read_outputs()) else {
-                return Err(self.bad(format!("l'animation « {name} » est incomplète")));
-            };
-            let times: Vec<f32> = times.collect();
+            let incomplete = || self.bad(format!("l'animation « {name} » est incomplète"));
+            let times: Vec<f32> = reader.read_inputs().ok_or_else(incomplete)?.collect();
             let jumps = channel.sampler().interpolation() == Interpolation::Step;
-            match values {
+            let count = times.len();
+            let read = match reader.read_outputs().ok_or_else(incomplete)? {
                 ReadOutputs::Translations(values) => {
                     bone.translation = Keys { times, values: values.map(Vec3::from).collect(), jumps };
+                    bone.translation.values.len()
                 }
                 ReadOutputs::Rotations(values) => {
                     let values = values.into_f32().map(Quat::from_array).collect();
                     bone.rotation = Keys { times, values, jumps };
+                    bone.rotation.values.len()
                 }
                 ReadOutputs::Scales(values) => {
                     bone.scale = Keys { times, values: values.map(Vec3::from).collect(), jumps };
+                    bone.scale.values.len()
                 }
-                ReadOutputs::MorphTargetWeights(_) => {}
+                ReadOutputs::MorphTargetWeights(_) => count,
+            };
+            if read != count {
+                return Err(incomplete());
             }
         }
         Ok(bones)
