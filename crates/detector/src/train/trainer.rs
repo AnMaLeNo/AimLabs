@@ -161,10 +161,14 @@ const SAVED: &str = "aimlabs-training";
 impl Trainer {
     /// Commence un apprentissage, de zéro ou à partir d'un modèle de la même taille.
     pub fn new(recipe: Recipe, from: Option<&Model>, engine: Engine) -> Result<Self, Error> {
+        if recipe.side == 0 || !(recipe.side as usize).is_multiple_of(COARSEST) {
+            return Err(Error::Side(recipe.side));
+        }
+        if let Some(model) = from.filter(|model| model.card().size != recipe.size) {
+            return Err(Error::OtherSize { name: model.card().name.clone() });
+        }
         let device = engine.device()?;
-        assert!((recipe.side as usize).is_multiple_of(COARSEST), "le côté doit être un multiple de {COARSEST}");
         let plan = Plan::new(recipe.size);
-        let from = from.filter(|model| model.card().size == recipe.size);
         let learner = Learner::new(plan, from.map(Model::weights), recipe.seed, &device);
         let seen_before = from.map_or(0, |model| model.card().steps);
         Ok(Self { recipe, learner, device, seen_before, losses: Vec::new(), evaluation: Vec::new() })
@@ -198,7 +202,14 @@ impl Trainer {
         if self.losses.is_empty() {
             return f32::NAN;
         }
-        Tensor::cat(std::mem::take(&mut self.losses), 0).mean().into_scalar()
+        let count = self.losses.len();
+        let all = Tensor::cat(std::mem::take(&mut self.losses), 0).into_data().try_into_vec::<f32>().unwrap();
+        let parts: Vec<f32> = (0..7).map(|part| all.iter().skip(part).step_by(7).sum::<f32>() / count as f32).collect();
+        println!(
+            "        corps {:.4} tête {:.4} repère {:.4} vue {:.4} place {:.3} axes {:.3} vote {:.3}",
+            parts[0], parts[1], parts[2], parts[3], parts[4], parts[5], parts[6]
+        );
+        parts.iter().sum()
     }
 
     /// Juge le modèle sur le milieu de ces images, qu'il ne doit jamais avoir apprises.

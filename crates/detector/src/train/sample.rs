@@ -5,6 +5,8 @@
 pub struct Sample {
     pub(super) side: usize,
     pub(super) rgb: Vec<u8>,
+    /// Marques par pixel, dans chaque sens.
+    pub(super) density: usize,
     pub(super) surface: Surface,
     pub(super) distances: Vec<f32>,
 }
@@ -31,26 +33,26 @@ pub(super) struct Run {
 }
 
 impl Sample {
-    /// Points par pixel, dans chaque sens, où dire ce que montre l'image.
-    pub const DENSITY: usize = 4;
-
     /// `rgb` : les pixels d'un carré de `side` de côté, ligne par ligne depuis le haut, trois octets chacun.
     ///
-    /// `marks` : ce que montre l'image en des points écartés d'un quart de pixel, dans le même ordre. Le premier est au coin
-    /// supérieur gauche exact de l'image, pas au milieu d'un pixel : ainsi le réticule, au milieu exact, en est un aussi.
+    /// `marks` : ce que montre l'image en des points régulièrement espacés, dans le même ordre : un par pixel, ou plusieurs,
+    /// autant dans chaque sens. Le premier est au coin supérieur gauche exact de l'image, pas au milieu d'un pixel : ainsi le
+    /// réticule, au milieu de l'image et au coin de quatre pixels, en est un aussi. Un seul par pixel suffit pour apprendre ;
+    /// pour juger, il en faut au moins deux dans chaque sens, sans quoi la vérité elle-même est fausse de 0,2 pixel sur le
+    /// centre d'une tête lointaine.
     ///
     /// `distances` : à combien de mètres est chaque personne que citent les `marks`.
     ///
     /// # Panics
     /// Si une de ces listes n'a pas la bonne longueur.
     pub fn new(side: usize, rgb: Vec<u8>, marks: &[Mark], distances: Vec<f32>) -> Self {
-        let points = side * Self::DENSITY;
         assert_eq!(rgb.len(), 3 * side * side, "il faut trois octets par pixel");
-        assert_eq!(marks.len(), points * points, "il faut {} points par pixel", Self::DENSITY * Self::DENSITY);
-        let surface = Surface::new(points, marks);
+        let density = marks.len().isqrt() / side;
+        assert!(density > 0 && marks.len() == (density * side).pow(2), "il faut autant de marques dans chaque sens");
+        let surface = Surface::new(density * side, marks);
         let cited = surface.runs.iter().filter_map(|run| run.mark.person()).max();
         assert!(cited.is_none_or(|person| person < distances.len()), "il manque la distance d'une personne");
-        Self { side, rgb, surface, distances }
+        Self { side, rgb, density, surface, distances }
     }
 
     /// Côté de l'image, en pixels.
@@ -65,8 +67,8 @@ impl Sample {
 
     /// Ce que montre l'image au coin supérieur gauche du pixel (`x`, `y`).
     pub fn mark(&self, x: usize, y: usize) -> Mark {
-        let runs = self.surface.row(y * Self::DENSITY);
-        let x = (x * Self::DENSITY) as u16;
+        let runs = self.surface.row(y * self.density);
+        let x = (x * self.density) as u16;
         runs.iter().find(|run| (run.from..run.to).contains(&x)).map_or(Mark::NOTHING, |run| run.mark)
     }
 }

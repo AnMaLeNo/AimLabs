@@ -58,24 +58,34 @@ impl Detector {
     /// octets chacun, rouge, vert, bleu.
     ///
     /// Les pixels doivent être ceux de l'écran, sans réduction : le modèle a appris à cette échelle. La taille, elle, est
-    /// libre ; la première image d'une taille nouvelle attend que le moteur s'y prépare.
+    /// libre ; la première image d'une taille nouvelle attend que le moteur s'y prépare, à moins que [`Detector::prepare`] ne
+    /// l'ait fait avant.
     pub fn look(&mut self, rgb: &[u8], side: u32) -> Result<Seen<'_>, Error> {
-        if !(64..=1024).contains(&side) || !(side as usize).is_multiple_of(COARSEST) {
-            return Err(Error::Side(side));
-        }
+        let runner = self.ready(side)?;
         let expected = 3 * side as usize * side as usize;
         if rgb.len() != expected {
             return Err(Error::Pixels { side, expected, found: rgb.len() });
         }
-        let known = self.runners.iter().position(|(other, _)| *other == side);
-        let index = match known {
-            Some(index) => index,
-            None => {
-                self.runners.push((side, self.engine.prepare(&self.plan, &self.weights, side as usize)?));
-                self.runners.len() - 1
-            }
-        };
-        let maps = self.runners[index].1.run(rgb).map_err(|reason| Error::Engine { engine: self.engine, reason })?;
+        let engine = self.engine;
+        let maps = self.runners[runner].1.run(rgb).map_err(|reason| Error::Engine { engine, reason })?;
         Ok(self.decoder.decode(maps))
+    }
+
+    /// Prépare le moteur pour des images de `side` pixels de côté. Cela prend moins d'une seconde, sauf la toute première fois
+    /// sur une carte NVIDIA.
+    pub fn prepare(&mut self, side: u32) -> Result<(), Error> {
+        self.ready(side).map(drop)
+    }
+
+    /// Le numéro du réseau prêt pour cette taille d'image.
+    fn ready(&mut self, side: u32) -> Result<usize, Error> {
+        if !(64..=1024).contains(&side) || !(side as usize).is_multiple_of(COARSEST) {
+            return Err(Error::Side(side));
+        }
+        if let Some(known) = self.runners.iter().position(|(other, _)| *other == side) {
+            return Ok(known);
+        }
+        self.runners.push((side, self.engine.prepare(&self.plan, &self.weights, side as usize)?));
+        Ok(self.runners.len() - 1)
     }
 }

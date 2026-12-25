@@ -5,11 +5,13 @@ use burn_tensor::Tensor;
 use super::targets;
 use crate::maps::{ANCHOR, AXES, HEAD, HEADED, PERSON, PLACE, POINTS, VOTE};
 
-/// L'importance de chaque question, à côté des masques et des repères qui valent 1.
-const HEADED_SHARE: f64 = 0.2;
-const PLACE_SHARE: f64 = 1.0;
-const AXES_SHARE: f64 = 0.5;
-const VOTE_SHARE: f64 = 0.25;
+/// L'importance de chaque question, à côté des masques, qui valent 1. Ce sont eux qui décident d'un tir ; une grandeur à
+/// deviner tire toujours aussi fort sur le réseau, même presque juste, et prendrait toute la place.
+const ANCHOR_SHARE: f64 = 0.3;
+const HEADED_SHARE: f64 = 0.1;
+const PLACE_SHARE: f64 = 0.1;
+const AXES_SHARE: f64 = 0.05;
+const VOTE_SHARE: f64 = 0.05;
 
 pub(super) struct Loss {
     /// Ce dont on descend la pente. Sa valeur ne veut rien dire : voir [`Questions::ask`].
@@ -29,13 +31,13 @@ pub(super) fn loss(answers: Tensor<4>, masks: Tensor<4>, fields: Tensor<4>) -> L
     let each = 1.0 / points as f64;
     questions.ask(answer(PERSON, points), mask(0), field(targets::FOCUS, 1).mul_scalar(each));
     questions.ask(answer(HEAD, points), mask(points), field(targets::FOCUS + 1, 1).mul_scalar(each));
-    questions.ask(answer(ANCHOR, 1), field(targets::ANCHOR, 1), field(targets::ANCHOR_FOCUS, 1));
-    let near = field(targets::NEAR, 1);
-    questions.ask(answer(HEADED, 1), field(targets::HEADED, 1), near.clone().mul_scalar(HEADED_SHARE));
+    let shared = |plane: usize, share: f64| field(plane, 1).mul_scalar(share);
+    questions.ask(answer(ANCHOR, 1), field(targets::ANCHOR, 1), shared(targets::ANCHOR_FOCUS, ANCHOR_SHARE));
+    questions.ask(answer(HEADED, 1), field(targets::HEADED, 1), shared(targets::NEAR, HEADED_SHARE));
 
-    questions.measure(answer(PLACE, 2), field(targets::PLACE, 2), near.mul_scalar(PLACE_SHARE));
-    questions.measure(answer(AXES, 2), field(targets::AXES, 2), field(targets::AXES_FOCUS, 1).mul_scalar(AXES_SHARE));
-    questions.measure(answer(VOTE, 2), field(targets::VOTE, 2), field(targets::VOTE_FOCUS, 1).mul_scalar(VOTE_SHARE));
+    questions.measure(answer(PLACE, 2), field(targets::PLACE, 2), shared(targets::PLACE_FOCUS, PLACE_SHARE));
+    questions.measure(answer(AXES, 2), field(targets::AXES, 2), shared(targets::AXES_FOCUS, AXES_SHARE));
+    questions.measure(answer(VOTE, 2), field(targets::VOTE, 2), shared(targets::VOTE_FOCUS, VOTE_SHARE));
     questions.total(answers.dims()[0])
 }
 
@@ -66,7 +68,7 @@ impl Questions {
 
     fn total(self, images: usize) -> Loss {
         let sum = |parts: Vec<Tensor<1>>| Tensor::cat(parts, 0).sum().div_scalar(images as f64);
-        Loss { slope: sum(self.slopes), value: sum(self.values) }
+        Loss { slope: sum(self.slopes), value: Tensor::cat(self.values, 0).div_scalar(images as f64) }
     }
 }
 

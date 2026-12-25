@@ -15,6 +15,8 @@ pub enum Error {
     BadModel { path: PathBuf, reason: String },
     #[error("le moteur « {engine} » ne marche pas ici : {reason}")]
     Engine { engine: Engine, reason: String },
+    #[error("« {name} » n'a pas la taille du réseau à apprendre : on ne peut pas partir de lui")]
+    OtherSize { name: String },
     #[error("l'image doit être un carré dont le côté est un multiple de 32, de 64 à 1024 pixels ; celle-ci fait {0}")]
     Side(u32),
     #[error("un carré de {side} pixels fait {expected} octets, trois par pixel ; l'image en a {found}")]

@@ -3,7 +3,7 @@
 //! Chaque personne compte autant qu'une autre, qu'elle couvre dix pixels ou dix mille : sans cela, l'apprentissage ne
 //! verrait pas les têtes de trois pixels, qui sont les plus difficiles.
 
-use super::view::{DENSITY, View};
+use super::view::View;
 use crate::maps::{CELL, PITCH, POINTS, VOTE_UNIT};
 
 /// Plans des masques à apprendre, comme dans [`maps`](crate::maps) : quelqu'un, puis une tête. 1 là où c'est vrai.
@@ -14,17 +14,17 @@ pub(super) const FOCUS: usize = 0;
 /// 1 dans la case d'un repère, 0 ailleurs, et son importance.
 pub(super) const ANCHOR: usize = 2;
 pub(super) const ANCHOR_FOCUS: usize = 3;
-/// Autour d'un repère : l'importance de ce qui suit, puis si c'est une tête, sa place et ses demi-axes.
+/// Autour d'un repère : si c'est une tête, sa place et ses demi-axes, chacun avec son importance.
 pub(super) const NEAR: usize = 4;
 pub(super) const HEADED: usize = 5;
-pub(super) const PLACE: usize = 6;
-/// L'importance d'un demi-axe : nulle si le repère n'est pas une tête.
-pub(super) const AXES_FOCUS: usize = 8;
-pub(super) const AXES: usize = 9;
+pub(super) const PLACE_FOCUS: usize = 6;
+pub(super) const PLACE: usize = 7;
+pub(super) const AXES_FOCUS: usize = 9;
+pub(super) const AXES: usize = 10;
 /// L'importance du vote d'une case, puis le vote.
-pub(super) const VOTE_FOCUS: usize = 11;
-pub(super) const VOTE: usize = 12;
-pub(super) const FIELDS: usize = 14;
+pub(super) const VOTE_FOCUS: usize = 12;
+pub(super) const VOTE: usize = 13;
+pub(super) const FIELDS: usize = 15;
 
 /// Quelqu'un dont on voit moins que cela, en pixels, n'a pas à être trouvé.
 pub(super) const LEAST_BODY: f32 = 4.0;
@@ -76,37 +76,38 @@ impl Tally {
         self.high = [self.high[0].max(to - 1), self.high[1].max(y)];
     }
 
-    /// En pixels, comme tout ce qui suit.
-    fn area(&self) -> f32 {
-        (self.count / (DENSITY * DENSITY) as f64) as f32
+    /// En pixels, comme tout ce qui suit, `density` disant combien de points il y en a par pixel.
+    fn area(&self, density: f64) -> f32 {
+        (self.count / (density * density)) as f32
     }
 
-    fn middle(&self) -> [f32; 2] {
-        self.sum.map(|sum| (sum / self.count / DENSITY as f64) as f32)
+    fn middle(&self, density: f64) -> [f32; 2] {
+        self.sum.map(|sum| (sum / self.count / density) as f32)
     }
 
     /// Les demi-axes de l'ellipse pleine qui s'étale autant : le double de l'écart type. Chaque point vaut un petit carré.
-    fn axes(&self) -> [f32; 2] {
+    fn axes(&self, density: f64) -> [f32; 2] {
         std::array::from_fn(|axis| {
             let mean = self.sum[axis] / self.count;
             let spread = (self.squares[axis] / self.count - mean * mean).max(0.0) + 1.0 / 12.0;
-            (2.0 * spread.sqrt() / DENSITY as f64) as f32
+            (2.0 * spread.sqrt() / density) as f32
         })
     }
 
     /// À gauche, en haut, à droite, en bas : à mi-chemin des points voisins, qui n'en sont pas.
-    fn bounds(&self) -> [f32; 4] {
-        let [left, top] = self.low.map(|low| (low as f32 - 0.5) / DENSITY as f32);
-        let [right, bottom] = self.high.map(|high| (high as f32 + 0.5) / DENSITY as f32);
+    fn bounds(&self, density: f64) -> [f32; 4] {
+        let [left, top] = self.low.map(|low| ((low as f64 - 0.5) / density) as f32);
+        let [right, bottom] = self.high.map(|high| ((high as f64 + 0.5) / density) as f32);
         [left, top, right, bottom]
     }
 }
 
 /// Ceux qu'on voit, même à peine.
 pub(super) fn visible(view: View) -> Vec<Visible> {
+    let density = view.density() as f64;
     let mut whole: Vec<Tally> = Vec::new();
     let mut heads: Vec<Tally> = Vec::new();
-    for y in 0..DENSITY * view.side {
+    for y in 0..view.density() * view.side {
         for run in view.row(y) {
             let Some(person) = run.mark.person() else { continue };
             if whole.len() <= person {
@@ -121,28 +122,29 @@ pub(super) fn visible(view: View) -> Vec<Visible> {
     }
     let seen = whole.iter().zip(&heads).enumerate().filter(|(_, (whole, _))| whole.count > 0.0);
     seen.map(|(person, (whole, head))| {
-        let area = whole.area();
-        let shown = head.count > 0.0 && head.area() >= LEAST_HEAD.max(LEAST_HEAD_SHARE * area);
+        let area = whole.area(density);
+        let shown = head.count > 0.0 && head.area(density) >= LEAST_HEAD.max(LEAST_HEAD_SHARE * area);
         let head = shown.then(|| {
-            let ([x, y], [half_width, half_height]) = (head.middle(), head.axes());
+            let ([x, y], [half_width, half_height]) = (head.middle(density), head.axes(density));
             [x, y, half_width, half_height]
         });
-        let anchor = head.map_or_else(|| nearest_of(view, person, whole.middle()), |[x, y, ..]| [x, y]);
-        Visible { person, area, body: whole.bounds(), head, anchor }
+        let anchor = head.map_or_else(|| nearest_of(view, person, whole.middle(density)), |[x, y, ..]| [x, y]);
+        Visible { person, area, body: whole.bounds(density), head, anchor }
     })
     .collect()
 }
 
 /// Le point de `person` le plus proche de `middle` : le milieu de deux jambes n'est pas sur le corps.
 fn nearest_of(view: View, person: usize, middle: [f32; 2]) -> [f32; 2] {
-    let [x, y] = middle.map(|value| value * DENSITY as f32);
-    let runs = (0..DENSITY * view.side).flat_map(|row| view.row(row).map(move |run| (row as f32, run)));
+    let density = view.density() as f32;
+    let [x, y] = middle.map(|value| value * density);
+    let runs = (0..view.density() * view.side).flat_map(|row| view.row(row).map(move |run| (row as f32, run)));
     let points = runs
         .filter(|(_, run)| run.mark.person() == Some(person))
         .map(|(row, run)| [x.clamp(f32::from(run.from), f32::from(run.to - 1)), row]);
     let away = |point: &[f32; 2]| (point[0] - x).hypot(point[1] - y);
     let nearest = points.min_by(|a, b| away(a).total_cmp(&away(b)));
-    nearest.map_or(middle, |point| point.map(|value| value / DENSITY as f32))
+    nearest.map_or(middle, |point| point.map(|value| value / density))
 }
 
 /// Écrit les réponses attendues dans `masks` ([`MASKS`] plans) et `fields` ([`FIELDS`] plans), tous deux à zéro.
@@ -157,7 +159,7 @@ pub(super) fn write(view: View, masks: &mut [u8], fields: &mut [f32]) {
 
 /// Ce que montre l'image en chaque point de chaque case.
 pub(super) fn write_masks(view: View, grid: usize, masks: &mut [u8]) {
-    let step = PITCH * DENSITY;
+    let step = PITCH * view.density();
     for y in 0..grid * POINTS {
         for run in view.row(y * step) {
             for x in usize::from(run.from).div_ceil(step)..usize::from(run.to).div_ceil(step) {
@@ -239,6 +241,8 @@ fn write_anchors(people: &[Visible], grid: usize, fields: &mut [f32]) {
                 nearness[cell] = closeness;
                 let mut set = |field: usize, value: f32| fields[field * area + cell] = value;
                 set(NEAR, closeness / total);
+                // Un pixel d'écart compte moins sur une grande tête.
+                set(PLACE_FOCUS, closeness / total / person.radius().max(1.0).sqrt());
                 set(PLACE, right);
                 set(PLACE + 1, down);
                 set(HEADED, f32::from(person.head.is_some()));
@@ -262,12 +266,13 @@ fn write_votes(view: View, people: &[Visible], grid: usize, fields: &mut [f32]) 
     let area = grid * grid;
     // Pour chaque personne, combien de pixels elle occupe dans chaque case.
     let mut held = vec![0_u8; people.len() * area];
+    let density = view.density();
     for y in 0..view.side {
-        for run in view.row(y * DENSITY) {
+        for run in view.row(y * density) {
             let Some(slot) = people.iter().position(|visible| Some(visible.person) == run.mark.person()) else {
                 continue;
             };
-            for x in usize::from(run.from).div_ceil(DENSITY)..usize::from(run.to).div_ceil(DENSITY) {
+            for x in usize::from(run.from).div_ceil(density)..usize::from(run.to).div_ceil(density) {
                 held[slot * area + y / CELL * grid + x / CELL] += 1;
             }
         }
@@ -288,5 +293,164 @@ fn write_votes(view: View, people: &[Visible], grid: usize, fields: &mut [f32]) 
         fields[VOTE_FOCUS * area + cell] = scale / counts[slot] as f32;
         fields[VOTE * area + cell] = right / VOTE_UNIT;
         fields[(VOTE + 1) * area + cell] = down / VOTE_UNIT;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::decode::Decoder;
+    use crate::maps::{self, Maps, PLANES};
+    use crate::seen::Person;
+    use crate::train::{Mark, Sample, Score};
+
+    const SIDE: usize = 96;
+    const DENSITY: usize = 4;
+
+    /// Un corps et une tête en rectangles, `[gauche, haut, droite, bas]` en pixels. Le premier est devant.
+    fn sample(people: &[([f32; 4], Option<[f32; 4]>)]) -> Sample {
+        let points = SIDE * DENSITY;
+        let inside = |[left, top, right, bottom]: [f32; 4], x: f32, y: f32| {
+            (left..right).contains(&x) && (top..bottom).contains(&y)
+        };
+        let shown = |index: usize| {
+            let (x, y) = ((index % points) as f32 / DENSITY as f32, (index / points) as f32 / DENSITY as f32);
+            people.iter().enumerate().find_map(|(person, (body, head))| {
+                let on_head = head.is_some_and(|head| inside(head, x, y));
+                let mark = if on_head { Mark::head(person as u8) } else { Mark::body(person as u8) };
+                (on_head || inside(*body, x, y)).then_some(mark)
+            })
+        };
+        let marks: Vec<Mark> = (0..points * points).map(|index| shown(index).unwrap_or_default()).collect();
+        Sample::new(SIDE, vec![0; 3 * SIDE * SIDE], &marks, vec![15.0; people.len()])
+    }
+
+    fn answers(view: View) -> (Vec<u8>, Vec<f32>) {
+        let area = (view.side / CELL).pow(2);
+        let (mut masks, mut fields) = (vec![0; MASKS * area], vec![0.0; FIELDS * area]);
+        write(view, &mut masks, &mut fields);
+        (masks, fields)
+    }
+
+    /// Ce que répondrait un réseau qui a tout appris.
+    fn perfect(view: View) -> Vec<f32> {
+        let area = (view.side / CELL).pow(2);
+        let (masks, fields) = answers(view);
+        let sure = |yes: bool| if yes { 6.0 } else { -6.0 };
+        let mut maps: Vec<f32> = masks.iter().map(|mask| sure(*mask == 1)).collect();
+        for (plane, field) in [(maps::ANCHOR, ANCHOR), (maps::HEADED, HEADED)] {
+            assert_eq!(maps.len(), plane * area);
+            maps.extend(fields[field * area..][..area].iter().map(|value| sure(*value == 1.0)));
+        }
+        maps.extend_from_slice(&fields[PLACE * area..][..2 * area]);
+        maps.extend_from_slice(&fields[AXES * area..][..2 * area]);
+        maps.extend_from_slice(&fields[VOTE * area..][..2 * area]);
+        assert_eq!(maps.len(), PLANES * area);
+        maps
+    }
+
+    fn assert_close<const N: usize>(found: [f32; N], expected: [f32; N], within: f32) {
+        assert!(found.iter().zip(expected).all(|(a, b)| (a - b).abs() <= within), "{found:?} au lieu de {expected:?}");
+    }
+
+    #[test]
+    fn what_shows_is_measured_to_a_fraction_of_a_pixel() {
+        let sample = sample(&[([30.0, 30.0, 50.0, 80.0], Some([35.5, 20.0, 43.5, 30.0]))]);
+        let [person] = visible(View::centered(&sample, SIDE))[..] else { panic!("une personne") };
+        assert_close(person.body, [30.0, 20.0, 50.0, 80.0], 0.13);
+        assert_eq!(person.area, 20.0 * 50.0 + 8.0 * 10.0);
+        // Un rectangle s'étale comme l'ellipse dont les demi-axes valent 1 / √3 de ses côtés.
+        assert_close(person.head.unwrap(), [39.5, 25.0, 8.0 / 3.0_f32.sqrt(), 10.0 / 3.0_f32.sqrt()], 0.13);
+        assert_eq!(person.anchor, person.head.map(|[x, y, ..]| [x, y]).unwrap());
+    }
+
+    #[test]
+    fn a_mirrored_view_shows_the_mirror_image() {
+        let sample = sample(&[([30.0, 30.0, 50.0, 80.0], Some([35.5, 20.0, 43.5, 30.0]))]);
+        let view = View { sample: &sample, left: 8, top: 4, side: 64, mirrored: true };
+        let [person] = visible(view)[..] else { panic!("une personne") };
+        // L'abscisse x devient 64 - (x - 8).
+        assert_close(person.body, [22.0, 16.0, 42.0, 64.0], 0.26);
+        assert_close(person.anchor, [32.5, 21.0], 0.13);
+        assert!(view.at(32.0, 20.0).is_head());
+        assert_eq!(view.at(43.0, 40.0), Mark::NOTHING);
+    }
+
+    #[test]
+    fn a_body_without_a_head_is_aimed_at_on_the_body() {
+        // Deux jambes : leur milieu est entre elles.
+        let legs = [([30.0, 20.0, 34.0, 70.0], None), ([44.0, 20.0, 50.0, 70.0], None)];
+        let sample = sample(&legs);
+        let one_body = Sample { surface: merged(&sample), ..sample };
+        let view = View::centered(&one_body, SIDE);
+        let [person] = visible(view)[..] else { panic!("une personne") };
+        assert_eq!(person.head, None);
+        let [x, y] = person.anchor;
+        assert_eq!(view.at(x, y).person(), Some(0), "{x} ; {y}");
+        assert_close([y], [45.0], 0.3);
+    }
+
+    /// Tout le monde n'est plus que la personne 0.
+    fn merged(sample: &Sample) -> crate::train::sample::Surface {
+        let points = SIDE * DENSITY;
+        let mut marks = vec![Mark::NOTHING; points * points];
+        for y in 0..points {
+            for run in sample.surface.row(y) {
+                marks[y * points + usize::from(run.from)..y * points + usize::from(run.to)].fill(Mark::body(0));
+            }
+        }
+        Sample::new(SIDE, vec![0; 3 * SIDE * SIDE], &marks, vec![15.0]).surface
+    }
+
+    #[test]
+    fn a_sliver_of_head_counts_as_hidden() {
+        let sample = sample(&[([30.0, 30.0, 50.0, 80.0], Some([40.0, 29.0, 40.5, 30.0]))]);
+        assert_eq!(visible(View::centered(&sample, SIDE))[0].head, None);
+    }
+
+    #[test]
+    fn the_mask_says_what_is_exactly_under_the_reticle() {
+        // La tête s'arrête juste à droite du milieu de l'image, puis juste à gauche.
+        for (right, expected) in [(48.25, 1), (48.0, 0)] {
+            let sample = sample(&[([40.0, 50.0, 60.0, 90.0], Some([44.0, 40.0, right, 50.0]))]);
+            let (masks, _) = answers(View::centered(&sample, SIDE));
+            let grid = SIDE / CELL;
+            let middle = grid * POINTS / 2;
+            let plane = POINTS * POINTS + middle % POINTS * POINTS + middle % POINTS;
+            assert_eq!(masks[(plane * grid + middle / POINTS) * grid + middle / POINTS], expected);
+        }
+    }
+
+    #[test]
+    fn a_network_that_learned_everything_is_judged_perfect() {
+        // Les deux premiers se recouvrent ; leur frontière tombe entre deux cases, qui ne sont chacune qu'à une personne.
+        let sample = sample(&[
+            ([20.0, 40.0, 40.0, 90.0], Some([25.0, 30.0, 33.0, 40.0])),
+            ([36.0, 40.0, 60.0, 90.0], Some([44.0, 22.0, 53.0, 40.0])),
+            ([70.0, 50.0, 90.0, 90.0], None),
+        ]);
+        let view = View::centered(&sample, SIDE);
+        let maps = perfect(view);
+        let mut decoder = Decoder::default();
+        let seen = decoder.decode(Maps::packed(&maps, SIDE / CELL));
+        assert_eq!(seen.people.len(), 3);
+        for truth in visible(view) {
+            let away = |person: &&Person| {
+                let [x, y] = person.aim();
+                (x - truth.anchor[0]).hypot(y - truth.anchor[1])
+            };
+            let found = seen.people.iter().min_by(|a, b| away(a).total_cmp(&away(b))).unwrap();
+            assert!(away(&found) < 1e-3, "{:?}", found.aim());
+            let [left, top, right, bottom] = truth.body;
+            let body = found.body;
+            assert_close([body.x, body.y, body.x + body.width, body.y + body.height], [left, top, right, bottom], 1.0);
+            assert_eq!(found.head.is_some(), truth.head.is_some());
+        }
+        let mut score = Score::default();
+        score.add(&sample, &seen);
+        let row = score.rows()[0];
+        assert_eq!(row.found, 1.0);
+        assert!(row.head_error < 1e-3);
+        assert_eq!((row.head_recall, row.head_false, row.body_recall, row.body_false), (1.0, 0.0, 1.0, 0.0));
     }
 }

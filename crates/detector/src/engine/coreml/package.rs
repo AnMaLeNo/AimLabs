@@ -88,7 +88,7 @@ impl Machine for Program<'_> {
         // Core ML donne à l'image des valeurs de 0 à 255 ; le réseau les attend de 0 à 1.
         let scale = if from.name == INPUT { 1.0 / 255.0 } else { 1.0 };
         let kernel: Vec<f32> = weights.kernel.iter().map(|weight| weight * scale).collect();
-        let (stride, border) = (layer.stride as u64, layer.kernel as u64 / 2);
+        let (stride, border) = (layer.stride as u64, layer.border as u64);
         let constants = [
             ("weight", self.table(&name, "weight", &kernel, &layer.kernel_shape())),
             ("bias", self.table(&name, "bias", &weights.bias, &[layer.outputs])),

@@ -45,8 +45,7 @@ impl Machine for &Net {
 }
 
 pub(crate) fn options(layer: &Layer) -> ConvOptions<2> {
-    let border = layer.kernel / 2;
-    ConvOptions::new([layer.stride; 2], [border; 2], [1, 1], 1)
+    ConvOptions::new([layer.stride; 2], [layer.border; 2], [1, 1], 1)
 }
 
 /// Chaque case en donne quatre.

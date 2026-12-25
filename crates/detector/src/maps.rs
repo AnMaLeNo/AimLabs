@@ -45,11 +45,10 @@ pub(crate) struct Maps<'a> {
     stride: usize,
 }
 
-/// Le Neural Engine répond sur seize bits, les autres sur trente-deux. Tout convertir prendrait la moitié du temps du
-/// réseau, pour des nombres dont on ne lit presque aucun.
+/// Les moteurs rapides répondent sur seize bits, le processeur sur trente-deux. Tout convertir prendrait la moitié du temps
+/// du réseau, pour des nombres dont on ne lit presque aucun.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Values<'a> {
-    #[cfg_attr(not(target_os = "macos"), expect(dead_code, reason = "le moteur d'un Mac"))]
     Halves(&'a [f16]),
     Floats(&'a [f32]),
 }

@@ -27,12 +27,8 @@ impl Toy {
 
     /// L'image numéro `number`, de `side` pixels de côté : la même à chaque fois.
     pub fn sample(&self, setting: Setting, number: u64, side: usize) -> Sample {
-        // ESSAI : des marques moins denses pour apprendre, jamais pour évaluer.
-        let thin = if setting == Setting::Anything {
-            std::env::var("TOY_THIN").map_or(1, |thin| thin.parse().unwrap())
-        } else {
-            1
-        };
-        scene::Scene::draw(&self.cast, setting, number, side).render(side, thin)
+        // Une marque par pixel suffit pour apprendre ; juger en demande plus.
+        let density = if setting == Setting::Anything { 1 } else { 4 };
+        scene::Scene::draw(&self.cast, setting, number, side).render(side, density)
     }
 }

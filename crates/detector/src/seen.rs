@@ -24,6 +24,7 @@ pub struct Person {
     pub head: Option<Head>,
     /// De 0 à 1.
     pub confidence: f32,
+    pub(crate) anchor: [f32; 2],
     /// Son numéro dans [`Seen::owners`].
     pub(crate) number: u8,
 }
@@ -76,19 +77,15 @@ impl Seen<'_> {
 }
 
 impl Rect {
-    pub fn center(&self) -> [f32; 2] {
-        [self.x + self.width / 2.0, self.y + self.height / 2.0]
-    }
-
     pub fn contains(&self, x: f32, y: f32) -> bool {
         (self.x..=self.x + self.width).contains(&x) && (self.y..=self.y + self.height).contains(&y)
     }
 }
 
 impl Person {
-    /// Où viser : le milieu de sa tête, ou de son corps si elle est cachée.
+    /// Où viser : au milieu de ce qu'on voit de sa tête, ou au milieu de son corps si elle est cachée.
     pub fn aim(&self) -> [f32; 2] {
-        self.head.map_or(self.body.center(), |head| [head.x, head.y])
+        self.anchor
     }
 }
 

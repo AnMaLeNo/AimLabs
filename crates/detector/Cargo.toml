@@ -26,6 +26,7 @@ zune-jpeg = { version = "0.5", optional = true }
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 bytemuck = "1"
+half = { version = "2", features = ["bytemuck"] }
 burn-cubecl = { version = "=0.22.1", default-features = false, features = ["std", "fusion", "autotune"] }
 burn-dispatch = { version = "=0.22.1", default-features = false }
 burn-tensor = { version = "=0.22.1", default-features = false, features = ["cuda", "fusion", "autotune", "persistence", "extension"] }
@@ -56,7 +57,11 @@ name = "training"
 required-features = ["train"]
 
 [[example]]
-name = "toy_sheet"
+name = "sheet"
+required-features = ["train"]
+
+[[example]]
+name = "train"
 required-features = ["train"]
 
 [[example]]

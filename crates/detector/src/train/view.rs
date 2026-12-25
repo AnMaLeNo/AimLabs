@@ -2,9 +2,6 @@
 
 use super::sample::{Mark, Run, Sample};
 
-/// Points par pixel, dans chaque sens, où l'on sait ce que montre l'image.
-pub(super) const DENSITY: usize = Sample::DENSITY;
-
 /// Le carré d'un échantillon que voit le réseau.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct View<'a> {
@@ -28,14 +25,18 @@ impl<'a> View<'a> {
         Self { sample, left: edge, top: edge, side, mirrored: false }
     }
 
+    /// Marques par pixel, dans chaque sens.
+    pub fn density(&self) -> usize {
+        self.sample.density
+    }
+
     /// Ce que montre la ligne de points `y`, en points depuis le bord gauche du carré. De gauche à droite, ou l'inverse si le
     /// carré est retourné.
     pub fn row(&self, y: usize) -> impl Iterator<Item = Run> + use<'a> {
-        let width = (DENSITY * self.side) as u16;
-        let start = (DENSITY * self.left) as u16;
-        let last = (DENSITY * self.sample.side) as u16;
+        let [width, start, last] =
+            [self.side, self.left, self.sample.side].map(|pixels| (self.density() * pixels) as u16);
         let mirrored = self.mirrored;
-        self.sample.surface.row(DENSITY * self.top + y).iter().filter_map(move |run| {
+        self.sample.surface.row(self.density() * self.top + y).iter().filter_map(move |run| {
             let (from, to) = if mirrored {
                 // Le premier point est au bord droit du carré. À celui de l'échantillon, il n'y en a pas : le dernier le remplace.
                 let to = if run.to == last { last + 1 } else { run.to };
@@ -51,8 +52,8 @@ impl<'a> View<'a> {
 
     /// Ce que montre l'image en ce point, en pixels depuis le coin du carré.
     pub fn at(&self, x: f32, y: f32) -> Mark {
-        let [x, y] = [x, y].map(|value| (value * DENSITY as f32).round());
-        let inside = 0.0..(DENSITY * self.side) as f32;
+        let [x, y] = [x, y].map(|value| (value * self.density() as f32).round());
+        let inside = 0.0..(self.density() * self.side) as f32;
         if !inside.contains(&x) || !inside.contains(&y) {
             return Mark::NOTHING;
         }

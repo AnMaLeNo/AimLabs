@@ -176,12 +176,12 @@ impl<'a> Scene<'a> {
         self.walls.push(Wall { center, half: size / 2.0, turn: Quat::from_rotation_y(turn), color });
     }
 
-    pub fn render(&self, side: usize, thin: usize) -> Sample {
+    /// L'image de `side` pixels de côté, et `density` marques par pixel dans chaque sens.
+    pub fn render(&self, side: usize, density: usize) -> Sample {
         // Quatre points par pixel, un par ligne et par colonne : l'anticrénelage ×4 des cartes graphiques.
         let smooth = Grid { side, columns: 1, rows: 4, left: [0.375, 0.875, 0.125, 0.625], top: 0.125 };
         let mut colors = Canvas::<Vec3>::new(smooth);
         // Ce que montre l'image se demande aux coins des pixels, là où est le réticule.
-        let density = Sample::DENSITY;
         let mut marks = Canvas::<Mark>::new(Grid { side, columns: density, rows: density, left: [0.0; 4], top: 0.0 });
         for (index, person) in self.people.iter().enumerate() {
             self.person(person, side, |corners, head, color| {
@@ -226,13 +226,7 @@ impl<'a> Scene<'a> {
             }
         }
         let distances = self.people.iter().map(|person| person.feet.with_y(EYE.y).distance(EYE)).collect();
-        let mut marks = marks.into_painted();
-        if thin > 1 {
-            let points = side * density;
-            let from = |at: usize| ((at + thin / 2) / thin * thin).min((points - 1) / thin * thin);
-            marks = (0..points * points).map(|at| marks[from(at / points) * points + from(at % points)]).collect();
-        }
-        Sample::new(side, rgb, &marks, distances)
+        Sample::new(side, rgb, &marks.into_painted(), distances)
     }
 
     /// La place dans l'image d'un point donné dans le repère de la caméra, et l'inverse de sa profondeur.

@@ -40,10 +40,7 @@ impl Decoder {
             self.people.push(anchor.person(maps, number as u8));
         }
         let middle = (maps.grid * CELL) as f32 / 2.0;
-        let away = |person: &Person| {
-            let Anchor { x, y, .. } = self.anchors[usize::from(person.number)];
-            (x - middle).hypot(y - middle)
-        };
+        let away = |person: &Person| (person.anchor[0] - middle).hypot(person.anchor[1] - middle);
         self.people.sort_unstable_by(|a, b| away(a).total_cmp(&away(b)));
         Seen { people: &self.people, maps, owners: &self.owners }
     }
@@ -148,7 +145,13 @@ impl Anchor {
     }
 
     fn person(&self, maps: Maps, number: u8) -> Person {
-        Person { body: self.rect(maps), head: self.head, confidence: probability(self.score), number }
+        Person {
+            body: self.rect(maps),
+            head: self.head,
+            confidence: probability(self.score),
+            anchor: [self.x, self.y],
+            number,
+        }
     }
 
     fn rect(&self, maps: Maps) -> Rect {

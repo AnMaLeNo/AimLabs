@@ -19,14 +19,15 @@ pub enum Size {
     Large,
 }
 
-/// Une convolution, l'image bordée d'assez de zéros pour ne pas rétrécir, puis une activation : la partie positive. Seule
-/// la dernière n'est pas activée.
+/// Une convolution, puis une activation : la partie positive. Seule la dernière n'est pas activée.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Layer {
     pub inputs: usize,
     pub outputs: usize,
     pub kernel: usize,
     pub stride: usize,
+    /// Zéros ajoutés autour de ce qu'elle lit, pour ne pas rétrécir.
+    pub border: usize,
     pub activated: bool,
 }
 
@@ -68,11 +69,16 @@ impl Plan {
     /// `last` : les canaux avant la réponse.
     pub fn build(channels: [usize; 5], depth: [usize; 4], last: usize) -> Self {
         let mut plan = Self::default();
-        let mut value = plan.convolve(0, 3, channels[0], 3, 2);
+        let patch = channels[0] == 0;
+        let mut value = if patch { 0 } else { plan.convolve(0, 3, channels[0], 3, 2) };
         let mut details = Vec::new();
         for (stage, extra) in depth.into_iter().enumerate() {
             let (before, width) = (channels[stage], channels[stage + 1]);
-            value = plan.convolve(value, before, width, 3, 2);
+            value = if patch && stage == 0 {
+                plan.convolve(0, 3, width, 6, 4)
+            } else {
+                plan.convolve(value, before, width, 3, 2)
+            };
             for _ in 0..extra {
                 value = plan.convolve(value, width, width, 3, 1);
             }
@@ -115,7 +121,14 @@ impl Plan {
     }
 
     fn convolve(&mut self, from: usize, inputs: usize, outputs: usize, kernel: usize, stride: usize) -> usize {
-        self.layers.push(Layer { inputs, outputs, kernel, stride, activated: true });
+        self.layers.push(Layer {
+            inputs,
+            outputs,
+            kernel,
+            stride,
+            border: (kernel - 1) / 2 - usize::from(kernel == 6),
+            activated: true,
+        });
         self.push(Step::Convolve { from })
     }
 
