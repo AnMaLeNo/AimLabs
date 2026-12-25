@@ -3,9 +3,11 @@
 
 use aimlabs_core::settings::Stage;
 use aimlabs_core::sim::{View, Wall};
+use aimlabs_core::view::VERTICAL_FOV_DEGREES;
+use bevy::ecs::resource::Resource;
 use glam::Vec3;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Resource, Debug, Clone, PartialEq)]
 pub struct Picture {
     /// Secondes depuis le lancement : l'horloge des animations et des effets.
     pub now: f64,
@@ -18,6 +20,20 @@ pub struct Picture {
     pub hands: Option<Hands>,
     /// Les balles parties depuis l'image précédente.
     pub shots: Vec<ShotTrace>,
+}
+
+impl Default for Picture {
+    /// Un joueur seul, debout au départ.
+    fn default() -> Self {
+        let view = View {
+            eye: Vec3::new(0.0, 1.65, 0.0),
+            yaw: 0.0,
+            pitch: 0.0,
+            vertical_fov: VERTICAL_FOV_DEGREES.to_radians(),
+        };
+        let (walls, figures, shots) = (Vec::new(), Vec::new(), Vec::new());
+        Self { now: 0.0, view, stage: Stage::default(), walls, figures, hands: None, shots }
+    }
 }
 
 /// Un personnage.

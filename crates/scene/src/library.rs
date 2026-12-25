@@ -1,0 +1,317 @@
+//! Les personnages et les armes, chargés en tâche de fond à la première demande et gardés ensuite.
+
+use std::borrow::Cow;
+use std::collections::{BTreeSet, HashMap};
+use std::sync::{Arc, Mutex, OnceLock};
+
+use aimlabs_assets::Error;
+use aimlabs_assets::catalog::{self, Catalog, Held, Motion, Placement, first_person};
+use glam::{Affine3A, Vec3};
+use rayon::prelude::*;
+use rayon::{ThreadPool, ThreadPoolBuilder};
+
+use crate::gpu::Gpu;
+use crate::model::Model;
+use crate::model::assembly::{self, Assembly, Skin};
+use crate::model::glb::Glb;
+use crate::model::rig::{Binding, Clip};
+use crate::picture::Pose;
+use crate::render::{Layouts, material};
+
+/// Côté des textures au plus, en pixels : de près dans la main, et partout ailleurs, où l'œil n'en approche pas autant.
+const SHARP: usize = 2048;
+const PLAIN: usize = 1024;
+
+pub(crate) struct Library {
+    shelf: Arc<Shelf>,
+    bodies: HashMap<String, Slot<Body>>,
+    arms: HashMap<String, Slot<Arms>>,
+    held: HashMap<String, Slot<HeldWeapon>>,
+    laid: HashMap<String, Slot<LaidWeapon>>,
+}
+
+/// Un modèle en route, puis arrivé ; vide s'il n'a pas pu être lu.
+type Slot<T> = Arc<OnceLock<Option<Arc<T>>>>;
+
+/// Ce que les fils de chargement se partagent.
+struct Shelf {
+    catalog: Catalog,
+    gpu: Gpu,
+    layouts: Arc<Layouts>,
+    /// Plusieurs personnages ont la même matière : elle n'est lue qu'une fois par taille.
+    materials: Mutex<HashMap<(String, usize), Arc<OnceLock<Arc<wgpu::BindGroup>>>>>,
+    troubles: Mutex<Vec<String>>,
+    threads: ThreadPool,
+}
+
+/// Un personnage.
+pub(crate) struct Body {
+    pub model: Arc<Model>,
+    /// Ses os en pose neutre : elle ne bouge pas, autant ne la calculer qu'une fois.
+    neutral: Vec<Affine3A>,
+    idle: Bound,
+    /// Seconde où la boucle de l'attente commence.
+    idle_from: f32,
+    skin: Skin,
+}
+
+/// Les bras d'un joueur.
+pub(crate) struct Arms {
+    pub model: Arc<Model>,
+    /// Parmi les nœuds du squelette : celui de l'œil, et celui qui tient l'arme.
+    pub eye: usize,
+    pub grip: usize,
+}
+
+/// Une arme en main, avec les gestes de l'arme et ceux des bras, quels qu'ils soient.
+pub(crate) struct HeldWeapon {
+    pub model: Arc<Model>,
+    pub held: Held,
+    pub muzzle: Option<usize>,
+    pub idle: Gesture,
+    pub equip: Gesture,
+    pub fire: Vec<Gesture>,
+    pub reload: Option<Gesture>,
+    pub inspect: Gesture,
+}
+
+/// Les deux clips d'un geste ; ceux de l'arme sont déjà accordés à son squelette.
+pub(crate) struct Gesture {
+    pub motion: Motion,
+    pub arms: Clip,
+    pub weapon: Bound,
+}
+
+/// Une arme posée au sol.
+pub(crate) struct LaidWeapon {
+    pub model: Arc<Model>,
+    pub pose: Option<Bound>,
+    pub placement: Placement,
+}
+
+/// Un clip accordé à un squelette.
+pub(crate) struct Bound {
+    pub clip: Clip,
+    pub binding: Binding,
+}
+
+impl Bound {
+    pub fn new(model: &Model, clip: Clip) -> Self {
+        Self { binding: model.rig.bind(&clip), clip }
+    }
+}
+
+impl Body {
+    /// Les os de ce personnage, `now` étant l'horloge des animations.
+    pub fn joints(&self, pose: Pose, now: f64) -> Cow<'_, [Affine3A]> {
+        match pose {
+            Pose::Neutral => Cow::Borrowed(&self.neutral),
+            Pose::Idle => {
+                let Bound { clip, binding } = &self.idle;
+                let lap = f64::from(clip.seconds - self.idle_from);
+                let seconds = self.idle_from + if lap > 0.0 { now.rem_euclid(lap) as f32 } else { 0.0 };
+                let rig = &self.model.rig;
+                Cow::Owned(rig.carry(&rig.pose(Some((clip, binding)), seconds)).collect())
+            }
+        }
+    }
+
+    /// Les sommets de sa forme, dans l'ordre de [`aimlabs_assets::AgentShape`], ses os étant là.
+    pub fn posed(&self, joints: &[Affine3A]) -> Vec<Vec3> {
+        self.skin.posed(joints)
+    }
+}
+
+impl Library {
+    pub fn new(catalog: Catalog, gpu: &Gpu, layouts: Arc<Layouts>) -> Self {
+        // Deux fils restent libres : celui du jeu, et celui qui donne ses images au programme de visée.
+        let count = std::thread::available_parallelism().map_or(1, |count| count.get().saturating_sub(2).max(1));
+        let threads = ThreadPoolBuilder::new().num_threads(count).thread_name(|index| format!("modèles {index}"));
+        let shelf = Shelf {
+            catalog,
+            gpu: gpu.clone(),
+            layouts,
+            materials: Mutex::default(),
+            troubles: Mutex::default(),
+            threads: threads.build().expect("des fils pour charger les modèles"),
+        };
+        Self {
+            shelf: Arc::new(shelf),
+            bodies: HashMap::new(),
+            arms: HashMap::new(),
+            held: HashMap::new(),
+            laid: HashMap::new(),
+        }
+    }
+
+    pub fn catalog(&self) -> &Catalog {
+        &self.shelf.catalog
+    }
+
+    pub fn body(&mut self, id: &str) -> Option<Arc<Body>> {
+        let known = self.shelf.catalog.agents.contains_key(id);
+        fetch(&self.shelf, &mut self.bodies, id, known, Shelf::load_body)
+    }
+
+    pub fn arms(&mut self, id: &str) -> Option<Arc<Arms>> {
+        let known = self.shelf.catalog.agents.contains_key(id);
+        fetch(&self.shelf, &mut self.arms, id, known, Shelf::load_arms)
+    }
+
+    pub fn held_weapon(&mut self, id: &str) -> Option<Arc<HeldWeapon>> {
+        let known = self.shelf.catalog.weapons.get(id).is_some_and(|weapon| weapon.held.is_some());
+        fetch(&self.shelf, &mut self.held, id, known, Shelf::load_held)
+    }
+
+    pub fn laid_weapon(&mut self, id: &str) -> Option<Arc<LaidWeapon>> {
+        let known = self.shelf.catalog.weapons.contains_key(id);
+        fetch(&self.shelf, &mut self.laid, id, known, Shelf::load_laid)
+    }
+
+    /// Combien de modèles demandés ne sont pas encore là.
+    pub fn loading(&self) -> usize {
+        fn missing<T>(slots: &HashMap<String, Slot<T>>) -> usize {
+            slots.values().filter(|slot| slot.get().is_none()).count()
+        }
+        missing(&self.bodies) + missing(&self.arms) + missing(&self.held) + missing(&self.laid)
+    }
+
+    /// Attend tout ce qui a été demandé.
+    pub fn wait(&self) {
+        fn all<T>(slots: &HashMap<String, Slot<T>>) {
+            slots.values().for_each(|slot| {
+                slot.wait();
+            });
+        }
+        all(&self.bodies);
+        all(&self.arms);
+        all(&self.held);
+        all(&self.laid);
+    }
+
+    /// Ce qui n'a pas pu être lu depuis le dernier appel : des phrases à montrer telles quelles.
+    pub fn take_troubles(&self) -> Vec<String> {
+        self.shelf.troubles.lock().map(|mut troubles| std::mem::take(&mut *troubles)).unwrap_or_default()
+    }
+}
+
+/// Ce modèle, s'il est là ; à la première demande, lance son chargement.
+fn fetch<T: Send + Sync + 'static>(
+    shelf: &Arc<Shelf>,
+    slots: &mut HashMap<String, Slot<T>>,
+    id: &str,
+    known: bool,
+    load: fn(&Shelf, &str) -> Result<T, Error>,
+) -> Option<Arc<T>> {
+    if !known {
+        return None;
+    }
+    if let Some(slot) = slots.get(id) {
+        return slot.get()?.clone();
+    }
+    let slot = Slot::default();
+    slots.insert(id.to_owned(), slot.clone());
+    let (shelf, id) = (shelf.clone(), id.to_owned());
+    shelf.clone().threads.spawn_fifo(move || {
+        let loaded = load(&shelf, &id);
+        let loaded = loaded.map_err(|error| shelf.troubles.lock().map(|mut list| list.push(error.to_string())));
+        let _ = slot.set(loaded.ok().map(Arc::new));
+    });
+    None
+}
+
+impl Shelf {
+    fn load_body(&self, id: &str) -> Result<Body, Error> {
+        let agent = self.catalog.agent(id)?;
+        let glb = Glb::open(self.catalog.path(&agent.body.file))?;
+        let shape = self.catalog.shape(id)?;
+        let assembly = assembly::assemble(&self.catalog, &glb, &agent.body, &shape.parts, &[])?;
+        let (model, skin) = self.send(assembly, PLAIN)?;
+        let neutral = Bound::new(&model, glb.clip(&agent.neutral)?);
+        let neutral = model.rig.pose(Some((&neutral.clip, &neutral.binding)), 0.0);
+        Ok(Body {
+            neutral: model.rig.carry(&neutral).collect(),
+            idle: Bound::new(&model, glb.clip(&agent.idle.clip)?),
+            idle_from: agent.idle.from,
+            model,
+            skin,
+        })
+    }
+
+    fn load_arms(&self, id: &str) -> Result<Arms, Error> {
+        let model = &self.catalog.agent(id)?.arms;
+        let glb = Glb::open(self.catalog.path(&model.file))?;
+        let wanted = [first_person::CAMERA_BONE, first_person::WEAPON_BONE];
+        let assembly = assembly::assemble(&self.catalog, &glb, model, &[], &wanted)?;
+        let model = self.send(assembly, SHARP)?.0;
+        let [eye, grip] = wanted.map(|bone| model.rig.node(bone).unwrap_or_default());
+        Ok(Arms { model, eye, grip })
+    }
+
+    fn load_held(&self, id: &str) -> Result<HeldWeapon, Error> {
+        let weapon = &self.catalog.weapons[id];
+        let held = weapon.held.clone().expect("une arme qui se tient");
+        let glb = Glb::open(self.catalog.path(&weapon.model.file))?;
+        let wanted: Vec<&str> = held.muzzle.as_deref().into_iter().collect();
+        let assembly = assembly::assemble(&self.catalog, &glb, &weapon.model, &[], &wanted)?;
+        let model = self.send(assembly, SHARP)?.0;
+
+        let files: Vec<&str> = held.motions().flat_map(|motion| [&*motion.arms.file, &*motion.weapon.file]).collect();
+        let mut opened: HashMap<&str, Glb> = HashMap::new();
+        for file in files {
+            if !opened.contains_key(file) {
+                opened.insert(file, Glb::open(self.catalog.path(file))?);
+            }
+        }
+        let clip = |clip: &catalog::Clip| opened[&*clip.file].clip(&clip.name);
+        let gesture = |motion: &Motion| {
+            let weapon = Bound::new(&model, clip(&motion.weapon)?);
+            Ok(Gesture { arms: clip(&motion.arms)?, weapon, motion: motion.clone() })
+        };
+        Ok(HeldWeapon {
+            muzzle: held.muzzle.as_ref().and_then(|muzzle| model.rig.node(muzzle)),
+            idle: gesture(&held.idle)?,
+            equip: gesture(&held.equip)?,
+            fire: held.fire.iter().map(gesture).collect::<Result<_, _>>()?,
+            reload: held.reload.as_ref().map(gesture).transpose()?,
+            inspect: gesture(&held.inspect)?,
+            model,
+            held,
+        })
+    }
+
+    fn load_laid(&self, id: &str) -> Result<LaidWeapon, Error> {
+        let weapon = &self.catalog.weapons[id];
+        let glb = Glb::open(self.catalog.path(&weapon.model.file))?;
+        let assembly = assembly::assemble(&self.catalog, &glb, &weapon.model, &[], &[])?;
+        let model = self.send(assembly, PLAIN)?.0;
+        let pose = weapon.ground.pose.as_ref().map(|pose| Ok(Bound::new(&model, glb.clip(pose)?)));
+        Ok(LaidWeapon { pose: pose.transpose()?, placement: weapon.ground.placement, model })
+    }
+
+    /// Envoie un modèle et ses matières à la carte graphique.
+    fn send(&self, assembly: Assembly, limit: usize) -> Result<(Arc<Model>, Skin), Error> {
+        let Assembly { rig, mesh, parts, skin } = assembly;
+        let names: BTreeSet<&str> = parts.iter().map(|(.., name)| *name).collect();
+        let materials = names.into_par_iter().map(|name| Ok((name, self.material(name, limit)?)));
+        let materials: HashMap<&str, _> = materials.collect::<Result<_, Error>>()?;
+        let parts = parts.into_iter().map(|(nature, indices, name)| (nature, indices, materials[name].clone()));
+        Ok((Arc::new(Model::new(&self.gpu, rig, &mesh, parts.collect())), skin))
+    }
+
+    fn material(&self, name: &str, limit: usize) -> Result<Arc<wgpu::BindGroup>, Error> {
+        let slot = self
+            .materials
+            .lock()
+            .expect("aucun fil ne s'arrête en la tenant")
+            .entry((name.to_owned(), limit))
+            .or_default()
+            .clone();
+        if let Some(material) = slot.get() {
+            return Ok(material.clone());
+        }
+        let material = &self.catalog.materials[name];
+        let loaded = Arc::new(material::load(&self.gpu, &self.layouts, &self.catalog, material, limit)?);
+        Ok(slot.get_or_init(|| loaded).clone())
+    }
+}

@@ -161,8 +161,16 @@ dependencies = [
 name = "aimlabs-scene"
 version = "0.1.0"
 dependencies = [
+ "aimlabs-assets",
  "aimlabs-core",
+ "bevy",
+ "bytemuck",
  "glam",
+ "gltf",
+ "image",
+ "image-webp",
+ "rayon",
+ "wgpu",
 ]
 
 [[package]]
