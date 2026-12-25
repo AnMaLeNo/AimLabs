@@ -101,7 +101,7 @@ pub struct BotStatus {
     pub values: BTreeMap<String, ParamValue>,
     /// Ce qu'il regarde. `None` tant que le jeu ne lui a pas préparé d'image.
     pub view: Option<View>,
-    /// Images reçues pendant la dernière seconde.
+    /// Images qu'il a fini de regarder pendant la dernière seconde : un programme lent en reçoit bien davantage.
     pub frames_per_second: f32,
     pub latency: Option<Latency>,
     /// Commandes reçues depuis sa connexion.
@@ -302,16 +302,15 @@ impl Server {
         lock(&self.shared.state).client.as_ref()?.drawing.clone()
     }
 
-    /// La dernière image que le programme a regardée, avec ses dessins ; s'il ne dessine pas, la dernière envoyée.
+    /// La dernière image où le programme a dessiné, avec ses dessins ; s'il ne dessine pas, la dernière envoyée.
     pub fn seen(&self) -> Option<Seen> {
         let mut state = lock(&self.shared.state);
         let client = state.client.as_mut()?;
         client.watched_until = Some(Instant::now() + WATCH_TIME);
-        let drawn = client.drawing.as_ref();
-        let sent = drawn
-            .and_then(|drawing| client.sent.iter().rev().find(|sent| sent.picture.id == drawing.frame))
-            .or(client.sent.back())?;
-        Some(Seen { sent: Arc::clone(sent), shapes: drawn.map(|drawing| drawing.shapes.clone()).unwrap_or_default() })
+        if let (Some(drawing), Some(sent)) = (&client.drawing, &client.drawn_on) {
+            return Some(Seen { sent: Arc::clone(sent), shapes: drawing.shapes.clone() });
+        }
+        Some(Seen { sent: Arc::clone(client.sent.back()?), shapes: Vec::new() })
     }
 
     /// Ce que le programme a écrit dans le journal depuis le dernier appel, et pourquoi le pont l'a coupé s'il l'a fait.
