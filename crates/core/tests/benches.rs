@@ -204,16 +204,13 @@ fn a_late_mark_is_judged_on_the_image_it_names() {
     }
 }
 
-/// Les positions se comptent dans le sens du passage, qu'il aille à droite ou à gauche.
+/// Les positions sont celles que voit le joueur, que la cible aille à droite ou à gauche.
 #[test]
-fn both_ways_are_told_alike() {
-    let mut frames_early = 0;
+fn places_are_told_as_the_player_sees_them() {
     let outcome = play(500.0, fixed(CrossingSuccess::Seen, AimHeight::Chest, 4, 4.0), false, |sim, report| {
-        // Signale à tort, pendant tout le premier tiers du trajet.
-        let x = sim.targets()[0].position.x.abs();
-        let early = x > 0.6 && report.on_target.is_none();
-        frames_early += u32::from(early);
-        early.then_some((0.0, BotCommand::Mark { frame: report.frame })).into_iter().collect()
+        // Signale à tort, tant que la cible est loin à gauche du réticule.
+        let wrong = sim.targets()[0].position.x < -0.6;
+        wrong.then_some((0.0, BotCommand::Mark { frame: report.frame })).into_iter().collect()
     });
     assert_eq!(outcome.headline.value, 0.0, "rien n'a été signalé à raison");
     assert_eq!(outcome.headline.unit, HeadlineUnit::Share);
@@ -221,8 +218,23 @@ fn both_ways_are_told_alike() {
     assert_eq!(passes.iter().map(|pass| pass.rightwards).collect::<Vec<_>>(), [true, false, true, false]);
     let reach = crossing(&outcome).series[0].reach;
     for pass in passes {
-        assert!(pass.false_marks[0] <= 0.02 - reach && pass.false_marks.iter().any(|at| *at > 0.6));
-        assert!((pass.on_target[0].from + pass.on_target[2].to).abs() < 1e-3, "le mannequin est symétrique");
+        let (first, last) = (pass.false_marks[0], pass.false_marks[pass.false_marks.len() - 1]);
+        assert!(pass.false_marks.iter().all(|at| (-reach..-0.59).contains(at)), "{pass:?}");
+        assert_eq!(first < last, pass.rightwards, "{pass:?}");
+        assert!(pass.on_target.is_sorted_by(|a, b| a.from <= a.to && a.to < b.from), "{pass:?}");
+    }
+}
+
+/// Une balle partie 40 ms après l'arrivée d'une cible qui va à 4 m/s la trouve 16 cm plus loin, dans un sens comme dans
+/// l'autre.
+#[test]
+fn a_late_bullet_is_further_along_the_way() {
+    let outcome = play(1000.0, fixed(CrossingSuccess::Hit, AimHeight::Head, 4, 4.0), false, trigger(0.040));
+    for pass in passes(&outcome) {
+        let (head, shot) = (pass.on_target[0], pass.shots[0]);
+        let further = if pass.rightwards { shot.at - head.from } else { head.to - shot.at };
+        assert!((further - 0.162).abs() < 0.005, "{pass:?}");
+        assert!((shot.delay_ms.unwrap() - 40.5).abs() < 1.0, "{pass:?}");
     }
 }
 

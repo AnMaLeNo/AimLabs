@@ -191,7 +191,8 @@ export type CrossingPass = { speed: number,
  */
 rightwards: boolean, success: boolean, 
 /**
- * Où était la cible quand le réticule était sur elle : positions de début et de fin sur le trajet.
+ * Où était la cible quand le réticule était sur elle : un morceau par partie du corps qui passe dessous (un bras, le
+ * torse, l'autre bras), de gauche à droite.
  */
 onTarget: Array<Span>, 
 /**
@@ -220,8 +221,8 @@ export type CrossingSeries = { height: AimHeight, distance: number,
  */
 limit: Estimate | null, 
 /**
- * Demi-longueur du trajet. Toutes les positions sont comptées dans le sens du passage : la cible part de `-reach`,
- * croise le réticule vers 0 et finit à `+reach`, qu'elle aille à droite ou à gauche.
+ * Demi-longueur du trajet : la cible va de `-reach` à `+reach`, ou l'inverse. Toutes les positions sont vues du
+ * joueur, dans quelque sens qu'elle aille : négatives à gauche du réticule, positives à droite.
  */
 reach: number, passes: Array<CrossingPass>, };
 
@@ -297,7 +298,15 @@ export type GameCommand = { "do": "resume" } | { "do": "pause" } | { "do": "quit
 /**
  * L'état du jeu, envoyé à l'interface plusieurs fois par seconde.
  */
-export type GameSnapshot = { settings: Settings, playing: boolean, view: [number, number], gpu: string, fps: number, stats: Stats, bot: BotSnapshot | null, bench: BenchSnapshot | null, 
+export type GameSnapshot = { settings: Settings, playing: boolean, 
+/**
+ * Taille de l'image du joueur, en pixels.
+ */
+view: [number, number], 
+/**
+ * Champ vertical de la vue, en degrés : [`crate::view::VERTICAL_FOV_DEGREES`].
+ */
+verticalFov: number, gpu: string, fps: number, stats: Stats, bot: BotSnapshot | null, bench: BenchSnapshot | null, 
 /**
  * Durée de la partie en cours d'enregistrement, en secondes.
  */
@@ -526,7 +535,7 @@ export type RunPlayer = { "kind": "human" } | { "kind": "bot", name: string, ver
 /**
  * Une ligne de la liste des résultats.
  */
-export type RunSummary = { id: string, startedAt: number, player: RunPlayer, rules: Rules, bench: BenchConfig, headline: Headline, interrupted: boolean, };
+export type RunSummary = { id: string, startedAt: number, seconds: number, player: RunPlayer, rules: Rules, bench: BenchConfig, headline: Headline, interrupted: boolean, };
 
 /**
  * Une ligne de la liste des parties enregistrées.

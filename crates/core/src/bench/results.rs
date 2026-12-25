@@ -75,8 +75,8 @@ pub struct CrossingSeries {
     /// Vitesse à laquelle un passage sur deux réussit (absente à vitesse fixe). Elle ne sort pas des vitesses essayées :
     /// égale à la plus lente ou à la plus rapide, elle peut être au-delà.
     pub limit: Option<Estimate>,
-    /// Demi-longueur du trajet. Toutes les positions sont comptées dans le sens du passage : la cible part de `-reach`,
-    /// croise le réticule vers 0 et finit à `+reach`, qu'elle aille à droite ou à gauche.
+    /// Demi-longueur du trajet : la cible va de `-reach` à `+reach`, ou l'inverse. Toutes les positions sont vues du
+    /// joueur, dans quelque sens qu'elle aille : négatives à gauche du réticule, positives à droite.
     pub reach: f32,
     pub passes: Vec<CrossingPass>,
 }
@@ -99,7 +99,8 @@ pub struct CrossingPass {
     /// La cible va de gauche à droite, vue du joueur.
     pub rightwards: bool,
     pub success: bool,
-    /// Où était la cible quand le réticule était sur elle : positions de début et de fin sur le trajet.
+    /// Où était la cible quand le réticule était sur elle : un morceau par partie du corps qui passe dessous (un bras, le
+    /// torse, l'autre bras), de gauche à droite.
     pub on_target: Vec<Span>,
     /// Où elle était sur les images que le programme a signalées à raison.
     pub seen: Vec<Span>,

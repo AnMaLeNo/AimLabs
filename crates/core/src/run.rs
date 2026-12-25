@@ -79,6 +79,7 @@ pub struct RunSummary {
     pub id: String,
     #[ts(type = "number")]
     pub started_at: u64,
+    pub seconds: f32,
     pub player: RunPlayer,
     pub rules: Rules,
     pub bench: BenchConfig,
@@ -91,6 +92,7 @@ impl From<&Run> for RunSummary {
         Self {
             id: run.id.clone(),
             started_at: run.started_at,
+            seconds: run.seconds,
             player: run.player.clone(),
             rules: run.conditions.rules,
             bench: run.bench.clone(),

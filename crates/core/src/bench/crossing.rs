@@ -87,12 +87,9 @@ impl Crossing {
         true
     }
 
-    /// Les mêmes, dans le sens du passage.
-    fn spans_on_the_way(&self) -> Vec<Span> {
-        if self.rightwards {
-            return self.spans.clone();
-        }
-        self.spans.iter().rev().map(|span| Span { from: -span.to, to: -span.from }).collect()
+    /// Le chemin parcouru, depuis le début du passage, quand la cible est à cette place (positive à droite du réticule).
+    fn walked(&self, place: f32, reach: f32) -> f32 {
+        reach + if self.rightwards { place } else { -place }
     }
 }
 
@@ -107,7 +104,8 @@ impl Program for Crossing {
         let (distance, reach) = (series.distance, series.reach);
         let start = if self.rightwards { -reach } else { reach };
         let seconds = f64::from(2.0 * reach / speed);
-        let widest = self.spans_on_the_way().into_iter().max_by(|a, b| (a.to - a.from).total_cmp(&(b.to - b.from)));
+        let widest = self.spans.iter().max_by(|a, b| (a.to - a.from).total_cmp(&(b.to - b.from)));
+        let middle = widest.map(|span| self.walked((span.from + span.to) / 2.0, reach));
         Some(Trial {
             look: Look::Locked { yaw: 0.0, pitch: f64::from(pitch(&self.shape, series.height, distance)) },
             before: Some(Vec3::new(start, 0.0, -distance)),
@@ -118,18 +116,22 @@ impl Program for Crossing {
             ]),
             watch: seconds,
             rest: PAUSE,
-            perfect_shot: widest.map(|span| f64::from((reach + (span.from + span.to) / 2.0) / speed)),
+            perfect_shot: middle.map(|walked| f64::from(walked / speed)),
             ..Trial::new(BenchStep::Crossing { height: series.height, distance, speed })
         })
     }
 
     fn record(&mut self, trial: &Trial, seen: &Observation) {
         let BenchStep::Crossing { speed, .. } = trial.step else { return };
-        let on_target = self.spans_on_the_way();
-        let Some(series) = self.series.last_mut() else { return };
-        let reach = series.reach;
-        let at = |instant: f64| (((instant - seen.signal) * f64::from(speed)) as f32 - reach).clamp(-reach, reach);
-        let arrival = on_target.first().map(|span| seen.signal + f64::from((reach + span.from) / speed));
+        let Some(reach) = self.series.last().map(|series| series.reach) else { return };
+        let way = if self.rightwards { 1.0 } else { -1.0 };
+        let at = |instant: f64| {
+            let walked = ((instant - seen.signal) * f64::from(speed)) as f32;
+            way * (walked - reach).clamp(-reach, reach)
+        };
+        let edges = self.spans.iter().flat_map(|span| [span.from, span.to]);
+        let first_edge = edges.map(|place| self.walked(place, reach)).reduce(f32::min);
+        let arrival = first_edge.map(|walked| seen.signal + f64::from(walked / speed));
         let since_arrival = |instant: f64| arrival.map(|arrival| ((instant - arrival) * 1e3) as f32);
 
         let shots: Vec<CrossingShot> = seen
@@ -151,11 +153,12 @@ impl Program for Crossing {
             CrossingSuccess::Hit => hits > 0,
             CrossingSuccess::OneBullet => hits == 1 && shots.len() == 1,
         };
+        let Some(series) = self.series.last_mut() else { return };
         series.passes.push(CrossingPass {
             speed,
             rightwards: self.rightwards,
             success,
-            on_target,
+            on_target: self.spans.clone(),
             seen: seen_spans(seen, at),
             false_marks: wrong.iter().map(|image| at(image.at)).collect(),
             shots,
@@ -217,6 +220,11 @@ fn seen_spans(seen: &Observation, at: impl Fn(f64) -> f32) -> Vec<Span> {
         }
         open = good;
     }
+    // Une cible qui va à gauche a parcouru les morceaux, et chacun d'eux, à l'envers.
+    for span in &mut spans {
+        *span = Span { from: span.from.min(span.to), to: span.from.max(span.to) };
+    }
+    spans.sort_by(|a, b| a.from.total_cmp(&b.from));
     spans
 }
 
