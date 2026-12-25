@@ -5,7 +5,7 @@ use std::sync::Arc;
 use aimlabs_assets::catalog::first_person::{CAMERA_ROTATION, FIELD_OF_VIEW};
 use glam::{Affine3A, Mat4, Vec3};
 
-use crate::library::{Arms, HeldWeapon, WeaponGesture};
+use crate::library::{Arms, HeldWeapon};
 use crate::model::Model;
 use crate::model::rig::Binding;
 use crate::picture::Gesture;
@@ -16,12 +16,12 @@ use crate::render::frame::Camera;
 const SHRINK: f32 = 0.1;
 
 /// Ce que subissent les bras dans le repère de la vue pour paraître filmés avec leur propre champ. `half_height` : la
-/// tangente du demi-champ vertical de la vue.
+/// tangente du demi-champ vertical de l'écran.
 pub(crate) fn stretch(half_height: f32) -> Mat4 {
     Mat4::from_scale(Vec3::new(widening(half_height), widening(half_height), 1.0) * SHRINK)
 }
 
-/// De combien un point des bras s'écarte du milieu de l'image en passant de leur champ à celui de la vue.
+/// De combien un point des bras s'écarte du milieu de l'image en passant de leur champ à celui de l'écran.
 fn widening(half_height: f32) -> f32 {
     half_height / (FIELD_OF_VIEW.to_radians() / 2.0).tan()
 }
@@ -44,15 +44,15 @@ pub(crate) struct Pose {
 
 impl Grip {
     pub fn new(arms: Arc<Arms>, weapon: Arc<HeldWeapon>) -> Self {
-        let bindings = weapon.gestures().map(|gesture| arms.model.rig.bind(&gesture.arms)).collect();
+        let bindings = weapon.gestures.all().iter().map(|gesture| arms.model.rig.bind(&gesture.arms)).collect();
         Self { arms, weapon, bindings }
     }
 
-    /// Les mains `since` secondes après le début de ce geste.
-    pub fn pose(&self, gesture: Gesture, since: f32, strikes: usize, camera: &Camera) -> Pose {
+    /// Les mains `since` secondes après le début de ce geste. `half_height` : voir [`stretch`].
+    pub fn pose(&self, gesture: Gesture, since: f32, strikes: usize, camera: &Camera, half_height: f32) -> Pose {
         let Self { arms, weapon, bindings } = self;
-        let (index, seconds) = weapon.playing(gesture, since, strikes);
-        let gesture = weapon.gesture(index);
+        let (index, seconds) = weapon.gestures.playing(gesture, since, strikes);
+        let gesture = &weapon.gestures.all()[index];
 
         let rig = &arms.model.rig;
         let pose = rig.pose(&gesture.arms, &bindings[index], seconds * gesture.motion.arms.speed);
@@ -62,10 +62,10 @@ impl Grip {
         let arms_placement = eye * (pose.node(arms.eye) * Affine3A::from_quat(CAMERA_ROTATION)).inverse();
         let weapon_placement = arms_placement * pose.node(arms.grip) * Affine3A::from_quat(weapon.rotation);
 
-        let pose = gesture.weapon.pose(&weapon.model, seconds * gesture.motion.weapon.speed);
+        let pose = gesture.weapon.pose(&weapon.model.rig, seconds * gesture.motion.weapon.speed);
         let muzzle = weapon.muzzle.map(|muzzle| {
             let seen = eye.inverse().transform_point3((weapon_placement * pose.node(muzzle)).translation.into());
-            let wide = widening(camera.half_field.y);
+            let wide = widening(half_height);
             eye.transform_point3(seen * Vec3::new(wide, wide, 1.0))
         });
         let weapon_joints = weapon.model.rig.carry(&pose);
@@ -74,24 +74,6 @@ impl Grip {
             (weapon.model.clone(), weapon_joints, weapon_placement, gesture.motion.spares),
         ];
         Pose { models, muzzle }
-    }
-}
-
-impl HeldWeapon {
-    fn gesture(&self, index: usize) -> &WeaponGesture {
-        self.gestures().nth(index).unwrap_or(&self.idle)
-    }
-
-    /// Le numéro du geste en cours et depuis combien de secondes il l'est, `since` secondes après le début de `gesture`. Un
-    /// geste fini, ou que cette arme n'a pas, laisse place à l'attente.
-    fn playing(&self, gesture: Gesture, since: f32, strikes: usize) -> (usize, f32) {
-        let index = self.index(gesture, strikes);
-        let lasts = if index == 0 { 0.0 } else { self.gesture(index).motion.seconds };
-        if since < lasts {
-            return (index, since);
-        }
-        let lap = self.idle.motion.seconds;
-        (0, if lap > 0.0 { (since - lasts) % lap } else { 0.0 })
     }
 }
 

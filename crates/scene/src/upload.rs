@@ -4,6 +4,7 @@ use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Mutex, PoisonError};
 
 use bytemuck::NoUninit;
+use wgpu::util::{BufferInitDescriptor, DeviceExt};
 use wgpu::{BufferUsages, Extent3d, TextureDimension, TextureFormat, TextureUsages};
 
 use crate::gpu::Gpu;
@@ -12,6 +13,8 @@ use crate::model::texture::Texture;
 /// Ce qui part d'un coup, en octets. La carte graphique le copie en moins d'un demi-millième de seconde : c'est ce qu'une
 /// image du jeu peut attendre au plus.
 const CHUNK: usize = 4 << 20;
+/// Ce qui ne vaut pas un envoi : quelques nombres, qui partent avec l'image suivante du jeu.
+const SMALL: usize = 4 << 10;
 
 /// Envoie de grosses données morceau par morceau, un seul en route à la fois. D'un bloc, elles retiendraient l'image que le
 /// jeu dessine en même temps.
@@ -48,6 +51,10 @@ impl Uploader {
     /// Un tampon rempli de ces valeurs une fois pour toutes.
     pub fn buffer<T: NoUninit>(&self, label: &str, usage: BufferUsages, content: &[T]) -> wgpu::Buffer {
         let bytes: &[u8] = bytemuck::cast_slice(content);
+        if bytes.len() <= SMALL {
+            let small = BufferInitDescriptor { label: Some(label), contents: bytes, usage };
+            return self.gpu.device.create_buffer_init(&small);
+        }
         let target = self.gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some(label),
             size: bytes.len() as u64,
@@ -74,6 +81,16 @@ impl Uploader {
             usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
             view_formats: &[],
         });
+        // Chaque envoi attend la fin de l'image en cours : les petites versions partent ensemble.
+        let (mut cargo, mut places) = (Vec::with_capacity(CHUNK), Vec::new());
+        let ship = |cargo: &mut Vec<u8>, places: &mut Vec<_>| {
+            self.send(cargo, |encoder, buffer| {
+                for (layout, place, extent) in places.drain(..) {
+                    encoder.copy_buffer_to_texture(wgpu::TexelCopyBufferInfo { buffer, layout }, place, extent);
+                }
+            });
+            cargo.clear();
+        };
         for (mip_level, pixels) in (0..).zip(&texture.levels) {
             let Extent3d { width, .. } = size.mip_level_size(mip_level, TextureDimension::D2);
             let line = width as usize * 4;
@@ -81,31 +98,25 @@ impl Uploader {
             let row = line.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as usize);
             let most = CHUNK / row;
             for (y, lines) in (0..).step_by(most).zip(pixels.chunks(most * line)) {
-                let mut padded = Vec::new();
-                let mut content = lines;
-                if row != line {
-                    for line in lines.chunks(line) {
-                        padded.extend_from_slice(line);
-                        padded.resize(padded.len().next_multiple_of(row), 0);
-                    }
-                    content = &padded;
+                let height = lines.len() / line;
+                if cargo.len() + height * row > CHUNK {
+                    ship(&mut cargo, &mut places);
                 }
-                self.send(content, |encoder, buffer| {
-                    let layout = wgpu::TexelCopyBufferLayout {
-                        offset: 0,
-                        bytes_per_row: Some(row as u32),
-                        rows_per_image: None,
-                    };
-                    let place = wgpu::TexelCopyTextureInfo {
-                        mip_level,
-                        origin: wgpu::Origin3d { x: 0, y, z: 0 },
-                        ..target.as_image_copy()
-                    };
-                    let extent = Extent3d { width, height: (lines.len() / line) as u32, depth_or_array_layers: 1 };
-                    encoder.copy_buffer_to_texture(wgpu::TexelCopyBufferInfo { buffer, layout }, place, extent);
-                });
+                let layout = wgpu::TexelCopyBufferLayout {
+                    offset: cargo.len() as u64,
+                    bytes_per_row: Some(row as u32),
+                    rows_per_image: None,
+                };
+                let origin = wgpu::Origin3d { x: 0, y, z: 0 };
+                let place = wgpu::TexelCopyTextureInfo { mip_level, origin, ..target.as_image_copy() };
+                places.push((layout, place, Extent3d { width, height: height as u32, depth_or_array_layers: 1 }));
+                for line in lines.chunks(line) {
+                    cargo.extend_from_slice(line);
+                    cargo.resize(cargo.len().next_multiple_of(row), 0);
+                }
             }
         }
+        ship(&mut cargo, &mut places);
         target.create_view(&Default::default())
     }
 

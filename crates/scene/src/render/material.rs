@@ -10,6 +10,9 @@ use super::Layouts;
 use crate::model::texture::{self, Picture, Texture};
 use crate::upload::Uploader;
 
+/// Les lumières du catalogue sont réglées pour l'exposition du site, 0,5 ; celle du jeu est de 0,6.
+const GLOW: f32 = 0.5 / 0.6;
+
 /// Le voile des yeux n'a qu'une couleur : il est lisse, comme un œil mouillé.
 const EYE: Finish = Finish { orm: None, metallic: 0.0, roughness: 0.2 };
 
@@ -60,7 +63,7 @@ fn uniform(tint: [f32; 3], opacity: f32, finish: &Finish, glow: [f32; 3]) -> Mat
     MaterialUniform {
         tint: tint.into(),
         opacity,
-        glow: glow.into(),
+        glow: Vec3::from(glow) * GLOW,
         metallic: finish.metallic,
         roughness: finish.roughness,
         unused: [0.0; 3],

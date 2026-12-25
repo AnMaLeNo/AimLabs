@@ -1,22 +1,23 @@
 //! Les personnages et les armes, chargés en tâche de fond à la première demande et gardés ensuite. Ce qu'on regarde passe
 //! devant.
 
-use std::collections::{BTreeSet, HashMap};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
 use aimlabs_assets::Error;
-use aimlabs_assets::catalog::{self, Catalog, Motion, Placement, first_person};
+use aimlabs_assets::catalog::{Catalog, Placement, first_person};
 use glam::{Affine3A, Quat, Vec3};
 use rayon::prelude::*;
 use rayon::{ThreadPool, ThreadPoolBuilder};
 
+use crate::gestures::Gestures;
 use crate::model::Model;
 use crate::model::assembly::{self, Assembly, Skin};
-use crate::model::clip::Clip;
 use crate::model::glb::Glb;
-use crate::model::rig::{Binding, Pose as RigPose};
-use crate::picture::{Gesture, Pose};
+use crate::model::rig::Bound;
+use crate::picture::Pose;
 use crate::render::{Layouts, material};
+use crate::requests::{Requests, Urgency};
 use crate::upload::Uploader;
 
 /// Côté des textures au plus, en pixels : de près dans la main, et partout ailleurs, où l'œil n'en approche pas autant.
@@ -34,35 +35,18 @@ pub(crate) struct Library {
 /// Un modèle en route, puis arrivé ; vide s'il n'a pas pu être lu.
 type Slot<T> = Arc<OnceLock<Option<Arc<T>>>>;
 
-/// Une matière de cette taille, une fois envoyée à la carte graphique.
-type MaterialSlot = Arc<OnceLock<Arc<wgpu::BindGroup>>>;
+type Job = Box<dyn FnOnce(&Shelf) + Send>;
 
 /// Ce que les fils de chargement se partagent.
 struct Shelf {
     catalog: Catalog,
     uploader: Uploader,
     layouts: Arc<Layouts>,
-    /// Plusieurs personnages ont la même matière : elle n'est lue qu'une fois par taille.
-    materials: Mutex<HashMap<(String, usize), MaterialSlot>>,
+    /// Plusieurs personnages ont la même matière : elle n'est lue qu'une fois par taille, et part avec le dernier d'entre eux.
+    materials: Mutex<HashMap<(String, usize), Weak<wgpu::BindGroup>>>,
     troubles: Mutex<Vec<String>>,
-    /// Les modèles demandés dont aucun fil ne s'occupe encore.
-    waiting: Mutex<Vec<Request>>,
+    requests: Requests<Job>,
     threads: ThreadPool,
-}
-
-struct Request {
-    /// L'adresse de la place qui attend ce modèle : de quoi le reconnaître.
-    slot: usize,
-    urgency: Urgency,
-    load: Box<dyn FnOnce(&Shelf) + Send>,
-}
-
-/// À quel point un modèle est attendu, du plus pressé au moins pressé.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Urgency {
-    InHand,
-    InSight,
-    Elsewhere,
 }
 
 /// Un personnage.
@@ -84,25 +68,14 @@ pub(crate) struct Arms {
     pub grip: usize,
 }
 
-/// Une arme en main, avec les gestes de l'arme et ceux des bras, quels qu'ils soient.
+/// Une arme en main.
 pub(crate) struct HeldWeapon {
     pub model: Arc<Model>,
     /// Son orientation dans la main.
     pub rotation: Quat,
     /// Le nœud au bout du canon.
     pub muzzle: Option<usize>,
-    pub idle: WeaponGesture,
-    equip: WeaponGesture,
-    inspect: WeaponGesture,
-    reload: Option<WeaponGesture>,
-    fire: Vec<WeaponGesture>,
-}
-
-/// Les deux clips d'un geste ; ceux de l'arme sont déjà accordés à son squelette.
-pub(crate) struct WeaponGesture {
-    pub motion: Motion,
-    pub arms: Clip,
-    pub weapon: Bound,
+    pub gestures: Gestures,
 }
 
 /// Une arme posée au sol. Elle n'y bouge pas.
@@ -110,42 +83,6 @@ pub(crate) struct LaidWeapon {
     pub model: Arc<Model>,
     pub joints: Vec<Affine3A>,
     pub placement: Placement,
-}
-
-/// Un clip accordé à un squelette.
-pub(crate) struct Bound {
-    pub clip: Clip,
-    pub binding: Binding,
-}
-
-impl Bound {
-    pub fn new(model: &Model, clip: Clip) -> Self {
-        Self { binding: model.rig.bind(&clip), clip }
-    }
-
-    pub fn pose(&self, model: &Model, seconds: f32) -> RigPose {
-        model.rig.pose(&self.clip, &self.binding, seconds)
-    }
-}
-
-impl HeldWeapon {
-    /// Tous ses gestes, toujours dans le même ordre ; [`HeldWeapon::index`] dit lequel est où.
-    pub fn gestures(&self) -> impl Iterator<Item = &WeaponGesture> {
-        [&self.idle, &self.equip, &self.inspect].into_iter().chain(&self.reload).chain(&self.fire)
-    }
-
-    /// La place de ce geste. Un geste que l'arme n'a pas vaut l'attente ; `strikes` choisit parmi ses façons de frapper.
-    pub fn index(&self, gesture: Gesture, strikes: usize) -> usize {
-        match gesture {
-            Gesture::Equip => 1,
-            Gesture::Inspect => 2,
-            Gesture::Reload if self.reload.is_some() => 3,
-            Gesture::Fire if !self.fire.is_empty() => {
-                3 + usize::from(self.reload.is_some()) + strikes % self.fire.len()
-            }
-            Gesture::Idle | Gesture::Reload | Gesture::Fire => 0,
-        }
-    }
 }
 
 impl Body {
@@ -158,7 +95,7 @@ impl Body {
     pub fn moving(&self, now: f64) -> Vec<Affine3A> {
         let lap = f64::from(self.idle.clip.seconds - self.idle_from);
         let seconds = self.idle_from + if lap > 0.0 { now.rem_euclid(lap) as f32 } else { 0.0 };
-        self.model.rig.carry(&self.idle.pose(&self.model, seconds))
+        self.model.rig.carry(&self.idle.pose(&self.model.rig, seconds))
     }
 
     /// Les sommets de sa forme, dans l'ordre de [`aimlabs_assets::AgentShape`], ses os étant là.
@@ -178,7 +115,7 @@ impl Library {
             layouts,
             materials: Mutex::default(),
             troubles: Mutex::default(),
-            waiting: Mutex::default(),
+            requests: Requests::default(),
             threads: threads.build().expect("des fils pour charger les modèles"),
         };
         Self {
@@ -192,6 +129,17 @@ impl Library {
 
     pub fn catalog(&self) -> &Catalog {
         &self.shelf.catalog
+    }
+
+    /// Une nouvelle image commence : les modèles qu'elle ne demandera pas ne sont plus pressés.
+    pub fn calm_down(&self) {
+        self.shelf.requests.calm_down();
+    }
+
+    /// Oublie les bras et les armes en main, sauf ceux de ces couples : un personnage, son arme.
+    pub fn keep_hands(&mut self, kept: &VecDeque<(String, String)>) {
+        self.arms.retain(|id, _| kept.iter().any(|(agent, _)| agent == id));
+        self.held.retain(|id, _| kept.iter().any(|(_, weapon)| weapon == id));
     }
 
     pub fn body(&mut self, id: &str, urgency: Urgency) -> Option<Arc<Body>> {
@@ -261,20 +209,25 @@ fn fetch<T: Send + Sync + 'static>(
     if let Some(slot) = slots.get(id) {
         let loaded = slot.get();
         if loaded.is_none() {
-            shelf.hurry(Arc::as_ptr(slot).addr(), urgency);
+            shelf.requests.hurry(Arc::as_ptr(slot).addr(), urgency);
         }
         return loaded?.clone();
     }
     let slot = Slot::default();
     slots.insert(id.to_owned(), slot.clone());
     let (address, id) = (Arc::as_ptr(&slot).addr(), id.to_owned());
-    let load = move |shelf: &Shelf| {
+    let job = move |shelf: &Shelf| {
         let loaded = load(shelf, &id).map_err(|error| lock(&shelf.troubles).push(error.to_string()));
         let _ = slot.set(loaded.ok().map(Arc::new));
     };
-    lock(&shelf.waiting).push(Request { slot: address, urgency, load: Box::new(load) });
+    shelf.requests.add(address, urgency, Box::new(job));
     let shelf = shelf.clone();
-    shelf.clone().threads.spawn_fifo(move || shelf.load_next());
+    // Un fil de libre ne prend pas forcément ce modèle-ci : il prend le plus pressé.
+    shelf.clone().threads.spawn_fifo(move || {
+        if let Some(job) = shelf.requests.next() {
+            job(&shelf);
+        }
+    });
     None
 }
 
@@ -284,37 +237,17 @@ fn lock<T>(list: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Shelf {
-    /// Charge le plus pressé de ceux qui attendent ; entre deux aussi pressés, le premier demandé.
-    fn load_next(&self) {
-        let next = {
-            let mut waiting = lock(&self.waiting);
-            let index = (0..waiting.len()).min_by_key(|&index| waiting[index].urgency);
-            index.map(|index| waiting.remove(index))
-        };
-        if let Some(request) = next {
-            (request.load)(self);
-        }
-    }
-
-    /// Un modèle encore sur la liste est maintenant attendu ainsi.
-    fn hurry(&self, slot: usize, urgency: Urgency) {
-        let mut waiting = lock(&self.waiting);
-        if let Some(request) = waiting.iter_mut().find(|request| request.slot == slot) {
-            request.urgency = urgency;
-        }
-    }
-
     fn load_body(&self, id: &str) -> Result<Body, Error> {
         let agent = self.catalog.agent(id)?;
         let glb = Glb::open(self.catalog.path(&agent.body.file))?;
         let shape = self.catalog.shape(id)?;
         let assembly = assembly::assemble(&self.catalog, &glb, &agent.body, &shape.parts, &[])?;
         let (model, skin) = self.send(assembly, PLAIN)?;
-        let neutral = Bound::new(&model, glb.clip(&agent.neutral)?);
+        let neutral = Bound::new(&model.rig, glb.clip(&agent.neutral)?);
         let idle = glb.clip(&agent.idle.clip)?;
         let binding = model.rig.bind_without_what_is_put_away(&idle, &neutral.binding);
         Ok(Body {
-            neutral: model.rig.carry(&neutral.pose(&model, 0.0)),
+            neutral: model.rig.carry(&neutral.pose(&model.rig, 0.0)),
             idle: Bound { clip: idle, binding },
             idle_from: agent.idle.from,
             model,
@@ -340,25 +273,9 @@ impl Shelf {
         let assembly = assembly::assemble(&self.catalog, &glb, &weapon.model, &[], &wanted)?;
         let model = self.send(assembly, SHARP)?.0;
 
-        let files: Vec<&str> = held.motions().flat_map(|motion| [&*motion.arms.file, &*motion.weapon.file]).collect();
-        let mut opened: HashMap<&str, Glb> = HashMap::new();
-        for file in files {
-            if !opened.contains_key(file) {
-                opened.insert(file, Glb::open(self.catalog.path(file))?);
-            }
-        }
-        let clip = |clip: &catalog::Clip| opened[&*clip.file].clip(&clip.name);
-        let gesture = |motion: &Motion| {
-            let weapon = Bound::new(&model, clip(&motion.weapon)?);
-            Ok(WeaponGesture { arms: clip(&motion.arms)?, weapon, motion: motion.clone() })
-        };
         Ok(HeldWeapon {
             muzzle: held.muzzle.as_ref().and_then(|muzzle| model.rig.node(muzzle)),
-            idle: gesture(&held.idle)?,
-            equip: gesture(&held.equip)?,
-            fire: held.fire.iter().map(gesture).collect::<Result<_, _>>()?,
-            reload: held.reload.as_ref().map(gesture).transpose()?,
-            inspect: gesture(&held.inspect)?,
+            gestures: Gestures::read(&self.catalog, &held, &model.rig)?,
             rotation: held.rotation,
             model,
         })
@@ -370,7 +287,7 @@ impl Shelf {
         let assembly = assembly::assemble(&self.catalog, &glb, &weapon.model, &[], &[])?;
         let model = self.send(assembly, PLAIN)?.0;
         let pose = match &weapon.ground.pose {
-            Some(pose) => Bound::new(&model, glb.clip(pose)?).pose(&model, 0.0),
+            Some(pose) => Bound::new(&model.rig, glb.clip(pose)?).pose(&model.rig, 0.0),
             None => model.rig.rest(),
         };
         let joints = model.rig.carry(&pose);
@@ -388,12 +305,21 @@ impl Shelf {
     }
 
     fn material(&self, name: &str, limit: usize) -> Result<Arc<wgpu::BindGroup>, Error> {
-        let slot = lock(&self.materials).entry((name.to_owned(), limit)).or_default().clone();
-        if let Some(material) = slot.get() {
-            return Ok(material.clone());
+        let key = (name.to_owned(), limit);
+        let known = lock(&self.materials).get(&key).and_then(Weak::upgrade);
+        if let Some(material) = known {
+            return Ok(material);
         }
-        let material = &self.catalog.materials[name];
+        let missing = || Error::BadModel {
+            path: self.catalog.path("catalog.json"),
+            reason: format!("il lui manque la matière « {name} »"),
+        };
+        let material = self.catalog.materials.get(name).ok_or_else(missing)?;
         let loaded = Arc::new(material::load(&self.uploader, &self.layouts, &self.catalog, material, limit)?);
-        Ok(slot.get_or_init(|| loaded).clone())
+        // Un autre fil a pu la charger en même temps.
+        let mut materials = lock(&self.materials);
+        let material = materials.get(&key).and_then(Weak::upgrade).unwrap_or(loaded);
+        materials.insert(key, Arc::downgrade(&material));
+        Ok(material)
     }
 }

@@ -46,6 +46,13 @@ pub(crate) struct Binding {
     moving: Vec<(u16, u16)>,
 }
 
+/// Un clip et son accord avec un squelette.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Bound {
+    pub clip: Clip,
+    pub binding: Binding,
+}
+
 /// Un squelette dans une position : celle de chacun de ses nœuds dans le repère du modèle.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Pose(Vec<Affine3A>);
@@ -53,6 +60,25 @@ pub(crate) struct Pose(Vec<Affine3A>);
 impl Local {
     fn affine(&self) -> Affine3A {
         Affine3A::from_scale_rotation_translation(self.scale, self.rotation, self.translation)
+    }
+}
+
+impl Binding {
+    /// Combien de nœuds suivent le clip.
+    #[cfg(test)]
+    pub fn moving(&self) -> usize {
+        self.moving.len()
+    }
+}
+
+impl Bound {
+    pub fn new(rig: &Rig, clip: Clip) -> Self {
+        Self { binding: rig.bind(&clip), clip }
+    }
+
+    /// Le squelette `seconds` après le début du clip.
+    pub fn pose(&self, rig: &Rig, seconds: f32) -> Pose {
+        rig.pose(&self.clip, &self.binding, seconds)
     }
 }
 

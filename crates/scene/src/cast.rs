@@ -1,6 +1,6 @@
 //! Ce que le jeu et le studio ont en commun : placer dans une image les personnages, les murs et les mains d'une vue.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -10,13 +10,14 @@ use glam::{Affine3A, Quat, Vec3};
 
 use crate::gpu::Gpu;
 use crate::hands::{self, Grip};
-use crate::library::{Library, Urgency};
+use crate::library::Library;
 use crate::look::Look;
 use crate::mannequin;
 use crate::model::Model;
 use crate::picture::{Figure, Hands};
 use crate::render::Layouts;
 use crate::render::frame::{Ball, Camera, Drawn, Frame, Instance, Placement, Shadows, Tile, View, ViewUniform};
+use crate::requests::Urgency;
 use crate::upload::Uploader;
 
 /// Durée du rougissement d'un personnage touché, en secondes, et part de rouge à l'instant de la balle.
@@ -35,6 +36,9 @@ pub(crate) struct Shot<'a> {
     pub figures: &'a [Figure],
     pub walls: &'a [Wall],
     pub hands: Option<&'a Hands>,
+    /// La tangente du demi-champ vertical de l'écran entier, dont dépend la place des bras : le studio n'en montre que le
+    /// milieu.
+    pub screen: f32,
     /// Combien de coups ont précédé celui en cours : un couteau en enchaîne plusieurs différents.
     pub strikes: usize,
     /// Où poser quelles armes.
@@ -66,6 +70,12 @@ impl Cast {
         Self { mannequin, library: Library::new(catalog, uploader, layouts), grips: HashMap::new() }
     }
 
+    /// Libère les bras et les armes en main, sauf ceux de ces couples : un personnage, son arme.
+    pub fn keep_hands(&mut self, kept: &VecDeque<(String, String)>) {
+        self.library.keep_hands(kept);
+        self.grips.retain(|names, _| kept.contains(names));
+    }
+
     /// Ajoute une vue à l'image, dessinée dans `tile`, avec cette part de la carte des ombres, qui fait `map` cases. Rend la
     /// place du bout du canon, là où il paraît être.
     pub fn compose(
@@ -76,6 +86,7 @@ impl Cast {
         shadows: Tile,
         map: [u32; 2],
     ) -> Option<Vec3> {
+        self.library.calm_down();
         let walls = frame.add_walls(shot.walls);
         let mut casters: Vec<Ball> = shot.walls.iter().map(around_wall).collect();
 
@@ -138,7 +149,7 @@ impl Cast {
         }
 
         let shadow_map = Shadows::fit(shot.look.toward_sun, &casters, shadows, map);
-        let stretch = hands::stretch(shot.camera.half_field.y);
+        let stretch = hands::stretch(shot.screen);
         frame.views.push(View {
             uniform: ViewUniform::new(&shot.camera, shot.look, stretch, shadow_map),
             tile,
@@ -158,7 +169,8 @@ impl Cast {
         let (arms, weapon) = arms.zip(weapon)?;
         let names = (hands.agent.clone(), hands.weapon.clone());
         let grip = self.grips.entry(names).or_insert_with(|| Grip::new(arms, weapon));
-        Some(grip.pose(hands.gesture, (shot.now - hands.since).max(0.0) as f32, shot.strikes, &shot.camera))
+        let since = (shot.now - hands.since).max(0.0) as f32;
+        Some(grip.pose(hands.gesture, since, shot.strikes, &shot.camera, shot.screen))
     }
 }
 

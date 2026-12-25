@@ -115,7 +115,7 @@ impl Scene {
     /// La forme du personnage `figure` de cette image, dans la pose où elle le dessine : ce qu'une balle doit y rencontrer.
     /// `neutral` est sa forme en pose neutre. Rien si son modèle n'est pas encore là.
     ///
-    /// Une à deux millisecondes de calcul quand il bouge : à ne demander que si le réticule approche.
+    /// Autour d'une demi-milliseconde de calcul quand il bouge : à ne demander que si le réticule approche.
     pub fn posed_shape(&self, picture: &Picture, figure: usize, neutral: &Shape) -> Option<Shape> {
         self.stage.posed_shape(picture, figure, neutral)
     }

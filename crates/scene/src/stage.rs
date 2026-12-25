@@ -1,5 +1,7 @@
 //! Le jeu : ce que décrit une [`Picture`], et ce qui reste des images d'avant.
 
+use std::collections::VecDeque;
+
 use aimlabs_core::settings::Stage as Terrain;
 use aimlabs_core::shape::Shape;
 use glam::{Vec2, Vec3};
@@ -14,6 +16,10 @@ use crate::render::frame::{Camera, Frame, Tile};
 const WEAPONS_DISTANCE: f32 = 6.0;
 const WEAPONS_SPACING: f32 = 1.1;
 
+/// Combien de bras et d'armes en main restent chargés : ce sont les plus lourds, jusqu'à 200 Mo la paire, et on peut les
+/// essayer toutes.
+const HANDS_KEPT: usize = 4;
+
 /// Sans arme dessinée, une balle part d'un peu plus bas que l'œil.
 const HIP: Vec3 = Vec3::new(0.12, -0.14, -0.6);
 
@@ -22,6 +28,8 @@ pub(crate) struct Stage {
     look: Look,
     effects: Effects,
     strikes: Strikes,
+    /// Les bras et les armes pris en main, du plus récent au plus ancien.
+    recent: VecDeque<(String, String)>,
     /// Le terrain de l'image précédente.
     terrain: Option<Terrain>,
 }
@@ -37,7 +45,7 @@ struct Strikes {
 impl Stage {
     pub fn new(cast: Cast) -> Self {
         let (look, effects, strikes) = (Look::default(), Effects::default(), Strikes::default());
-        Self { cast, look, effects, strikes, terrain: None }
+        Self { cast, look, effects, strikes, recent: VecDeque::new(), terrain: None }
     }
 
     /// Combien de modèles sont encore en route.
@@ -61,12 +69,16 @@ impl Stage {
         if changed {
             self.effects.clear();
         }
+        if let Some(hands) = &picture.hands {
+            self.take_in_hand(hands);
+        }
         let shot = Shot {
             now: picture.now,
             camera,
             figures: &picture.figures,
             walls: &picture.walls,
             hands: picture.hands.as_ref(),
+            screen: half_height,
             strikes: self.strikes.follow(picture.hands.as_ref()),
             props: if picture.stage == Terrain::Showcase { self.laid_weapons() } else { Vec::new() },
             look: &self.look,
@@ -87,6 +99,17 @@ impl Stage {
             Some(_) => Some(neutral.clone()),
             None => neutral.posed(body.posed(&body.moving(picture.now))),
         }
+    }
+
+    fn take_in_hand(&mut self, hands: &Hands) {
+        if self.recent.front().is_some_and(|(agent, weapon)| *agent == hands.agent && *weapon == hands.weapon) {
+            return;
+        }
+        let taken = (hands.agent.clone(), hands.weapon.clone());
+        self.recent.retain(|other| *other != taken);
+        self.recent.push_front(taken);
+        self.recent.truncate(HANDS_KEPT);
+        self.cast.keep_hands(&self.recent);
     }
 
     /// Toutes les armes, alignées entre le joueur et les personnages de la vitrine.

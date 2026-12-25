@@ -167,8 +167,9 @@ fn studio(catalog: Catalog) -> RgbaImage {
                 figure(agent(1), near + Vec3::new(-0.9, 0.0, -2.0), Pose::Neutral),
             ];
             figures[1].yaw = 1.5;
+            // Au moment où l'arme qu'on examine passe devant le milieu de l'écran.
             let hands =
-                Hands { agent: agent(2).clone(), weapon: "vandal".into(), gesture: Gesture::Reload, since: 0.0 };
+                Hands { agent: agent(2).clone(), weapon: "vandal".into(), gesture: Gesture::Inspect, since: -0.7 };
             StudioScene {
                 now: 1.0,
                 eye: Vec3::new(0.0, 1.65, 0.0),

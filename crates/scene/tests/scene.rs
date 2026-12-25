@@ -7,6 +7,8 @@ use std::time::Instant;
 
 use aimlabs_assets::Catalog;
 use aimlabs_core::shape::Shape;
+use aimlabs_core::sim::Wall;
+use aimlabs_core::view::focal;
 use aimlabs_scene::{Figure, Gesture, Hands, Look, Picture, Pose, Scene, ShotTrace, Studio, StudioScene};
 use bevy::math::UVec2;
 use glam::{EulerRot, Quat, Vec3};
@@ -58,6 +60,24 @@ fn a_mannequin_stands_in_while_a_model_loads() {
 
 #[test]
 #[ignore = "carte graphique"]
+fn only_the_last_weapons_in_hand_stay_loaded() {
+    let mut camera = Camera::new(catalog(), UVec2::new(64, 64));
+    let holding = |weapon: &str| {
+        let hands = Hands { agent: "jett".into(), weapon: weapon.into(), gesture: Gesture::Idle, since: 0.0 };
+        Picture { hands: Some(hands), ..Picture::default() }
+    };
+    let weapons = ["classic", "ghost", "sheriff", "vandal", "phantom"];
+    weapons.iter().for_each(|weapon| drop(camera.shoot_when_ready(&holding(weapon))));
+    let mut loading = |weapon| {
+        camera.shoot(&holding(weapon));
+        camera.app.world().resource::<Scene>().loading()
+    };
+    assert_eq!([loading("vandal"), loading("ghost")], [0, 0], "reprises aussitôt");
+    assert_eq!(loading("classic"), 1, "oubliée : elle se recharge");
+}
+
+#[test]
+#[ignore = "carte graphique"]
 fn a_target_that_is_hit_turns_red_and_falls() {
     let mut camera = Camera::new(catalog(), UVec2::new(320, 180));
     let mut picture =
@@ -94,6 +114,50 @@ fn a_shot_flashes_then_leaves_a_mark() {
     assert!(difference(&flash, &quiet) > 0.002, "un éclair et une traînée");
     assert!(middle(&later) + 20 < middle(&quiet), "une marque noire sous le réticule");
     assert!(middle(&forgotten).abs_diff(middle(&quiet)) < 5, "elle s'est effacée");
+}
+
+/// Le détecteur apprend sur les images du studio et sert sur celles du jeu : ce sont les mêmes.
+#[test]
+#[ignore = "carte graphique"]
+fn the_studio_draws_the_middle_of_what_the_player_sees() {
+    const SIDE: u32 = 256;
+    let size = UVec2::new(2560, 1440);
+    let catalog = catalog();
+    let mut picture = Picture {
+        now: 1.0,
+        figures: vec![
+            figure("sage", Vec3::new(-0.3, 0.0, -9.0), Pose::Neutral),
+            figure("omen", Vec3::new(0.6, 0.0, -11.0), Pose::Idle),
+        ],
+        walls: vec![Wall { center: Vec3::new(-1.1, 1.0, -8.0), size: Vec3::new(1.0, 2.0, 0.3) }],
+        hands: Some(Hands { agent: "jett".into(), weapon: "vandal".into(), gesture: Gesture::Inspect, since: 0.0 }),
+        ..Picture::default()
+    };
+    picture.view.pitch = -0.08;
+    let whole = Camera::new(catalog.clone(), size).shoot_when_ready(&picture);
+    let scene = StudioScene {
+        now: picture.now,
+        eye: picture.view.eye,
+        yaw: picture.view.yaw,
+        pitch: picture.view.pitch,
+        focal: focal(size.y),
+        figures: picture.figures,
+        walls: picture.walls,
+        hands: picture.hands,
+        look: Look::default(),
+    };
+    let image = &Studio::open(catalog, SIDE).unwrap().render(&[scene]).unwrap()[0];
+    let corner = (size - SIDE) / 2;
+    let gaps = (0..SIDE * SIDE).zip(image.rgb.as_chunks::<3>().0).map(|(pixel, studio)| {
+        let game = whole.get_pixel(corner.x + pixel % SIDE, corner.y + pixel / SIDE);
+        (0..3).map(|channel| game[channel].abs_diff(studio[channel])).max().unwrap()
+    });
+    let mut gaps: Vec<u8> = gaps.collect();
+    gaps.sort_unstable();
+    let at = |part: f32| gaps[(part * (gaps.len() - 1) as f32) as usize];
+    println!("écart de couleur : médiane {}, 99 % {}, pire {}", at(0.5), at(0.99), at(1.0));
+    // Le grain n'est pas au même endroit, et les cases des deux cartes des ombres ne tombent pas au même endroit non plus.
+    assert!(at(0.5) <= 1 && at(0.99) <= 6, "médiane {}, 99 % {}", at(0.5), at(0.99));
 }
 
 /// Dans la vitrine tout le monde bouge : la forme que la scène donne au jeu est celle qu'elle dessine.

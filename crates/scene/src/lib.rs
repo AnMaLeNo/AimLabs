@@ -29,6 +29,7 @@
 
 mod cast;
 mod effects;
+mod gestures;
 mod gpu;
 mod hands;
 mod library;
@@ -38,6 +39,7 @@ mod model;
 mod picture;
 mod plugin;
 mod render;
+mod requests;
 mod stage;
 mod studio;
 mod upload;

@@ -64,12 +64,14 @@ fn hands_vertex(vertex: Vertex) -> Fragment {
     return out;
 }
 
-// Ce que la surface renvoie des alentours dans cette direction : plus elle est rugueuse, plus le reflet est flou. Même un
-// miroir ne renvoie pas que le bleu du ciel, sans quoi l'or serait vert.
+// Ce que la surface renvoie des alentours dans cette direction : plus elle est rugueuse, plus le reflet est flou. Le ciel
+// blanchit du côté du soleil, et le reflet perd presque toute sa teinte : au bleu du ciel, l'or serait vert.
 fn reflected(direction: vec3f, roughness: f32) -> vec3f {
     let above = smoothstep(-0.05 - roughness, 0.05 + roughness, direction.y);
-    let up_there = mix(sky(direction), view.ambient_above, max(roughness, 0.65));
-    return mix(view.ambient_below, up_there, above);
+    let haze = 0.3 * view.sun * pow(0.5 + 0.5 * dot(direction, view.toward_sun), 3.0);
+    let up_there = haze + 0.5 * mix(sky(direction), view.ambient_above, max(roughness, 0.4));
+    let around = mix(view.ambient_below, up_there, above);
+    return mix(vec3f(dot(around, vec3f(0.2126, 0.7152, 0.0722))), around, 0.25);
 }
 
 // Ce que renvoie une surface vue de face, puis de biais (Karis, « Physically Based Shading on Mobile »).
