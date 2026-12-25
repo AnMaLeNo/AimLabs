@@ -32,11 +32,11 @@ pub struct BenchArgs {
 
 #[derive(Subcommand)]
 enum Bench {
-    /// La cible passe sous le réticule, de plus en plus vite : jusqu'à quelle vitesse le programme la touche-t-il ?
+    /// La cible passe sous le réticule : jusqu'à quelle vitesse le bot la touche-t-il ?
     Crossing(CrossingArgs),
-    /// Dix situations de partie, la vue bougée par un joueur simulé : le programme tire-t-il au bon moment ?
+    /// Dix situations de partie, la vue bougée par un joueur simulé : le bot tire-t-il au bon moment ?
     Situations(SituationsArgs),
-    /// La cible apparaît loin du réticule, puis se déplace : le programme sait-il l'atteindre et la suivre ?
+    /// La cible apparaît loin du réticule, puis se déplace : le bot sait-il la rejoindre et la suivre ?
     Aim(AimArgs),
 }
 
@@ -114,15 +114,15 @@ pub fn run(home: &Home, args: BenchArgs) -> anyhow::Result<()> {
     let How { bot, ceiling, param, view, window, target, weapon, remote, json } = args.how;
     let catalog = Catalog::open(home.assets())?;
     for (kind, name, known) in [
-        ("personnage", &target, catalog.agents.keys().collect::<Vec<_>>()),
+        ("un personnage", &target, catalog.agents.keys().collect::<Vec<_>>()),
         (
-            "arme",
+            "une arme",
             &weapon,
             catalog.weapons.iter().filter(|(_, weapon)| weapon.held.is_some()).map(|(slug, _)| slug).collect(),
         ),
     ] {
         if let Some(name) = name.as_ref().filter(|name| !known.contains(name)) {
-            bail!("aucun {kind} ne s'appelle {name} ; il y a {}", join(&known));
+            bail!("« {name} » n'est pas {kind} du jeu ; il y a {}", join(&known));
         }
     }
     let bench = config(args.bench, target, weapon);

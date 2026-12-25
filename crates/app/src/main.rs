@@ -62,10 +62,19 @@ fn main() -> ExitCode {
     match run(cli) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("aimlabs : {error:#}");
+            eprintln!("aimlabs : {}", explain(&error));
             ExitCode::FAILURE
         }
     }
+}
+
+/// L'erreur et ses causes. Beaucoup de nos messages citent déjà la leur : elle ne se dit pas deux fois.
+fn explain(error: &anyhow::Error) -> String {
+    error.chain().map(ToString::to_string).fold(String::new(), |said, cause| match said.as_str() {
+        "" => cause,
+        said if said.contains(&cause) => said.to_owned(),
+        said => format!("{said} : {cause}"),
+    })
 }
 
 fn run(cli: Cli) -> anyhow::Result<()> {
@@ -82,6 +91,7 @@ fn run(cli: Cli) -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context;
     use clap::CommandFactory;
 
     use super::*;
@@ -89,5 +99,13 @@ mod tests {
     #[test]
     fn the_command_line_holds_together() {
         Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn a_cause_is_told_once() {
+        let error = Err::<(), _>(std::io::Error::other("disque plein")).context("rien n'est gardé : disque plein");
+        assert_eq!(explain(&error.unwrap_err()), "rien n'est gardé : disque plein");
+        let error = Err::<(), _>(std::io::Error::other("disque plein")).context("rien n'est gardé");
+        assert_eq!(explain(&error.unwrap_err()), "rien n'est gardé : disque plein");
     }
 }

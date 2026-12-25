@@ -12,14 +12,16 @@ Les deux derniers voient avec le détecteur du dépôt. Leur décision tient dan
 
 ## En écrire un
 
-**Avec un réseau de neurones**, pars plutôt de `viseur/`. Le crate `aimlabs-tracking` fait ce que tous ces programmes ont en commun :
+`cargo run --release -- new-bot mon-bot` copie `debutant/` sous ce nom. Il ne reste qu'à réécrire `src/main.rs`, et la phrase de `bot.toml` qui le décrit.
+
+**Avec un réseau de neurones**, inspire-toi de `viseur/`. Le crate `aimlabs-tracking` fait ce que ces programmes ont en commun :
 
 * `Eye` regarde une image avec le détecteur et le modèle choisi dans l'interface ;
 * `People` reconnaît les gens d'une image à l'autre. Pour chacun, `zone(part, time)` dit où sera sa tête ou son corps à cet instant, et `zone.miss(aim)` à combien du milieu on passe en regardant là ;
 * `Path` mesure une trajectoire, celle de la main du joueur par exemple ;
 * `rehearsal` joue une épreuve entière en temps simulé, avec les retards d'un vrai programme et un œil calculé. C'est de loin la façon la plus rapide de mettre au point une décision : `cargo test --release -p tireur -- --ignored --nocapture` donne en quelques secondes ce que vaut un changement, sans carte graphique.
 
-**Sans**, copie `debutant/` sous un autre nom, change ce nom dans son `Cargo.toml` et son `bot.toml`, puis réécris `src/main.rs`. Le squelette :
+**Sans**, le squelette suffit :
 
 ```rust
 use aimlabs_bridge::{Bot, Result, Vision};
