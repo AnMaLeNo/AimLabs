@@ -27,7 +27,8 @@ function Picture() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const connected = useLive(({ snapshot }) => snapshot?.bot != null);
   const name = useLive(({ snapshot }) => snapshot?.bot?.name ?? null);
-  const region = useLive(({ snapshot }) => snapshot?.bot?.region.join(" × ") ?? "");
+  /** Vide tant qu'il n'a reçu aucune image : le jeu ne sait pas encore ce qu'il regarde. */
+  const region = useLive(({ snapshot }) => (snapshot?.bot?.region[0] ? snapshot.bot.region.join(" × ") : ""));
   const image = useLive(({ snapshot }) => snapshot?.bot?.image.join(" × ") ?? "");
   const truth = useLive(({ snapshot }) => snapshot?.settings.rules.truth ?? false);
   const seeing = useVision(canvas, useAwake() && connected);
@@ -54,9 +55,7 @@ function Picture() {
         )}
       </div>
       <figcaption className="tabular flex min-h-[1.9rem] items-center justify-between gap-3 px-3 text-xs text-ink-2">
-        {connected ? (
-          <span>{region === image ? `${region} px au milieu de l’écran, pixels intacts` : `${region} px au milieu de l’écran, réduits à ${image}`}</span>
-        ) : null}
+        {region && <span>{region === image ? `${region} px au milieu de l’écran, pixels intacts` : `${region} px au milieu de l’écran, réduits à ${image}`}</span>}
       </figcaption>
     </figure>
   );

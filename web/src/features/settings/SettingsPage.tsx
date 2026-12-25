@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 
-import { useCommand, useLab, useLive, useSection } from "../../api/hooks";
+import { useCommand, useLab, useLive, useResting, useSection } from "../../api/hooks";
 import { sections } from "../../api/sections";
 import type { Crosshair } from "../../api/types";
 import { buttonClass, ConfirmButton } from "../../ui/Button";
@@ -100,8 +100,10 @@ function CrosshairSection() {
 function DisplaySection() {
   const { value: display, set } = useSection(sections.display);
   const fps = useLive(({ snapshot }) => Math.round(snapshot?.fps ?? 0));
+  const resting = useResting();
   if (!display) return null;
   const { fullscreen, vsync, maxFps } = display;
+  const now = resting ? "En pause et sans bot, le jeu se repose." : `${fps} en ce moment.`;
   return (
     <Section id="display" title="Affichage">
       <div className="space-y-2.5">
@@ -111,7 +113,7 @@ function DisplaySection() {
           <div className="flex-1">
             <Switch
               label="Limiter les images par seconde"
-              help={maxFps === null ? `Aucune limite : ${fps} en ce moment.` : `${fps} en ce moment. Moins d’images, c’est un bot qui voit moins souvent.`}
+              help={maxFps === null ? `Aucune limite${resting ? "." : " :"} ${now}` : `${now} Moins d’images, c’est un bot qui voit moins souvent.`}
               checked={maxFps !== null}
               onChange={(limited) => set({ ...display, maxFps: limited ? 240 : null })}
             />

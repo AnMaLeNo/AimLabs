@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { duration, list, ms, plain, plural, roughDuration, signed, when } from "./format";
+import { duration, list, ms, percent, plain, plural, roughDuration, signed, when } from "./format";
 import { snap } from "./stats";
 
 const NBSP = "\u00a0";
@@ -12,6 +12,14 @@ it("écrit les nombres à la française, sans séparer un nombre de son unité",
   expect(plain(-0.25)).toBe("−0,25");
   expect(plural(1, "tir")).toBe(`1${NBSP}tir`);
   expect(plural(12, "tir")).toBe(`12${NBSP}tirs`);
+  expect(plural(1.94, "image", "images", 1)).toBe(`1,9${NBSP}image`);
+  expect(plural(1.96, "image", "images", 1)).toBe(`2,0${NBSP}images`);
+});
+
+it("ce qui s'arrondit à zéro n'a pas de signe", () => {
+  expect(percent(-0)).toBe(`0${NBSP}%`);
+  expect(percent(-0.004)).toBe(`0${NBSP}%`);
+  expect(plain(-0.001)).toBe("0");
 });
 
 it("signe un écart, sauf s'il est nul une fois arrondi", () => {

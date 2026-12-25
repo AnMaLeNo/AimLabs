@@ -6,7 +6,7 @@ import { LimitChart } from "../../charts/LimitChart";
 import { linear, type Scale, ticks } from "../../charts/scale";
 import { Sheet, SheetLegend } from "../../charts/Sheet";
 import { acquisitionDomain, acquisitionRows, edgeOfSight, lostSentence, sortedTracking, summarizeAim } from "../../domain/aim";
-import { CASE_TEXTS, DEFAULTS, HEIGHT_NAMES, HEIGHTS, playerName } from "../../domain/bench";
+import { CASE_TEXTS, DEFAULTS, HEIGHT_NAMES, HEIGHTS, limitsAt, playerName } from "../../domain/bench";
 import { DOUBTFUL_MS } from "../../domain/behavior";
 import { fixed, metres, ms, percent, plain, signed, withUnit } from "../../domain/format";
 import { passDomain, type PassView } from "../../domain/passes";
@@ -63,7 +63,7 @@ function CompareCrossing({ contenders }: { contenders: readonly With<CrossingRes
     key: letter,
     name: letter,
     color,
-    points: result.series.flatMap((one) => (one.height === height && one.limit ? [{ distance: one.distance, limit: one.limit }] : [])),
+    points: limitsAt(result, height),
   }));
   const sheets = contenders.map((one) => ({ ...one, series: one.result.series.find((candidate) => candidate.height === height && candidate.distance === distance) }));
   const domain = passDomain(sheets.map(({ series }) => series).filter(known), view);

@@ -1,5 +1,5 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createContext, use, useEffect, useSyncExternalStore } from "react";
+import { keepPreviousData, useMutation, type UseMutationOptions, useQuery, useQueryClient } from "@tanstack/react-query";
+import { createContext, use, useEffect, useEffectEvent, useSyncExternalStore } from "react";
 
 import { benchKey } from "../domain/bench";
 import { request, RequestError } from "./http";
@@ -31,6 +31,11 @@ export function useBenchRunning(): boolean {
   return useLive(({ snapshot }) => snapshot?.bench != null);
 }
 
+/** Personne ne joue et aucun bot ne regarde : le jeu se repose, et sa cadence ne dit rien de ce dont il est capable. */
+export function useResting(): boolean {
+  return useLive(({ snapshot }) => snapshot !== null && !snapshot.playing && snapshot.bot === null && snapshot.bench === null);
+}
+
 export interface Setting<T> {
   /** `null` : aucun jeu. */
   value: T | null;
@@ -48,28 +53,41 @@ export function useSection<T>(section: Section<T>): Setting<T> {
 
 // ------------------------------------------------------------------------------------------------ les demandes
 
+/** Une demande au labo. Quand la connexion revient, son échec s'efface : il datait de la coupure. */
+function useRequest<Answer, Asked = void>(options: UseMutationOptions<Answer, Error, Asked>) {
+  const asked = useMutation(options);
+  const connection = useLive((state) => state.connection);
+  const forget = useEffectEvent(() => {
+    if (asked.isError) asked.reset();
+  });
+  useEffect(() => {
+    if (connection === "open") forget();
+  }, [connection]);
+  return asked;
+}
+
 export function useCommand() {
-  return useMutation({ mutationFn: (command: GameCommand) => request<void>("POST", "/api/game", command) });
+  return useRequest({ mutationFn: (command: GameCommand) => request<void>("POST", "/api/game", command) });
 }
 
 export function useStartBot() {
-  return useMutation({ mutationFn: (id: string) => request<void>("POST", `/api/bots/${encodeURIComponent(id)}/start`) });
+  return useRequest({ mutationFn: (id: string) => request<void>("POST", `/api/bots/${encodeURIComponent(id)}/start`) });
 }
 
 export function useStopBot() {
-  return useMutation({ mutationFn: () => request<void>("POST", "/api/bots/stop") });
+  return useRequest({ mutationFn: () => request<void>("POST", "/api/bots/stop") });
 }
 
 export function useStartTraining() {
-  return useMutation({ mutationFn: (training: TrainingRequest) => request<void>("POST", "/api/detector/training", training) });
+  return useRequest({ mutationFn: (training: TrainingRequest) => request<void>("POST", "/api/detector/training", training) });
 }
 
 export function useStopTraining() {
-  return useMutation({ mutationFn: () => request<void>("DELETE", "/api/detector/training") });
+  return useRequest({ mutationFn: () => request<void>("DELETE", "/api/detector/training") });
 }
 
 export function useDeleteModel() {
-  return useMutation({ mutationFn: (id: string) => request<void>("DELETE", `/api/detector/models/${encodeURIComponent(id)}`) });
+  return useRequest({ mutationFn: (id: string) => request<void>("DELETE", `/api/detector/models/${encodeURIComponent(id)}`) });
 }
 
 // ------------------------------------------------------------------------------------------------ le labo
@@ -121,6 +139,9 @@ async function readList<T>(live: Live, path: string, add: (list: T[], news: News
   return live.news.slice(known).reduce(add, list);
 }
 
+/** Ce qui change pendant que la page est ouverte. */
+const KEPT = ["runs", "sessions", "session", "reference"];
+
 /** Tient à jour ce qui est gardé : par les nouvelles, et en relisant tout quand il a pu en manquer. */
 export function useKeptUpToDate(): void {
   const queries = useQueryClient();
@@ -143,7 +164,9 @@ export function useKeptUpToDate(): void {
   useEffect(() => {
     if (connection !== "open") return;
     // Ce qui a été annoncé avant ne se répète pas : tout est relu, une lecture déjà partie comprise.
-    for (const kept of ["runs", "sessions", "session", "reference"]) void queries.cancelQueries({ queryKey: [kept] }).then(() => queries.invalidateQueries({ queryKey: [kept] }));
+    for (const kept of KEPT) void queries.cancelQueries({ queryKey: [kept] }).then(() => queries.invalidateQueries({ queryKey: [kept] }));
+    // Le reste ne change pas, mais ce qui a échoué pendant la coupure se redemande.
+    void queries.refetchQueries({ type: "active", predicate: ({ queryKey, state }) => state.status === "error" && !KEPT.includes(String(queryKey[0])) });
   }, [queries, connection]);
   useEffect(() => {
     if (runs) live.noteRuns(runs);
@@ -167,7 +190,7 @@ export function useRun(id: string) {
 
 export function useDeleteRun() {
   const queries = useQueryClient();
-  return useMutation({
+  return useRequest({
     mutationFn: (id: string) => request<void>("DELETE", `/api/runs/${encodeURIComponent(id)}`),
     onSuccess: () => queries.invalidateQueries({ queryKey: ["runs"] }),
   });
@@ -184,7 +207,7 @@ export function useSession(id: string) {
 
 export function useDeleteSession() {
   const queries = useQueryClient();
-  return useMutation({
+  return useRequest({
     mutationFn: (id: string) => request<void>("DELETE", `/api/sessions/${encodeURIComponent(id)}`),
     onSuccess: () => queries.invalidateQueries({ queryKey: ["sessions"] }),
   });
@@ -197,7 +220,7 @@ export function useReference() {
 /** Changer la référence change toutes les notes : tout ce qui parle de comportement est relu. */
 export function useChooseReference() {
   const queries = useQueryClient();
-  return useMutation({
+  return useRequest({
     mutationFn: (choice: ReferenceChoice) => request<Reference>("PUT", "/api/reference", choice),
     onMutate: ({ sessions }) => {
       queries.setQueryData<SessionSummary[]>(["sessions"], (known) => known?.map((session) => ({ ...session, inReference: sessions.includes(session.id) })));

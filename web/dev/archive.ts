@@ -60,6 +60,7 @@ export const AUTHORS = {
   prudent: { ...bot("tireur", "0.3.0", { confidence: 0.75, margin: 0.4 }), skill: { delay: 8.2, jitter: 1.1, sight: 0.66, turn: 90 }, latency: LATENCY(1.7, 0.4) },
   loin: { ...bot("tireur", "0.3.0", {}, true), skill: { delay: 11.4, jitter: 2.8, sight: 0.88, turn: 90 }, latency: LATENCY(2.4, 3.1) },
   viseur: { ...bot("viseur", "0.2.0"), skill: { delay: 14, jitter: 3, sight: 0.92, turn: 420 }, latency: LATENCY(4.1, 0.5) },
+  debutant: { ...bot("debutant", "0.1.0"), skill: { delay: 4, jitter: 1, sight: 0.5, turn: 900 }, latency: LATENCY(0.1, 0.2) },
   couleur: { ...bot("couleur", "0.1.0"), skill: { delay: 27, jitter: 7, sight: 0.55, turn: 240 }, latency: LATENCY(9.8, 0.4) },
   human: { player: { kind: "human" }, region: null, skill: { delay: 62, jitter: 30, sight: 0.75, turn: 130 }, latency: null },
   oracle: { player: { kind: "oracle" }, region: null, skill: { delay: 1.2, jitter: 0.1, sight: 1, turn: 2000 }, latency: null },
@@ -99,6 +100,13 @@ export function summarize(run: Run): RunSummary {
   return { id, startedAt, seconds, player: who, rules: conditions.rules, bench, headline, interrupted };
 }
 
+/** La même traversée quand « Tirer » est éteint : aucune balle ne part, et la recherche rend quand même une vitesse, comme dans le jeu. */
+function silent(run: Run): Run {
+  if (run.result.kind !== "crossing") return run;
+  const series = run.result.series.map((one) => ({ ...one, limit: { value: 0.7, low: 0.5, high: 2.9 }, passes: one.passes.map((pass) => ({ ...pass, shots: [], success: false })) }));
+  return { ...run, result: { kind: "crossing", series }, headline: { ...run.headline, value: 0.7 } };
+}
+
 export function pastRuns(now: number, random: Random): Run[] {
   const { crossing, situations, aim } = DEFAULTS;
   const seen: BenchConfig = { ...crossing, success: "seen", heights: ["head", "chest", "feet"], distances: [5, 10, 20, 30, 40] };
@@ -108,6 +116,7 @@ export function pastRuns(now: number, random: Random): Run[] {
   return [
     record(AUTHORS.tireur3, crossing, at(0, 0.7), 214, random),
     record(AUTHORS.prudent, crossing, at(0, 1.2), 221, random),
+    silent(record(AUTHORS.debutant, quick, at(0, 1.8), 37, random)),
     record(AUTHORS.tireur3, situations, at(0, 2.1), 268, random),
     record(AUTHORS.tireur3, quick, at(0, 2.4), 47, random),
     record(AUTHORS.loin, crossing, at(0, 3.3), 236, random),
@@ -183,6 +192,19 @@ const SESSIONS: SessionSeed[] = [
 ];
 
 export const pastSessions = (now: number, random: Random): BehaviorReport[] => SESSIONS.map((seed) => session(seed, now, random));
+
+/** Les mêmes parties quand aucune ne sert encore de référence ; dans la dernière, rien n'a été touché : rien n'y est noté. */
+export function unreferencedSessions(now: number, random: Random): BehaviorReport[] {
+  return pastSessions(now, random).map(({ session, reactions, measures }, index) => {
+    const seen = index > 0 ? reactions : { ...reactions, hit: 0, prefired: 0, delaysMs: [], impossible: 0, doubtful: 0, score: null };
+    return {
+      session: { ...session, inReference: false, score: seen.score, hits: index > 0 ? session.hits : 0 },
+      reactions: seen,
+      measures: measures.map((measure) => ({ ...measure, reference: null, deviation: null })),
+      likeness: null,
+    };
+  });
+}
 
 /** Une partie jouée il y a `seed.days` jours, et ce que son analyse en dit. */
 export function session(seed: SessionSeed, now: number, random: Random): BehaviorReport {

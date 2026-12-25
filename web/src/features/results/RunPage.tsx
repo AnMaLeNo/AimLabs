@@ -2,8 +2,9 @@ import { Link, useNavigate, useParams } from "react-router";
 
 import { useDeleteRun, useRun, useRuns } from "../../api/hooks";
 import type { Run, RunSummary } from "../../api/types";
-import { BENCH_TEXTS, benchKey, counts, headlineBound, headlineName, headlineText, playerName } from "../../domain/bench";
+import { BENCH_TEXTS, benchKey, counts, headlineOf, headlineText, playerName } from "../../domain/bench";
 import { duration, plural, when } from "../../domain/format";
+import { silence } from "../../domain/obstacles";
 import { sightOf } from "../../domain/plan";
 import { buttonClass, ConfirmButton } from "../../ui/Button";
 import { Icon } from "../../ui/icons";
@@ -37,7 +38,8 @@ function RunSheet({ run }: { run: Run }) {
         <div className="min-w-0">
           <ResultView run={run} />
         </div>
-        <aside className="grid content-start gap-6 sm:max-lg:grid-cols-3">
+        {/* Une colonne qui grandirait avec son contenu sortirait de la page. */}
+        <aside className="grid grid-cols-[minmax(0,1fr)] content-start gap-6 sm:max-lg:grid-cols-[repeat(3,minmax(0,1fr))]">
           <Neighbours run={run} />
           <FieldList title="L’épreuve" fields={fields.bench} />
           <FieldList title="Le bot" fields={fields.params} />
@@ -59,8 +61,8 @@ function ResultView({ run: { bench, result, conditions } }: { run: Run }) {
 function Header({ run }: { run: Run }) {
   const navigate = useNavigate();
   const remove = useDeleteRun();
-  const { player, bench, startedAt, seconds, headline } = run;
-  const bound = headlineBound(run);
+  const { player, bench, startedAt, seconds } = run;
+  const headline = headlineOf(run);
   return (
     <header className="flex flex-wrap items-end gap-x-8 gap-y-3 border-b border-line pt-4 pb-4">
       <div className="min-w-0 flex-1 basis-[20rem]">
@@ -76,11 +78,8 @@ function Header({ run }: { run: Run }) {
         </p>
       </div>
       <div>
-        <p className="text-xs text-ink-2">
-          {headlineName(run)}
-          {bound && `, ${bound}`}
-        </p>
-        <p className="figure text-3xl">{headlineText(headline)}</p>
+        <p className="text-xs text-ink-2">{headline.name}</p>
+        <p className="figure text-3xl">{headline.value}</p>
       </div>
       <div className="flex flex-wrap gap-2">
         <Link className={buttonClass()} to="/epreuves" state={{ bench }}>
@@ -95,10 +94,12 @@ function Header({ run }: { run: Run }) {
   );
 }
 
-/** Ce qui empêche ce résultat de se comparer aux autres. */
+/** Ce qu'il faut savoir avant de lire ce résultat : ce qui l'a gâché, ou l'empêche de se comparer aux autres. */
 function Reservations({ run }: { run: Run }) {
+  const silent = silence(run);
   return (
     <div className="space-y-2 empty:hidden *:mt-3">
+      {silent && <Notice>{silent}</Notice>}
       {run.interrupted && <Notice>L’épreuve a été arrêtée avant la fin. Ce qui suit est partiel et n’entre pas au classement.</Notice>}
       {run.conditions.rules.truth && run.player.kind === "bot" && (
         <Notice>Le jeu disait au bot où étaient les cibles. Ce résultat sert à le mettre au point : il ne dit pas ce qu’il vaut et n’entre pas au classement.</Notice>

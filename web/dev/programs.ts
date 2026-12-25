@@ -57,6 +57,17 @@ export const PROGRAMS: FakeProgram[] = [
       toggle("lead", "Devancer la cible", "Vise là où elle sera, d’après sa vitesse.", true),
     ],
   },
+  {
+    // Le vrai, réglages compris : « Tirer » est éteint d'origine.
+    program: program("debutant", "Débutant", "Trouve les têtes sans réseau de neurones : ce qui dépasse de l’horizon et n’est pas lisse. L’exemple à lire pour écrire le sien."),
+    region: 384,
+    think: 0.1,
+    params: [
+      toggle("aim", "Viser", "Amène le réticule sur la tête la plus proche.", true, "KeyB"),
+      toggle("fire", "Tirer", "Tire quand une tête est sous le réticule.", false, "KeyV"),
+      slider("contrast", "Contraste", "Écart entre deux pixels voisins qui n’est plus du décor.", 4, 60, 1, "", 20),
+    ],
+  },
   { program: program("couleur", "Couleur", "Cherche les pixels de peau. L’exemple le plus court à lire."), region: 480, think: 9.8, params: [slider("hue", "Teinte cherchée", "En degrés sur le cercle des couleurs.", 0, 60, 1, "°", 24)] },
   { program: program("brouillon", "Brouillon", "Mon essai en cours."), region: 384, think: 2, params: [], broken: true },
 ];
@@ -96,6 +107,16 @@ export function buildLines(id: string, broken: boolean): LogLine[] {
     error("Some errors have detailed explanations: E0308, E0425."),
     error("For more information about an error, try `rustc --explain E0308`."),
     error("error: could not compile `brouillon` (bin \"brouillon\") due to 2 previous errors"),
+  ];
+}
+
+/** Un programme qui panique, et ce que le labo en dit. */
+export function crashLines(id: string, name: string): LogLine[] {
+  return [
+    error(`thread 'main' (48213) panicked at bots/${id}/src/main.rs:58:21:`),
+    error("index out of bounds: the len is 230400 but the index is 230401"),
+    error("note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"),
+    fromLab(`${name} s'est arrêté tout seul (code 101).`),
   ];
 }
 

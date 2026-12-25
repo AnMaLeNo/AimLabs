@@ -104,13 +104,9 @@ function Grip({ reach, hollow }: { reach: { x: number; ahead: number }; hollow: 
   );
 }
 
-/** Demi-largeur, en radians, de ce que le bot connecté regarde. */
+/** Demi-largeur, en radians, de ce que le bot connecté regarde. `null` : pas de bot, ou il n'a encore reçu aucune image. */
 function useBotAngle(): number | null {
-  return useLive(({ snapshot }) => {
-    if (!snapshot?.bot) return null;
-    // Une largeur nulle veut dire tout l'écran.
-    return halfAngle(snapshot.bot.region[0] || snapshot.view[0], snapshot.view[1], snapshot.verticalFov);
-  });
+  return useLive(({ snapshot }) => (snapshot?.bot?.region[0] ? halfAngle(snapshot.bot.region[0], snapshot.view[1], snapshot.verticalFov) : null));
 }
 
 /** Tout ce qui est dans ce coin est dans l'image du bot. `until` : où commence le trajet, que le nom ne doit pas couvrir. */

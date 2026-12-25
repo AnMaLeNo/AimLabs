@@ -1,5 +1,5 @@
-import { useEffect, useEffectEvent } from "react";
-import { Outlet, useLocation, useNavigate } from "react-router";
+import { type UIEvent, useEffect, useLayoutEffect, useRef } from "react";
+import { Outlet, useLocation } from "react-router";
 
 import { useCommand, useKeptUpToDate, useLab, useLive, useLiveStore, useLocked } from "../api/hooks";
 import { useEscapeListener } from "../ui/escape";
@@ -8,32 +8,49 @@ import { useAwake } from "../ui/useAwake";
 import { Locked, Unreachable } from "./Barriers";
 import { BottomBar, TopBar } from "./Bars";
 import { PAGES } from "./pages";
-import { Strip } from "./Strip";
+import { useShortcuts } from "./useShortcuts";
 
 export function Shell() {
   const { pathname } = useLocation();
   const page = PAGES.findLast(({ path }) => (path === "/" ? pathname === "/" : pathname.startsWith(path)));
   const unreachable = useLive(({ ready, connection }) => !ready && connection === "lost");
   const locked = useLocked();
+  const scrolling = useScrollMemory();
   useLiveConnection();
   useEmbedding();
-  useKeyboard();
+  useShortcuts();
   useKeptUpToDate();
+  useEffect(watchLayout, []);
 
   useEffect(() => {
     document.title = page && page.path !== "/" ? `${page.name}, AimLabs` : "AimLabs";
   }, [page]);
 
   return (
-    <div className="grid h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)] max-sm:grid-rows-[auto_auto_minmax(0,1fr)_auto]">
+    <div className="grid h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] max-sm:grid-rows-[auto_minmax(0,1fr)_auto]">
       <TopBar />
-      <Strip />
-      <main className="min-h-0 overflow-y-auto overscroll-contain bg-page">
+      <main {...scrolling} className="min-h-0 overflow-y-auto overscroll-contain bg-page">
         {locked ? <Locked reason={locked} /> : unreachable ? <Unreachable /> : <Outlet />}
       </main>
       <BottomBar />
     </div>
   );
+}
+
+/** Une page de la barre se retrouve là où on l'avait laissée. Les autres (un résultat, une partie) s'ouvrent en haut. */
+function useScrollMemory() {
+  const { pathname } = useLocation();
+  const main = useRef<HTMLElement>(null);
+  const places = useRef(new Map<string, number>());
+  useLayoutEffect(() => {
+    if (main.current) main.current.scrollTop = places.current.get(pathname) ?? 0;
+  }, [pathname]);
+  return {
+    ref: main,
+    onScroll({ currentTarget }: UIEvent<HTMLElement>) {
+      if (PAGES.some(({ path }) => path === pathname)) places.current.set(pathname, currentTarget.scrollTop);
+    },
+  };
 }
 
 /** Le direct n'est branché que tant que quelqu'un peut voir la page. */
@@ -50,9 +67,14 @@ function useLiveConnection() {
 /** Recharger la page dans la fenêtre du jeu n'a pas de sens, et le menu du navigateur n'a rien à y faire. */
 const isReload = ({ key, ctrlKey, metaKey }: KeyboardEvent) => key === "F5" || ((ctrlKey || metaKey) && key.toLowerCase() === "r");
 
-/** Dans la fenêtre du jeu, la page laisse deviner la scène et ne se conduit pas comme un navigateur. */
+/** Dans la fenêtre du jeu, la page laisse deviner la scène, ne se conduit pas comme un navigateur, et Échap rend la main. */
 function useEmbedding() {
   const embedded = useLab()?.embedded ?? false;
+  const command = useCommand();
+  // Toujours reprendre, sans regarder ce que la page sait : juste après une pause, elle croit encore qu'on joue.
+  useEscapeListener(() => {
+    if (embedded) command.mutate({ do: "resume" });
+  });
   useEffect(() => {
     document.documentElement.toggleAttribute("data-embedded", embedded);
     if (!embedded) return;
@@ -67,29 +89,4 @@ function useEmbedding() {
       window.removeEventListener("keydown", refuseReload);
     };
   }, [embedded]);
-}
-
-function useKeyboard() {
-  const navigate = useNavigate();
-  const live = useLiveStore();
-  const command = useCommand();
-  const embedded = useLab()?.embedded ?? false;
-
-  useEscapeListener(() => {
-    const snapshot = live.getState().snapshot;
-    if (embedded && snapshot) command.mutate({ do: snapshot.playing ? "pause" : "resume" });
-  });
-
-  const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    const typing = event.target instanceof HTMLElement && event.target.closest("input, textarea, [contenteditable]");
-    if (typing || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
-    const page = PAGES[Number(/^Digit(\d)$/.exec(event.code)?.[1] ?? 0) - 1];
-    if (page) void navigate(page.path);
-  });
-  useEffect(() => {
-    const listener = (event: KeyboardEvent) => onKeyDown(event);
-    window.addEventListener("keydown", listener);
-    return () => window.removeEventListener("keydown", listener);
-  }, []);
-  useEffect(watchLayout, []);
 }

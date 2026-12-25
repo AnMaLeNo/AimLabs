@@ -180,6 +180,27 @@ describe("un réglage demandé au jeu", () => {
     expect(live.getState().refusals).toEqual({});
   });
 
+  it("oublie un refus quand ce qui l'a causé est passé : la coupure, ou l'épreuve", async () => {
+    const { live, say, sockets } = fakeLive(() => Promise.reject(new RequestError("Le labo ne répond pas.", null)));
+    const refused = async () => {
+      live.change(sections.range, farther);
+      await settle();
+      expect(live.getState().refusals).toHaveProperty("range");
+    };
+    live.start();
+    say(GAME);
+    await refused();
+    sockets[0]?.onclose?.();
+    live.start();
+    say(GAME);
+    expect(live.getState().refusals).toEqual({});
+
+    say({ ...GAME, bench: { bench: DEFAULTS.crossing, progress: 0, remainingSeconds: null, step: { kind: "settling" }, done: 0, succeeded: 0 } });
+    await refused();
+    say(GAME);
+    expect(live.getState().refusals).toEqual({});
+  });
+
   it("cède au bout d'une seconde si le jeu a accepté mais décidé autre chose", async () => {
     const { live, say } = fakeLive();
     say(GAME);

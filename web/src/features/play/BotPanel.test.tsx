@@ -39,6 +39,39 @@ it("quand il ne se compile pas, ouvre son journal et met la première erreur en 
   expect(screen.getByRole("alert")).toHaveTextContent("cannot find value `conf` in this scopebots/tireur/src/main.rs:41:32");
 });
 
+it("tombé en marche, dit pourquoi même quand on regarde la liste des bots", async () => {
+  const { live, state, user } = open();
+  const lines = ["thread 'main' panicked at bots/tireur/src/main.rs:12:9:", "index out of bounds: the len is 3 but the index is 7"].map((text) => ({ from: "error" as const, text }));
+  act(() => live.receive({ kind: "botLog", reset: true, lines }));
+  state({ kind: "failed", code: 101 });
+  await user.click(screen.getByRole("radio", { name: "Bots" }));
+  expect(screen.getByRole("alert")).toHaveTextContent("index out of bounds: the len is 3 but the index is 7bots/tireur/src/main.rs:12:9");
+});
+
+it("n'attribue aux règles que les refus venus depuis qu'elles sont là", () => {
+  const { say } = open();
+  const rules = { ...GAME.settings.rules, look: false };
+  const refused = (count: number, own = rules) => act(() => say({ ...GAME, settings: { ...GAME.settings, rules: own }, bot: { ...BOT, refused: count } }));
+  refused(0);
+  refused(1042);
+  expect(screen.getByText(/tourner la vue/)).toHaveTextContent(/1\s042 commandes sans effet/);
+  // On lui rend la vue, on lui retire le tir : les 1 042 d'avant n'y sont pour rien.
+  refused(1042, { ...rules, look: true, fire: false });
+  expect(screen.queryByText(/sans effet/)).not.toBeInTheDocument();
+  refused(1045, { ...rules, look: true, fire: false });
+  expect(screen.getByText(/de tirer/)).toHaveTextContent("3 commandes sans effet");
+});
+
+it("dit qu'il joue même en pause, et compte les images d'un bot lent", () => {
+  const { say } = open();
+  act(() => say({ ...GAME, bot: { ...BOT, framesPerSecond: 0.12 } }));
+  expect(screen.getByRole("switch", { name: "Armé : il joue, même en pause" })).toBeChecked();
+  expect(screen.getByText(/0,1 image\/s/)).toBeVisible();
+  act(() => say({ ...GAME, playing: true, bot: { ...BOT, framesPerSecond: 403 } }));
+  expect(screen.getByRole("switch", { name: "Armé : il joue" })).toBeChecked();
+  expect(screen.getByText(/405 images\/s/)).toBeVisible();
+});
+
 it("connecté, montre ses paramètres et les lui transmet", async () => {
   const { say, sent, state, user } = open();
   state({ kind: "running" });

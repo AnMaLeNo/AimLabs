@@ -85,6 +85,10 @@ describe("quand le réticule passe sur une cible déjà là", () => {
     expect(axisShots(only(sweep({ ...MISSED, missedMs: { since: "onTarget", at: [9.6] } }, 4.6)))).toEqual([{ at: expect.closeTo(4.6), hit: null }]);
     expect(axisShots(only(sweep({ ...MISSED, shots: 0, missed: 0 }, null)))).toEqual([]);
   });
+
+  it("sans balle, le dit dans la colonne de l'écart : le corps peut occuper toute la largeur du dessin", () => {
+    expect(caseRows(only(sweep({ ...MISSED, shots: 0, missed: 0 }, null)))[0]).toMatchObject({ note: "aucune balle", remark: null });
+  });
 });
 
 it("résume les balles perdues, celles d'avant et celles d'après", () => {

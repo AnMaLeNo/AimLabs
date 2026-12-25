@@ -1,69 +1,142 @@
-import { NavLink } from "react-router";
+import { useState } from "react";
+import { Link, NavLink, useLocation } from "react-router";
 
-import { useBenchRunning, useCommand, useLab, useLive } from "../api/hooks";
-import { clock, fixed, ms } from "../domain/format";
+import { useBenchRunning, useCommand, useLab, useLive, useResting } from "../api/hooks";
+import type { RunSummary } from "../api/types";
+import { BENCH_TEXTS, headlineText, playerName } from "../domain/bench";
+import { clock, fixed, ms, percent } from "../domain/format";
 import { Button, ConfirmButton } from "../ui/Button";
 import { cx } from "../ui/classes";
 import { Icon } from "../ui/icons";
 import { Kbd } from "../ui/Kbd";
 import { PAGES } from "./pages";
 
-/** Le ciel : la navigation, l'état du jeu, et rendre la main. L'onglet choisi est du sol qui monte. */
+/**
+ * Le ciel : la navigation, ce qui se passe, l'état du jeu, et rendre la main. L'onglet choisi est du sol qui monte. Sa
+ * hauteur ne change jamais : ce qui survient se loge dans la place libre, sans pousser la page sous la souris.
+ */
 export function TopBar() {
+  const happening = useHappening();
   return (
-    <header className="flex h-[3.1rem] items-stretch gap-1 border-b-2 border-horizon bg-sky pl-4 max-sm:h-12 max-sm:pl-3">
-      <NavLink to="/" className="mr-4 flex items-center gap-2 text-lg font-[720] tracking-[-0.01em] max-lg:mr-2">
+    <header className="relative flex h-[3.1rem] items-stretch gap-1 border-b-2 border-horizon bg-sky pl-4 max-md:pl-1 max-sm:h-12 max-sm:pl-3">
+      <NavLink to="/" className="mr-4 flex shrink-0 items-center gap-2 text-lg font-[720] tracking-[-0.01em] max-lg:mr-2 sm:max-md:hidden">
         <Icon name="target" />
         <span className="narrow">AimLabs</span>
       </NavLink>
-      <nav aria-label="Pages" className="flex items-stretch max-sm:hidden">
-        {PAGES.map(({ path, name }) => (
+      <nav aria-label="Pages" className="flex shrink-0 items-stretch max-sm:hidden">
+        {PAGES.map(({ path, name, icon }) => (
           <NavLink
             key={path}
             to={path}
             end={path === "/"}
+            title={name}
             className={({ isActive }) =>
               cx(
-                "relative flex items-center px-3 font-[560] transition-colors duration-100 max-lg:px-2",
+                "relative flex items-center px-3 font-[560] transition-colors duration-100 max-lg:px-2 max-md:px-3",
                 isActive ? "top-[2px] bg-page text-ink" : "text-sky-ink hover:bg-sky-lift hover:text-ink",
               )
             }
           >
-            {name}
+            {({ isActive }) => (
+              <>
+                <Icon name={icon} className="shrink-0 text-lg md:hidden" />
+                <span className={isActive ? "max-md:ml-2" : "max-md:sr-only"}>{name}</span>
+              </>
+            )}
           </NavLink>
         ))}
       </nav>
-      <div className="ml-auto flex min-w-0 items-stretch">
-        <GameState />
+      <div className="flex min-w-0 flex-1 items-stretch justify-end">
+        <div role={happening?.kind === "bench" ? undefined : "status"} className="flex min-w-0 items-center">
+          {happening?.kind === "lost" && <p className="px-3 text-right text-sm leading-tight text-balance text-ink">Le labo ne répond plus : ce qui s’affiche date de la coupure.</p>}
+          {happening?.kind === "bench" && <RunningBench />}
+          {happening?.kind === "result" && <Saved {...happening} />}
+        </div>
+        <GameState crowded={happening !== null} />
         <Hand />
       </div>
     </header>
   );
 }
 
-function GameState() {
+type Happening = { kind: "lost" } | { kind: "bench" } | { kind: "result"; run: RunSummary; onDismiss(): void };
+
+/** Ce qui se passe en ce moment et qui vaut pour toutes les pages : une coupure, une épreuve, un nouveau résultat. */
+function useHappening(): Happening | null {
+  const lost = useLive(({ connection, ready }) => connection === "lost" && ready);
+  const running = useBenchRunning();
+  const run = useLive((state) => state.lastRun);
+  const { pathname } = useLocation();
+  const [seen, setSeen] = useState<string | null>(null);
+  // L'avoir ouvert, c'est l'avoir vu.
+  if (run && run.id !== seen && pathname === `/resultats/${run.id}`) setSeen(run.id);
+  if (lost) return { kind: "lost" };
+  if (running) return pathname === "/epreuves" ? null : { kind: "bench" };
+  return run && run.id !== seen ? { kind: "result", run, onDismiss: () => setSeen(run.id) } : null;
+}
+
+const EVENT = "tabular flex min-h-[1.86rem] min-w-0 items-center gap-[0.45em] rounded-sm border border-horizon px-2 text-sm text-ink hover:bg-sky-lift max-sm:min-h-10";
+
+function RunningBench() {
+  const kind = useLive(({ snapshot }) => snapshot?.bench?.bench.kind ?? null);
+  const progress = useLive(({ snapshot }) => snapshot?.bench?.progress ?? 0);
+  const done = useLive(({ snapshot }) => snapshot?.bench?.done ?? 0);
+  const succeeded = useLive(({ snapshot }) => snapshot?.bench?.succeeded ?? 0);
+  if (!kind) return null;
+  return (
+    <>
+      <span aria-hidden="true" className="absolute inset-x-0 -bottom-[2px] h-[2px] origin-left bg-tracer transition-transform duration-200" style={{ transform: `scaleX(${progress})` }} />
+      <Link to="/epreuves" title="Suivre l’épreuve" className={EVENT}>
+        <span className="truncate">
+          <strong className="font-[620]">{BENCH_TEXTS[kind].short}</strong> {percent(progress)}
+          <span className="max-sm:hidden">
+            , {succeeded} sur {done}
+          </span>
+        </span>
+        <Icon name="right" className="shrink-0" />
+      </Link>
+    </>
+  );
+}
+
+function Saved({ run, onDismiss }: { run: RunSummary; onDismiss(): void }) {
+  return (
+    <>
+      <Link to={`/resultats/${run.id}`} title={`Voir le résultat : ${playerName(run.player)}`} className={EVENT}>
+        <span className="truncate">
+          <strong className="font-[620]">{BENCH_TEXTS[run.bench.kind].short}</strong> : {run.interrupted ? "résultat partiel" : headlineText(run.headline)}
+        </span>
+        <Icon name="right" className="shrink-0" />
+      </Link>
+      <Button look="quiet" small icon="cross" aria-label="Ne plus afficher ce résultat" onClick={onDismiss} className="px-1 text-sky-ink" />
+    </>
+  );
+}
+
+function GameState({ crowded }: { crowded: boolean }) {
   const connection = useLive((state) => state.connection);
   const game = useLive(({ ready, snapshot }) => (ready ? snapshot !== null : null));
-  if (connection === "lost") return <State>Labo injoignable</State>;
+  if (connection === "lost") return game === null ? <State>Labo injoignable</State> : null;
   if (game === null) return null;
-  return game ? <Pulse /> : <State>Aucun jeu ouvert</State>;
+  return game ? <Pulse crowded={crowded} /> : <State>Aucun jeu ouvert</State>;
 }
 
 function State({ children }: { children: string }) {
-  return <p className="flex items-center px-3 text-sm text-ink">{children}</p>;
+  return <p className="flex shrink-0 items-center px-3 text-sm text-ink">{children}</p>;
 }
 
-/** Ce qu'on veut savoir d'un coup d'œil, de n'importe quelle page. */
-function Pulse() {
+/** Ce qu'on veut savoir d'un coup d'œil, de n'importe quelle page. `crowded` : autre chose prend de la place, le moins utile s'efface. */
+function Pulse({ crowded }: { crowded: boolean }) {
   const fps = useLive(({ snapshot }) => Math.round(snapshot?.fps ?? 0));
+  const resting = useResting();
   const bot = useLive(({ snapshot }) => snapshot?.bot?.name ?? null);
   const armed = useLive(({ snapshot }) => snapshot?.bot?.armed ?? false);
   const total = useLive(({ snapshot }) => (snapshot?.bot?.latency ? ms(snapshot.bot.latency.total) : null));
   const recording = useLive(({ snapshot }) => ((snapshot?.recording ?? 0) < 1 ? null : clock(snapshot?.recording ?? 0)));
   return (
-    <dl className="flex items-center gap-4 px-3 text-sm max-md:gap-3 max-md:px-2">
+    <dl className={cx("flex min-w-0 items-center gap-4 px-3 text-sm max-md:gap-3 max-md:px-2", crowded && "max-lg:hidden")}>
       {recording && (
-        <div className="tabular flex items-center gap-1.5 max-md:hidden" title="Cette partie est enregistrée">
+        <div className="tabular flex shrink-0 items-center gap-1.5 max-md:hidden" title="Cette partie est enregistrée">
           <dt>
             <span aria-hidden="true" className="block size-2 rounded-full bg-kill" />
             <span className="sr-only">Partie enregistrée depuis</span>
@@ -71,15 +144,17 @@ function Pulse() {
           <dd>{recording}</dd>
         </div>
       )}
-      <div className="tabular max-lg:hidden">
-        <dt className="sr-only">Images par seconde du jeu</dt>
-        <dd>{fixed(fps, 0)} i/s</dd>
-      </div>
+      {!crowded && (
+        <div className="tabular shrink-0 max-lg:hidden" title={resting ? "En pause et sans bot, le jeu se repose" : undefined}>
+          <dt className="sr-only">Images par seconde du jeu</dt>
+          <dd className={resting ? "text-sky-ink" : undefined}>{resting ? "au repos" : `${fixed(fps, 0)} i/s`}</dd>
+        </div>
+      )}
       {bot && (
-        <div className="flex items-baseline gap-2">
+        <div className="flex min-w-0 items-baseline gap-2">
           <dt className="max-w-[9rem] truncate font-[560]">{bot}</dt>
-          <dd className={cx("max-sm:hidden", armed ? "text-tracer" : "text-sky-ink")}>{armed ? "armé" : "désarmé"}</dd>
-          {total && <dd className="tabular">{total}</dd>}
+          <dd className={cx("shrink-0 max-sm:hidden", armed ? "text-tracer" : "text-sky-ink")}>{armed ? "armé" : "désarmé"}</dd>
+          {total && <dd className="tabular shrink-0 sm:max-md:hidden">{total}</dd>}
         </div>
       )}
     </dl>
@@ -91,24 +166,33 @@ function Hand() {
   const playing = useLive(({ snapshot, connection }) => (connection === "lost" ? null : (snapshot?.playing ?? null)));
   const embedded = useLab()?.embedded ?? false;
   const command = useCommand();
-  // Une épreuve ne se met pas en pause : elle s'arrête, et le bouton est juste en dessous.
   const taken = useBenchRunning();
+  const { pathname } = useLocation();
   if (playing === null) return null;
   return (
-    <div className="flex items-center gap-1 px-2">
+    <div className="flex shrink-0 items-center gap-1 px-2">
       {embedded && (
-        <ConfirmButton look="quiet" small className="text-sky-ink max-md:hidden" confirm="Quitter le jeu ?" onConfirm={() => command.mutate({ do: "quit" })}>
+        <ConfirmButton look="quiet" small className="text-sky-ink" confirm="Quitter le jeu ?" onConfirm={() => command.mutate({ do: "quit" })}>
           Quitter
         </ConfirmButton>
       )}
-      {taken ? null : playing ? (
+      {taken ? (
+        // Une épreuve ne se met pas en pause : elle s'arrête. Sa propre page a déjà le bouton.
+        pathname !== "/epreuves" && (
+          <Button icon="stop" className="border-horizon" onClick={() => command.mutate({ do: "stopBench" })}>
+            <span>
+              Arrêter<span className="max-lg:sr-only"> l’épreuve</span>
+            </span>
+          </Button>
+        )
+      ) : playing ? (
         <Button className="border-horizon" onClick={() => command.mutate({ do: "pause" })}>
           Mettre en pause
         </Button>
       ) : (
         <Button look="action" onClick={() => command.mutate({ do: "resume" })}>
           Reprendre
-          {embedded && <Kbd>Échap</Kbd>}
+          {embedded && <Kbd className="max-md:hidden">Échap</Kbd>}
         </Button>
       )}
     </div>

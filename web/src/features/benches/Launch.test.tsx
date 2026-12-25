@@ -66,3 +66,26 @@ it("sans jeu, se prépare mais ne se lance pas", () => {
   expect(screen.getByRole("button", { name: "Lancer l’épreuve" })).toBeDisabled();
   expect(screen.getByText(/Aucun jeu ouvert/)).toBeVisible();
 });
+
+it("prévient qu'un bot ne tirera pas, et allume son réglage d'ici", async () => {
+  const fire = { id: "fire", label: "Tirer", help: "", kind: { type: "toggle" as const }, default: false, key: null };
+  const { sent, user } = open({ ...GAME, bot: { ...BOT, params: [fire], values: { fire: false } } });
+  expect(screen.getByText(/il ne tirera pas une seule balle/)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Allumer « Tirer »" }));
+  expect(sent).toHaveBeenCalledWith({ do: "setBotParam", with: { id: "fire", value: true } });
+  expect(screen.queryByText(/il ne tirera pas/)).not.toBeInTheDocument();
+});
+
+it("un échec dû à une coupure s'efface quand le labo revient", async () => {
+  const world = open({ ...GAME, bot: BOT });
+  serve({ "POST /api/game": () => Promise.reject(new Error("réseau")) });
+  await world.user.click(screen.getByRole("button", { name: "Lancer l’épreuve" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Le labo ne répond pas.");
+  act(() => {
+    world.live.start();
+    world.sockets.at(-1)?.onclose?.();
+    world.live.start();
+  });
+  act(() => world.say({ ...GAME, bot: BOT }));
+  await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+});

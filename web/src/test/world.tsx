@@ -129,7 +129,7 @@ export function show(page: ReactNode, live: Live, path = "/") {
   return render(
     <QueryClientProvider client={queries}>
       <LiveContext value={live}>
-        <MemoryRouter initialEntries={[path]}>{page}</MemoryRouter>
+        <MemoryRouter initialEntries={[path]} useTransitions={false}>{page}</MemoryRouter>
       </LiveContext>
     </QueryClientProvider>,
   );

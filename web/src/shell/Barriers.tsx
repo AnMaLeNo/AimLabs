@@ -10,8 +10,9 @@ export function Unreachable() {
   return (
     <div className="p-6 max-sm:p-4">
       <Empty title="Le labo ne répond pas">
-        <p>AimLabs n’est peut-être pas lancé, ou plus à cette adresse. Lance le jeu, ou le labo seul pour relire ce qui est gardé :</p>
-        <CopyText name="la commande" text="aimlabs lab" />
+        <p>AimLabs n’est peut-être pas lancé, ou plus à cette adresse. Dans son dossier, lance le jeu, ou le labo seul pour relire ce qui est gardé :</p>
+        <CopyText name="la commande qui lance le jeu" text="cargo run --release" />
+        <CopyText name="la commande qui lance le labo" text="cargo run --release -- lab" />
         <p>La page se connectera toute seule dès qu’il répondra.</p>
       </Empty>
     </div>

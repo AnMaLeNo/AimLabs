@@ -4,7 +4,7 @@ import { Link, useSearchParams } from "react-router";
 
 import { runQuery } from "../../api/hooks";
 import type { Run } from "../../api/types";
-import { BENCH_TEXTS, benchDifferences, benchFields, canonical, type Field, headlineBound, headlineName, headlineText, lineUp, playerName } from "../../domain/bench";
+import { BENCH_TEXTS, benchDifferences, benchFields, canonical, type Field, headlineOf, lineUp, playerName } from "../../domain/bench";
 import { list, when } from "../../domain/format";
 import { MOST_COMPARED } from "../../domain/ranking";
 import { known } from "../../domain/stats";
@@ -79,15 +79,24 @@ function Contenders({ contenders, onRemove }: { contenders: readonly Contender[]
                 {run.player.kind === "bot" && <span className="font-[440] text-ink-2"> {run.player.version}</span>}
               </span>
             </span>
-            <span className="figure mt-2 block text-2xl">{headlineText(run.headline)}</span>
-            <span className="block text-xs text-ink-2">
-              {[headlineName(run).toLowerCase(), headlineBound(run), when(run.startedAt)].filter(Boolean).join(", ")}
-            </span>
+            <Score run={run} />
           </Link>
           {onRemove && <Button look="quiet" small icon="cross" aria-label={`Retirer ${letter}`} onClick={() => onRemove(run.id)} className="absolute top-2 right-1" />}
         </li>
       ))}
     </ul>
+  );
+}
+
+function Score({ run }: { run: Run }) {
+  const { name, value } = headlineOf(run);
+  return (
+    <>
+      <span className="figure mt-2 block text-2xl">{value}</span>
+      <span className="block text-xs text-ink-2">
+        {name.toLowerCase()}, {when(run.startedAt)}
+      </span>
+    </>
   );
 }
 

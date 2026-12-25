@@ -8,8 +8,9 @@ export interface Standing {
   player: PlayerSummary;
   /** Du plus récent au plus ancien. */
   runs: RunSummary[];
-  median: number;
+  latest: RunSummary;
   best: RunSummary;
+  median: number;
 }
 
 /** Une épreuve aux réglages identiques, et tous ceux qui l'ont passée. */
@@ -50,7 +51,7 @@ export function rankRuns(runs: readonly RunSummary[]): BenchGroup[] {
       const [latest] = own;
       const best = own.reduce<RunSummary | undefined>((top, run) => (top && top.headline.value >= run.headline.value ? top : run), undefined);
       if (!latest || !best) return [];
-      return [{ key: standing, player: latest.player, runs: own, median: median(own.map(({ headline }) => headline.value)) ?? 0, best }];
+      return [{ key: standing, player: latest.player, runs: own, latest, best, median: median(own.map(({ headline }) => headline.value)) ?? 0 }];
     });
     return [
       {

@@ -18,15 +18,16 @@ import type {
   TrainingStatus,
 } from "../src/api/types.ts";
 import { DEFAULTS } from "../src/domain/bench.ts";
+import { originalBindings } from "../src/domain/keys.ts";
 import { VERTICAL_FOV } from "../src/domain/plan.ts";
-import { type Author, AUTHORS, bot, evaluate, pastModels, pastRuns, pastSessions, record, REFERENCE_MEASURES, RULES, session, summarize } from "./archive.ts";
+import { type Author, AUTHORS, bot, evaluate, pastModels, pastRuns, pastSessions, record, REFERENCE_MEASURES, RULES, session, summarize, unreferencedSessions } from "./archive.ts";
 import { readCatalogue } from "./catalogue.ts";
-import { buildLines, connectedLines, defaults, type FakeProgram, fromLab, launchLines, PROGRAMS } from "./programs.ts";
+import { buildLines, connectedLines, crashLines, defaults, type FakeProgram, fromLab, launchLines, PROGRAMS } from "./programs.ts";
 import { Random } from "./random.ts";
 import { play, type Played } from "./trials.ts";
 
 /** Les états du monde que l'interface doit savoir montrer. */
-export const SCENARIOS = ["vivant", "vide", "a-l-arret", "compile", "en-panne", "epreuve", "sans-jeu", "refus", "entrainement", "verite", "coupe", "code"] as const;
+export const SCENARIOS = ["vivant", "vide", "a-l-arret", "compile", "en-panne", "plante", "debutant", "epreuve", "sans-jeu", "refus", "entrainement", "sans-reference", "verite", "coupe", "code"] as const;
 export type Scenario = (typeof SCENARIOS)[number];
 
 export class Refused extends Error {
@@ -46,26 +47,16 @@ const SETTINGS: Settings = {
   rules: RULES,
   controls: {
     sensitivity: 0.35,
-    bindings: {
-      forward: ["KeyW"],
-      back: ["KeyS"],
-      left: ["KeyA"],
-      right: ["KeyD"],
-      jump: ["Space"],
-      sprint: ["ShiftLeft"],
-      fire: ["MouseLeft"],
-      reload: ["KeyR"],
-      inspect: ["KeyF"],
-      resetTargets: ["KeyT"],
-      assistToggle: ["CapsLock"],
-      assistHold: ["AltLeft", "MouseBack"],
-    },
+    bindings: { ...originalBindings(), assistHold: ["AltLeft", "MouseBack"] },
   },
   display: { fullscreen: true, vsync: false, maxFps: null, crosshair: "cross" },
   network: { remoteBots: false, remoteLab: true },
   recording: true,
   botParams: {},
 };
+
+/** Un clavier français, sur la machine du jeu : `KeyW` y est la touche « Z ». Le jeu ne le dit pas encore, voir `src/api/awaited.ts`. */
+const AZERTY = { keyboard: { KeyQ: "a", KeyW: "z", KeyA: "q", KeyZ: "w", KeyM: ",", Semicolon: "m", Comma: ";", Period: ":", Slash: "!", Digit1: "&", Digit2: "é", Digit3: '"', Digit4: "'", Digit5: "(", Digit6: "-" } };
 
 const REMOTE_URLS = ["http://192.168.1.10:4646/?code=k3m9x2c7tq4z"];
 
@@ -83,6 +74,9 @@ export class FakeLab {
   #playing = false;
   #stats = { shots: 0, hits: 0, headshots: 0, kills: 0 };
   #commands = 0;
+  #refused = 0;
+  /** Il a reçu au moins une image. */
+  #seeing = false;
   #recording: number | null = null;
   #log: LogLine[] = [];
   #bench: { bench: BenchConfig; author: Author; played: Played; done: number; clock: number; fromInterface: boolean } | null = null;
@@ -113,6 +107,7 @@ export class FakeLab {
     this.#playing = false;
     this.#stats = scenario === "vide" ? { shots: 0, hits: 0, headshots: 0, kills: 0 } : { shots: 214, hits: 187, headshots: 41, kills: 66 };
     this.#commands = 0;
+    this.#refused = 0;
     this.#recording = null;
     this.#log = [];
     this.#bench = null;
@@ -121,11 +116,13 @@ export class FakeLab {
     this.#ticks = 0;
     const now = Date.now() / 1000;
     this.#runs = scenario === "vide" ? [] : pastRuns(now, this.#random);
-    this.#sessions = scenario === "vide" ? [] : pastSessions(now, this.#random);
+    this.#sessions = scenario === "vide" ? [] : (scenario === "sans-reference" ? unreferencedSessions : pastSessions)(now, this.#random);
     this.#models = scenario === "vide" ? pastModels(now, this.#random).filter(({ builtin }) => builtin) : pastModels(now, this.#random);
 
     if (scenario === "compile") this.#begin("tireur", null);
     else if (scenario === "en-panne") this.#begin("brouillon", 0);
+    else if (scenario === "plante") this.#crash("couleur");
+    else if (scenario === "debutant") this.#begin("debutant", 0);
     else if (!["vide", "a-l-arret", "sans-jeu"].includes(scenario)) this.#begin("tireur", 0);
     if (scenario === "epreuve") {
       this.command({ do: "startBench", with: { bench: DEFAULTS.crossing, oracle: false } });
@@ -142,12 +139,12 @@ export class FakeLab {
     this.#ticks++;
     if (this.#bench) this.#advanceBench();
     if (this.#training && this.#ticks % 5 === 0) this.#learn();
-    if (this.#connected) this.#commands += this.#random.chance(0.4) ? 1 : 0;
-    if (this.#playing) {
-      if (this.#settings.recording && !this.#bench) this.#recording = (this.#recording ?? 0) + 0.1;
-      if (this.#armed && this.#connected && this.#random.chance(0.14)) {
-        this.#stats = { ...this.#stats, shots: this.#stats.shots + 1, hits: this.#stats.hits + (this.#random.chance(0.88) ? 1 : 0) };
-      }
+    if (this.#playing && this.#settings.recording && !this.#bench) this.#recording = (this.#recording ?? 0) + 0.1;
+    // La pause n'arrête que la personne : armé, le bot continue de tirer.
+    if (this.#connected && this.#random.chance(0.14)) {
+      this.#commands++;
+      if (!this.#armed || !this.#settings.rules.fire) this.#refused++;
+      else if (this.#values["fire"] !== false) this.#stats = { ...this.#stats, shots: this.#stats.shots + 1, hits: this.#stats.hits + (this.#random.chance(0.88) ? 1 : 0) };
     }
     this.#send({ kind: "game", snapshot: this.snapshot() });
   }
@@ -196,13 +193,14 @@ export class FakeLab {
       playing: this.#playing,
       view: [1920, 1080],
       gpu: "NVIDIA GeForce RTX 3080",
-      fps: 412 + 5 * wave,
+      fps: this.#playing || this.#connected || this.#bench ? 412 + 5 * wave : 60,
       stats: this.#stats,
       bot,
       bench: this.#benchSnapshot(),
       recording: this.#recording,
       botAddresses: this.#settings.network.remoteBots ? ["192.168.1.10:7777"] : [],
       verticalFov: VERTICAL_FOV,
+      ...AZERTY,
     };
   }
 
@@ -221,20 +219,21 @@ export class FakeLab {
     const slower = { n: 1, s: 1.7, m: 3.1 }[String(this.#values["model"])] ?? 1;
     const latency = { capture: 2.1 + 0.05 * wave, think: think * slower + 0.06 * wave, transport: 0.4 + 0.02 * wave };
     const total = latency.capture + latency.think + latency.transport;
+    const square = (side: number): [number, number] => (this.#seeing ? [side, side] : [0, 0]);
     return {
       name: program.name,
       version: "0.3.0",
       host: "agent-pc",
       remote: false,
       armed: this.#armed,
-      region: [region, region],
-      image: [Math.min(384, region), Math.min(384, region)],
+      region: square(region),
+      image: square(Math.min(384, region)),
       params,
       values: this.#values,
       framesPerSecond: Math.min(405, 1000 / Math.max(2.4, latency.think)) + 2 * wave,
       latency: { ...latency, total, totalP90: total * 1.22 + 0.1 * Math.abs(wave) },
       commands: this.#commands,
-      refused: this.#settings.rules.fire ? 0 : 37,
+      refused: this.#refused,
     };
   }
 
@@ -429,8 +428,20 @@ export class FakeLab {
       this.#later(Math.min(wait, 500), () => {
         this.#connected = true;
         this.#write(connectedLines(found.region));
+        this.#seeing = false;
+        this.#later(Math.min(wait, 300), () => (this.#seeing = true));
       });
     });
+  }
+
+  /** Il s'est lancé, puis il est tombé. */
+  #crash(id: string): void {
+    this.#begin(id, 0);
+    const name = this.#running?.program.name ?? id;
+    this.#running = null;
+    this.#connected = false;
+    this.#write(crashLines(id, name));
+    this.#state(id, { kind: "failed", code: 101 });
   }
 
   stop(): void {

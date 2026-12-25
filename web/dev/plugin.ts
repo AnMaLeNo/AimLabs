@@ -71,6 +71,8 @@ export function fakeLab(): Plugin {
         response.end();
       });
       server.middlewares.use("/api", (request, response) => {
+        // Un labo arrêté ne répond pas une erreur : il ne répond pas.
+        if (lab.scenario === "coupe" && !request.url?.startsWith("/faux")) return void request.socket.destroy();
         void answer(lab, request, (scenario) => {
           if (scenario === "coupe") for (const socket of [...live.keys(), ...vision]) socket.terminate();
         })
@@ -99,7 +101,6 @@ async function answer(lab: FakeLab, request: IncomingMessage, changed: (scenario
     changed(scenario);
     return undefined;
   }
-  if (lab.scenario === "coupe") throw new Refused("Le faux labo fait le mort.", 503);
   if (lab.scenario === "code") throw new Refused("Il faut le code affiché par le jeu.", 401);
 
   switch (`${method} /${first}`) {

@@ -164,8 +164,9 @@ function passingRow(trial: SituationTrial, crossing: AxisCrossing, intro: string
     path: null,
     body: [{ from: -halfWidthMs, to: halfWidthMs }],
     marks: aroundAxis(trial, crossing).map((shot) => ({ kind: "shot", ...shot })),
-    note: shotErrorMs === null ? "" : withUnit(signed(shotErrorMs, 1), "ms"),
-    remark: trial.shots === 0 ? "aucune balle" : null,
+    // Le gris peut aller jusqu'au bord du cadre : c'est dans la colonne de l'écart que se dit qu'il n'y en a pas.
+    note: trial.shots === 0 ? "aucune balle" : shotErrorMs === null ? "" : withUnit(signed(shotErrorMs, 1), "ms"),
+    remark: null,
     story: `${intro} Le réticule passe sur son torse à ${plain(speed, 0)}°/s, en ${ms(2 * halfWidthMs)}.${shotErrorMs === null ? "" : ` Balle ${shotErrorMs < 0 ? "en avance" : "en retard"} de ${ms(Math.abs(shotErrorMs))} sur l’axe du corps.`}`,
   };
 }

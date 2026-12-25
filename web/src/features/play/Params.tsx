@@ -1,16 +1,15 @@
 import { type ReactNode, useId } from "react";
 
 import { useBenchRunning, useCommand, useLive, useSection } from "../../api/hooks";
+import { useKeyName } from "../../api/keyboard";
 import { botParam } from "../../api/sections";
 import type { ParamSpec, ParamValue } from "../../api/types";
 import { plain, withUnit } from "../../domain/format";
-import { keyName } from "../../domain/keys";
 import { Button } from "../../ui/Button";
 import { cx } from "../../ui/classes";
 import { Frozen } from "../../ui/Frozen";
 import { Icon } from "../../ui/icons";
 import { Kbd } from "../../ui/Kbd";
-import { useLayout } from "../../ui/layout";
 import { Notice } from "../../ui/Notice";
 import { NumberField } from "../../ui/NumberField";
 import { Picker } from "../../ui/Picker";
@@ -60,9 +59,9 @@ function Param({ spec }: { spec: ParamSpec }) {
 
 function Control({ spec, value, onChange }: { spec: ParamSpec; value: ParamValue; onChange(value: ParamValue): void }) {
   const id = useId();
-  const layout = useLayout();
+  const nameOf = useKeyName();
   const { kind, label, help } = spec;
-  const key = spec.key && <Kbd className="text-ink-2">{keyName(spec.key, layout)}</Kbd>;
+  const key = spec.key && <Kbd className="text-ink-2">{nameOf(spec.key)}</Kbd>;
   const restore = value !== spec.default && (
     <button type="button" aria-label={`${label} : revenir à ${valueText(spec, spec.default)}`} onClick={() => onChange(spec.default)} className="text-ink-3 hover:text-ink">
       <Icon name="restart" />

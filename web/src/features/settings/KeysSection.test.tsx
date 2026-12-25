@@ -2,6 +2,8 @@ import { act, fireEvent, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
 
+import type { GameSnapshot } from "../../api/types";
+import { originalBindings } from "../../domain/keys";
 import { BOT, fakeLive, GAME, show } from "../../test/world";
 import { KeysSection } from "./KeysSection";
 
@@ -46,4 +48,20 @@ it("renonce sur Échap, sans rien demander au jeu", async () => {
   await user.keyboard("{Escape}");
   expect(sent).not.toHaveBeenCalled();
   expect(screen.getByRole("button", { name: "Recharger : changer la touche R" })).toBeVisible();
+});
+
+it("écrit les touches du clavier de la machine du jeu, dès l'ouverture et où que soit la page", () => {
+  const { say } = open();
+  const french = { ...GAME, keyboard: { KeyR: "r", KeyW: "z" }, settings: { ...GAME.settings, controls: { ...GAME.settings.controls, bindings: { forward: ["KeyW"] } } } };
+  act(() => say(french as GameSnapshot));
+  expect(screen.getByRole("button", { name: "Avancer : changer la touche Z" })).toBeVisible();
+});
+
+it("rend les touches d'origine, après confirmation", async () => {
+  const { sent, user } = open();
+  await user.click(screen.getByRole("button", { name: "Remettre les touches d’origine" }));
+  expect(sent).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Oublier les tiennes ?" }));
+  expect(sent).toHaveBeenCalledWith({ do: "setControls", with: { ...GAME.settings.controls, bindings: originalBindings() } });
+  expect(screen.getByRole("button", { name: "Remettre les touches d’origine" })).toBeDisabled();
 });

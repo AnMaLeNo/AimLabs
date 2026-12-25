@@ -60,7 +60,7 @@ export function TerrainPanel() {
       <Frozen when={taken} className="space-y-2.5 p-3 pt-2">
         <div className="text-xs text-ink-2">
           {taken && <p className="mb-0.5 text-ink">L’épreuve en cours a installé son terrain. Le tien reviendra à la fin.</p>}
-          {stage === "showcase" && <p>Tous les personnages en ligne, toutes les armes au sol. Rien ne bouge : pour regarder les modèles et viser à loisir.</p>}
+          {stage === "showcase" && <p>Tous les personnages en ligne, toutes les armes au sol : pour regarder les modèles et viser à loisir.</p>}
           {stage === "range" && <RangeFacts />}
           {stage === "arena" && <p>En sombre, ce que les murs te cachent. Dans la partie, la cible en sort sans prévenir.</p>}
         </div>

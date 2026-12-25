@@ -2,7 +2,7 @@ import { useState } from "react";
 
 import { useBenchRunning, useCommand, useLive, useLiveStore } from "../../api/hooks";
 import type { Latency } from "../../api/types";
-import { fixed, ms, percent, withUnit } from "../../domain/format";
+import { fixed, ms, percent, plural } from "../../domain/format";
 import { Button } from "../../ui/Button";
 import { usePaced } from "../../ui/usePaced";
 import { Drawing, useSize } from "../../ui/Drawing";
@@ -22,7 +22,7 @@ export function Decision() {
               <span className="ml-[0.15em] text-[0.42em] font-[440] text-ink-2">ms</span>
             </p>
             <p className="tabular mt-1 text-xs text-ink-2">
-              <span className="max-md:hidden">{withUnit(fixed((latency.total * fps) / 1000, 1), "image")} du jeu</span>
+              <span className="max-md:hidden">{plural((latency.total * fps) / 1000, "image", "images", 1)} du jeu</span>
               <span className="whitespace-nowrap md:hidden">9 fois sur 10, sous {ms(latency.totalP90)}</span>
             </p>
           </div>

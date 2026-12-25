@@ -1,10 +1,11 @@
 import { Link } from "react-router";
 
-import { useBenchPlan, useCommand, useLive, useRuns, useSection } from "../../api/hooks";
-import { sections } from "../../api/sections";
+import { useBenchPlan, useCommand, useLive, useLiveStore, useRuns, useSection } from "../../api/hooks";
+import { botParam, sections } from "../../api/sections";
 import type { BenchConfig, RunSummary } from "../../api/types";
-import { benchKey, headlineText, objections, playerName, playerOf } from "../../domain/bench";
+import { benchKey, headlineText, playerName, playerOf } from "../../domain/bench";
 import { duration, plain, plural, roughDuration, when } from "../../domain/format";
+import { type Objection, objections } from "../../domain/obstacles";
 import { type BenchGroup, rankRuns } from "../../domain/ranking";
 import { Button, buttonClass } from "../../ui/Button";
 import { Notice } from "../../ui/Notice";
@@ -28,6 +29,9 @@ function Start({ bench, same, onStarted }: { bench: BenchConfig; same: readonly 
   const disarmed = useLive(({ snapshot }) => snapshot?.bot?.armed === false);
   const coming = useLive(({ programs }) => programs?.find(({ state }) => state.kind === "building" || state.kind === "running")?.name ?? null);
   const { value: rules, set: setRules } = useSection(sections.rules);
+  const params = useLive(({ snapshot }) => snapshot?.bot?.params ?? null);
+  const values = useLive(({ snapshot }) => snapshot?.bot?.values ?? null);
+  const live = useLiveStore();
   const command = useCommand();
   /** Dans la fenêtre du jeu, lancer une épreuve cache la page aussitôt : c'est le jeu qui en montre le déroulement. */
   const start = (oracle: boolean) => {
@@ -36,7 +40,8 @@ function Start({ bench, same, onStarted }: { bench: BenchConfig; same: readonly 
   };
 
   const player = playerOf(bench, bot !== null);
-  const issues = rules ? objections(bench, rules, player) : [];
+  const issues = rules ? objections(bench, rules, player, params && values && { params, values }) : [];
+  const lift = ({ fix }: Objection) => ("param" in fix ? live.change(botParam(fix.param), true) : rules && setRules({ ...rules, ...fix.rules }));
   const measured = same.find(({ interrupted }) => !interrupted)?.seconds;
 
   return (
@@ -44,7 +49,7 @@ function Start({ bench, same, onStarted }: { bench: BenchConfig; same: readonly 
       <dl className="space-y-1.5">
         <div className="flex items-baseline justify-between gap-3">
           <dt className="shrink-0 text-sm text-ink-2">Qui la passe</dt>
-          <dd className="text-right font-[620]">{!game ? "–" : (bot ?? (player === "human" ? "Toi, à la souris" : coming ? `${coming}, dès qu’il se connecte` : "Le premier bot qui se connecte"))}</dd>
+          <dd className="min-w-0 text-right font-[620] wrap-anywhere">{!game ? "–" : (bot ?? (player === "human" ? "Toi, à la souris" : coming ? `${coming}, dès qu’il se connecte` : "Le premier bot qui se connecte"))}</dd>
         </div>
         <div className="flex items-baseline justify-between gap-3">
           <dt className="text-sm text-ink-2">Essais</dt>
@@ -63,16 +68,16 @@ function Start({ bench, same, onStarted }: { bench: BenchConfig; same: readonly 
       )}
       {coming && !bot && player === "human" && <Notice className="mt-3">{coming} n’est pas encore connecté. Lancée maintenant, l’épreuve est pour toi, à la souris ; attends-le si c’est lui que tu veux mesurer.</Notice>}
       <div className="mt-3 space-y-3 empty:hidden">
-        {issues.map(({ text, fix }) => (
+        {issues.map((issue) => (
           <Notice
-            key={text}
+            key={issue.text}
             action={
-              <Button small onClick={() => rules && setRules({ ...rules, ...fix.rules })}>
-                {fix.label}
+              <Button small onClick={() => lift(issue)}>
+                {issue.fix.label}
               </Button>
             }
           >
-            {text}
+            {issue.text}
           </Notice>
         ))}
       </div>
@@ -111,15 +116,15 @@ function Rivals({ group, known }: { group: BenchGroup | undefined; known: boolea
         <p className="mt-1 text-sm text-ink-2">Aucun résultat : celui-ci sera le premier. Change un seul réglage et c’est une autre épreuve.</p>
       ) : (
         <ol className="mt-1.5 border-t border-line-strong">
-          {[...standings.slice(0, SHOWN), ...(group?.ceiling ? [group.ceiling] : [])].map(({ key, player, runs, median, best }) => (
+          {[...standings.slice(0, SHOWN), ...(group?.ceiling ? [group.ceiling] : [])].map(({ key, player, runs, latest, median }) => (
             <li key={key} className="border-b border-line">
-              <Link to={`/resultats/${best.id}`} className="flex items-baseline justify-between gap-3 py-1.5 hover:bg-press">
+              <Link to={`/resultats/${latest.id}`} className="flex items-baseline justify-between gap-3 py-1.5 hover:bg-press">
                 <span className="min-w-0 truncate">
                   <span className={player.kind === "oracle" ? "text-ink-2" : "font-[540]"}>{playerName(player)}</span>
                   {player.kind === "bot" && <span className="text-ink-2"> {player.version}</span>}
-                  <span className="block text-xs text-ink-3">{runs.length === 1 ? when(best.startedAt) : `médiane de ${plural(runs.length, "résultat")}`}</span>
+                  <span className="block text-xs text-ink-3">{runs.length === 1 ? when(latest.startedAt) : `médiane de ${plural(runs.length, "résultat")}`}</span>
                 </span>
-                <span className="tabular font-[620] whitespace-nowrap">{headlineText({ ...best.headline, value: median })}</span>
+                <span className="tabular font-[620] whitespace-nowrap">{headlineText({ ...latest.headline, value: median })}</span>
               </Link>
             </li>
           ))}

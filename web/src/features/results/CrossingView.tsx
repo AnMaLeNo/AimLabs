@@ -6,7 +6,7 @@ import { Figure } from "../../charts/Figure";
 import { LimitChart, type LimitSeries } from "../../charts/LimitChart";
 import { niceStep, ticks } from "../../charts/scale";
 import { Sheet, SheetLegend } from "../../charts/Sheet";
-import { HEIGHT_NAMES, limitText } from "../../domain/bench";
+import { HEIGHT_NAMES, limitOf, limitsAt, limitText } from "../../domain/bench";
 import { fixed, metres, percent, plain, plural, withUnit } from "../../domain/format";
 import { passDomain, passRows, type PassView, rankOfSpeed } from "../../domain/passes";
 import { Meter } from "../../ui/Meter";
@@ -29,13 +29,14 @@ function limitSeries(result: CrossingResult): LimitSeries[] {
     key: height,
     name: HEIGHT_NAMES[height],
     color: heights.length === 1 ? "var(--color-horizon)" : (RUN_COLORS[index] ?? "var(--color-ink-3)"),
-    points: result.series.flatMap((one) => (one.height === height && one.limit ? [{ distance: one.distance, limit: one.limit }] : [])),
+    points: limitsAt(result, height),
   }));
 }
 
 function Limits({ result, speeds }: { result: CrossingResult; speeds: CrossingSpeeds }) {
   const [text, setText] = useState<string | null>(null);
-  const series = limitSeries(result);
+  const series = limitSeries(result).filter(({ points }) => points.length > 0);
+  if (series.length === 0) return <p className="text-sm text-ink-2">Aucun passage n’a réussi, même au plus lent : il n’y a pas de vitesse limite à montrer.</p>;
   return (
     <Figure
       level={2}
@@ -125,7 +126,7 @@ export function PassLegend({ series }: { series: readonly CrossingSeries[] }) {
   const shots = passes.some((pass) => pass.shots.length > 0);
   return (
     <SheetLegend
-      items={["body", ...(marks ? (["seen", "false"] as const) : []), ...(shots ? (["hit", "head", "missed"] as const) : []), ...(series.some(({ limit }) => limit) ? (["limit"] as const) : [])]}
+      items={["body", ...(marks ? (["seen", "false"] as const) : []), ...(shots ? (["hit", "head", "missed"] as const) : []), ...(series.some((one) => limitOf(one)) ? (["limit"] as const) : [])]}
     />
   );
 }
@@ -137,7 +138,7 @@ export function PassSheet({ series, speeds, view, domain, title }: { series: Cro
   const done = series.passes.filter(({ success }) => success).length;
   const step = niceStep(domain[1] - domain[0], 6);
   const marks = ticks(domain[0], domain[1], (domain[1] - domain[0]) / step).map((at) => ({ at, text: markText(at, view) }));
-  const { limit } = series;
+  const limit = limitOf(series);
   return (
     <Figure
       title={title ?? `${metres(series.distance)}, ${HEIGHT_NAMES[series.height]}`}

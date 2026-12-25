@@ -161,7 +161,8 @@ export class Live {
   receive(message: LiveMessage): void {
     if (this.#state.connection !== "open") {
       this.#attempts = 0;
-      this.#publish({ connection: "open", retryAt: null });
+      // Ce qui a été refusé l'a été avant la coupure, ou par elle.
+      this.#publish({ connection: "open", retryAt: null, refusals: {} });
     }
     switch (message.kind) {
       case "lab":
@@ -238,7 +239,9 @@ export class Live {
     while ((this.latencies[0]?.at ?? now) < now - HISTORY_MS) this.latencies.shift();
     const trail = this.#trail(previous, raw);
     this.#blind = false;
-    this.#publish({ ready: true, snapshot: this.#merged(), trail });
+    // Une épreuve finie rend les réglages qu'elle gardait : ses refus n'ont plus lieu d'être.
+    const freed = previous?.bench != null && raw?.bench == null;
+    this.#publish({ ready: true, snapshot: this.#merged(), trail, ...(freed ? { refusals: {} } : {}) });
   }
 
   /** L'épreuve ne donne que des compteurs : ce qui s'y est ajouté depuis le message d'avant concerne l'essai d'avant. */

@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from "react-router";
 import { useChooseReference, useDeleteSession, useReference, useSection, useSession, useSessions } from "../../api/hooks";
 import { sections } from "../../api/sections";
 import type { BehaviorReport, SessionSummary, Stage } from "../../api/types";
-import { sessionPlayer, SOLID_REFERENCE, verdict } from "../../domain/behavior";
+import { lacksManner, lacksReactions, sessionPlayer, SOLID_REFERENCE, verdict } from "../../domain/behavior";
 import { duration, fixed, plural, when } from "../../domain/format";
 import { toggled } from "../../domain/stats";
 import { buttonClass, ConfirmButton } from "../../ui/Button";
@@ -140,24 +140,24 @@ function Report({ id }: { id: string }) {
     );
   if (!report) return null;
   const { session, reactions, measures, likeness } = report;
+  const noReactions = lacksReactions(report);
+  const noManner = lacksManner(report);
   return (
     <article className="px-6 pb-10 max-sm:px-4">
       <Verdict report={report} />
       <section aria-labelledby="reactions" className="mt-6">
         <SectionHead id="reactions" title="La vitesse des réactions" score={reactions.score} />
         <p className="mb-3 max-w-[46rem] text-sm text-ink-2">
-          {reactions.appearances === 0
-            ? "La cible était toujours visible : il n’y a pas de réaction à mesurer. Dans l’arène, elle apparaît sans prévenir."
-            : `${plural(reactions.appearances, "apparition")}, ${plural(reactions.hit, "touchée")}${reactions.prefired > 0 ? `, dont ${reactions.prefired} par un tir commencé avant, qui ne comptent pas` : ""}.${reactions.score === null ? " Trop peu pour en tirer une note." : ""}`}
+          {reactions.appearances > 0 &&
+            `${plural(reactions.appearances, "apparition")}, ${plural(reactions.hit, "touchée")}${reactions.prefired > 0 ? `, dont ${reactions.prefired} par un tir commencé avant, qui ne comptent pas` : ""}. `}
+          {noReactions && `Pas de note : ${noReactions}.`}
         </p>
         {reactions.delaysMs.length > 0 && <DelayHistogram reactions={reactions} />}
       </section>
       <section aria-labelledby="manner" className="mt-6">
         <SectionHead id="manner" title="La façon de tirer" score={likeness} />
         <p className="mb-3 max-w-[46rem] text-sm text-ink-2">
-          {likeness === null
-            ? "Pas de note : il n’y a pas de référence humaine, ou pas assez d’appuis dans cette partie."
-            : "Onze mesures, chacune à sa place par rapport à ce que donnent les parties de la référence."}
+          {noManner ? `Pas de note : ${noManner}.` : "Onze mesures, chacune à sa place par rapport à ce que donnent les parties de la référence."}
         </p>
         {session.shots > 0 && <MeasureTable measures={measures} />}
       </section>
@@ -200,6 +200,7 @@ function Verdict({ report: { session } }: { report: BehaviorReport }) {
         )}
         <div className="min-w-0 flex-1">
           <h2 className="text-xl font-[660] [font-stretch:84%]">{verdict(score)}</h2>
+          {score === null && <p className="mb-1">Une des deux notes ci-dessous suffirait, et chacune dit ce qui lui manque.</p>}
           <p className="text-sm text-ink-2">
             {sessionPlayer(session)}, {when(startedAt)}, {duration(seconds)}, {STAGES[stage]}, {names.weapon(weapon)}. {plural(shots, "tir")}, {plural(hits, "touche")}.
           </p>

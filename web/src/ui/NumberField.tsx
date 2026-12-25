@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { type KeyboardEvent, type MouseEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { plain } from "../domain/format";
 import { clamp, snap } from "../domain/stats";
@@ -22,11 +22,21 @@ interface NumberFieldProps {
   onEditing?(editing: boolean): void;
 }
 
-/** Un nombre : on le tape (virgule ou point), on le pousse aux flèches (Maj : dix fois plus), ou on clique sur − et +. */
+/**
+ * Un nombre : on le tape (virgule ou point), on le pousse aux flèches (Maj : dix fois plus), ou on clique sur − et +.
+ * Toute la case est le champ : où qu'on y clique, la valeur est choisie, et ce qu'on tape la remplace.
+ */
 export function NumberField({ label, value, onChange, min, max, step, precision = step, unit = "", hideLabel = false, disabled = false, onEditing }: NumberFieldProps) {
   const id = useId();
+  const input = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState<string | null>(null);
+  const typed = draft === null ? null : numberIn(draft);
   const shown = plain(value, 3);
+
+  // Poussée aux flèches ou aux boutons, la nouvelle valeur est choisie à son tour.
+  useLayoutEffect(() => {
+    if (draft === null && document.activeElement === input.current) input.current?.select();
+  }, [draft, shown]);
 
   function commit(next: number) {
     const allowed = clamp(snap(next, precision), min, max);
@@ -34,9 +44,13 @@ export function NumberField({ label, value, onChange, min, max, step, precision 
   }
 
   function commitDraft() {
-    if (draft === null) return;
-    const typed = Number(draft.replace(",", ".").replace(/\s/g, ""));
-    if (draft.trim() !== "" && Number.isFinite(typed)) commit(typed);
+    if (typed !== null) commit(typed);
+    setDraft(null);
+  }
+
+  /** Part de ce qui vient d'être tapé, même sans l'avoir validé. */
+  function push(by: number) {
+    commit((typed ?? value) + by);
     setDraft(null);
   }
 
@@ -44,8 +58,7 @@ export function NumberField({ label, value, onChange, min, max, step, precision 
     const direction = { ArrowUp: 1, ArrowDown: -1 }[event.key];
     if (direction !== undefined) {
       event.preventDefault();
-      setDraft(null);
-      commit(value + direction * step * (event.shiftKey ? 10 : 1));
+      push(direction * step * (event.shiftKey ? 10 : 1));
     } else if (event.key === "Enter") {
       commitDraft();
     } else if (event.key === "Escape" && draft !== null) {
@@ -54,19 +67,28 @@ export function NumberField({ label, value, onChange, min, max, step, precision 
     }
   }
 
+  /** Pour le navigateur, le champ n'est que le chiffre ; et WebKit y pose le curseur au lieu de garder la valeur choisie. */
+  function onMouseDown(event: MouseEvent) {
+    const field = input.current;
+    if (!field || disabled || event.button !== 0 || (event.target === field && document.activeElement === field)) return;
+    event.preventDefault();
+    field.focus();
+    field.select();
+  }
+
   return (
-    <div className="min-w-0">
+    <div data-field className="min-w-0">
       <label htmlFor={id} className={cx("mb-0.5 block text-xs text-ink-2", hideLabel && "sr-only")}>
         {label}
       </label>
       <div
-        className={cx(
-          "flex h-[1.95rem] items-stretch rounded-sm border border-line-strong bg-page focus-within:border-focus has-[input:disabled]:border-line has-[input:disabled]:text-ink-3 max-sm:h-11",
-        )}
+        onMouseDown={onMouseDown}
+        className="flex h-[1.95rem] items-stretch rounded-sm border border-line-strong bg-page focus-within:border-focus has-[input:enabled]:cursor-text has-[input:disabled]:border-line has-[input:disabled]:text-ink-3 max-sm:h-11"
       >
-        <Stepper sign="−" disabled={disabled || value <= min} onStep={() => commit(value - step)} />
+        <Stepper sign="−" disabled={disabled || value <= min} onStep={() => push(-step)} />
         <div className="flex min-w-0 flex-1 items-baseline justify-center gap-[0.25em] self-center">
           <input
+            ref={input}
             id={id}
             type="text"
             inputMode="decimal"
@@ -93,10 +115,16 @@ export function NumberField({ label, value, onChange, min, max, step, precision 
           />
           {unit && <span className="tabular text-sm text-ink-3">{unit}</span>}
         </div>
-        <Stepper sign="+" disabled={disabled || value >= max} onStep={() => commit(value + step)} />
+        <Stepper sign="+" disabled={disabled || value >= max} onStep={() => push(step)} />
       </div>
     </div>
   );
+}
+
+/** Le nombre tapé, avec une virgule ou un point. `null` : ce n'en est pas un. */
+function numberIn(text: string): number | null {
+  const bare = text.replace(",", ".").replace(/\s/g, "");
+  return bare === "" || !Number.isFinite(Number(bare)) ? null : Number(bare);
 }
 
 /** Pour la souris et le doigt seulement : au clavier, les flèches font la même chose depuis le champ. */
@@ -124,7 +152,8 @@ function Stepper({ sign, disabled, onStep }: { sign: string; disabled: boolean; 
       disabled={disabled}
       onPointerDown={(event) => {
         if (event.button !== 0) return;
-        event.preventDefault();
+        // Au doigt, le champ ne prend pas la main : le clavier du téléphone s'ouvrirait à chaque pas.
+        if (event.pointerType !== "mouse") event.preventDefault();
         onStep();
         setHeld(true);
       }}

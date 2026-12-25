@@ -6,7 +6,8 @@ const formats = new Map<string, Intl.NumberFormat>();
 function format(least: number, most: number): Intl.NumberFormat {
   const key = `${least}/${most}`;
   let found = formats.get(key);
-  if (!found) formats.set(key, (found = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: least, maximumFractionDigits: most })));
+  // `negative` : ce qui s'arrondit à zéro s'écrit `0`, jamais `−0`.
+  if (!found) formats.set(key, (found = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: least, maximumFractionDigits: most, signDisplay: "negative" })));
   return found;
 }
 
@@ -95,6 +96,6 @@ export function list(items: readonly string[]): string {
   return items.length < 2 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} et ${items.at(-1)}`;
 }
 
-export function plural(count: number, one: string, many = `${one}s`): string {
-  return `${plain(count, 0)}${NBSP}${count < 2 ? one : many}`;
+export function plural(count: number, one: string, many = `${one}s`, decimals = 0): string {
+  return `${fixed(count, decimals)}${NBSP}${Number(count.toFixed(decimals)) < 2 ? one : many}`;
 }
