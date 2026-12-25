@@ -26,7 +26,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use aimlabs_detector::train::{Batch, Recipe, Sample, Trainer, Tutor};
-use aimlabs_detector::{Card, Engine, Model, Size};
+use aimlabs_detector::{Engine, Model, Size};
 use aimlabs_lab::{ModelHeader, TrainingProgress};
 
 pub use scenes::Place;

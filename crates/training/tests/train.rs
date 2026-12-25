@@ -5,7 +5,7 @@ use std::path::Path;
 
 use aimlabs_detector::Model;
 use aimlabs_lab::{ModelHeader, TrainingProgress};
-use aimlabs_training::{Options, header, train};
+use aimlabs_training::{Options, train};
 
 const ASSETS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/ka");
 
@@ -48,7 +48,7 @@ fn a_training_can_be_stopped_resumed_and_continued() {
         serde_json::from_slice(&std::fs::read(folder.path().join("minuscule.json")).unwrap()).unwrap();
     assert_eq!(written, finished);
     let model = Model::find("minuscule", folder.path()).unwrap();
-    assert_eq!((header(model.card()), finished.steps), (written, 60));
+    assert_eq!((ModelHeader::from(model.card()), finished.steps), (written, 60));
 
     // On peut repartir de lui.
     let options = Options { from: Some("minuscule".into()), steps: 20, ..Options::new("suite", folder.path(), ASSETS) };
