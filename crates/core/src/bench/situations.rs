@@ -7,10 +7,10 @@ use std::collections::VecDeque;
 use glam::Vec3;
 
 use super::runner::{Program, Tally};
-use super::trial::{Look, Observation, Route, Struck, Trial};
+use super::trial::{Look, Observation, Route, Trial};
 use super::{
-    AimHeight, AxisCrossing, BenchResult, Case, Headline, HeadlineUnit, ShotTimes, SituationTrial, SituationsConfig,
-    SituationsResult, TimeOrigin, Variant,
+    AimHeight, AxisCrossing, BenchResult, Case, Headline, HeadlineUnit, SituationTrial, SituationsConfig,
+    SituationsResult, Variant,
 };
 use crate::arena::Arena;
 use crate::chance::Chance;
@@ -91,19 +91,21 @@ impl Program for Situations {
         let Some(planned) = self.ahead.pop_front() else { return };
         let hit = seen.first_hit();
         let until_hit = |from: Option<f64>| Some(((hit?.0 - from?) * 1e3).max(0.0) as f32);
-        let count = |what: Struck| seen.shots.iter().filter(|shot| shot.hit == what).count() as u32;
+        // Dans tous ces essais, la main simulée ou la cible amène l'une sur l'autre.
+        let arrival = seen.reached_at().unwrap_or(seen.signal);
+        let missed = seen.shots.iter().filter(|shot| shot.hit.is_none());
+        let missed_ms: Vec<f32> = missed.map(|shot| ((shot.at - arrival) * 1e3) as f32).collect();
         let crosses = matches!(planned.case, Case::Sweep | Case::SweepRamp | Case::FlickThrough);
         self.done.push(SituationTrial {
             case: planned.case,
             variant: planned.variant,
-            success: matches!(seen.shots.first(), Some(shot) if matches!(shot.hit, Struck::Target(_))),
+            success: seen.shots.first().is_some_and(|shot| shot.hit.is_some()),
             hit: hit.map(|(_, zone)| zone),
             seen_to_hit_ms: until_hit(seen.seen_at),
             on_to_hit_ms: until_hit(seen.reached_at()),
             shots: seen.shots.len() as u32,
-            missed: count(Struck::Nobody),
-            missed_ms: missed(seen),
-            wrong_target: count(Struck::SomeoneElse),
+            missed: missed_ms.len() as u32,
+            missed_ms,
             crossing: seen.axis.filter(|_| crosses).map(|(at, speed)| AxisCrossing {
                 speed: speed as f32,
                 half_width_ms: (planned.half_width / speed * 1e3) as f32,
@@ -130,17 +132,6 @@ impl Program for Situations {
         let result = SituationsResult { trials: self.done.clone() };
         (BenchResult::Situations(result), Headline { value: share, unit: HeadlineUnit::Share })
     }
-}
-
-/// L'instant des balles qui n'ont touché personne, compté comme les autres délais de l'essai.
-fn missed(seen: &Observation) -> ShotTimes {
-    let (since, zero) = match (seen.reached_at(), seen.seen_at) {
-        (Some(reached_at), _) => (TimeOrigin::OnTarget, reached_at),
-        (None, Some(seen_at)) => (TimeOrigin::Seen, seen_at),
-        (None, None) => (TimeOrigin::Signal, seen.signal),
-    };
-    let lost = seen.shots.iter().filter(|shot| shot.hit == Struck::Nobody);
-    ShotTimes { since, at: lost.map(|shot| ((shot.at - zero) * 1e3) as f32).collect() }
 }
 
 /// Le torse de la cible : la hauteur de sa poitrine, et sa demi-largeur là, en mètres.

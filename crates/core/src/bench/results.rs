@@ -83,7 +83,7 @@ pub struct Headline {
 #[serde(rename_all = "camelCase")]
 #[ts(export_to = "types.ts")]
 pub enum HeadlineUnit {
-    /// Vitesse limite, en m/s : plus c'est haut, mieux c'est.
+    /// Vitesse limite, en m/s : plus c'est haut, mieux c'est. Zéro : aucun passage n'a réussi, à aucune vitesse.
     MetresPerSecond,
     /// Part de réussite, de 0 à 1 : plus c'est haut, mieux c'est.
     Share,
@@ -105,8 +105,8 @@ pub struct CrossingResult {
 pub struct CrossingSeries {
     pub height: AimHeight,
     pub distance: f32,
-    /// Vitesse à laquelle un passage sur deux réussit (absente à vitesse fixe). Elle ne sort pas des vitesses essayées :
-    /// égale à la plus lente ou à la plus rapide, elle peut être au-delà.
+    /// Vitesse à laquelle un passage sur deux réussit. Absente à vitesse fixe, et quand aucun passage n'a réussi. Elle ne sort
+    /// pas des vitesses essayées : égale à la plus lente ou à la plus rapide, elle peut être au-delà.
     pub limit: Option<Estimate>,
     /// Demi-longueur du trajet : la cible va de `-reach` à `+reach`, ou l'inverse. Toutes les positions sont vues du
     /// joueur, dans quelque sens qu'elle aille : négatives à gauche du réticule, positives à droite.
@@ -135,10 +135,14 @@ pub struct CrossingPass {
     /// Où était la cible quand le réticule était sur elle : un morceau par partie du corps qui passe dessous (un bras, le
     /// torse, l'autre bras), de gauche à droite.
     pub on_target: Vec<Span>,
-    /// Où elle était sur les images que le programme a signalées à raison.
+    /// Où elle était sur les images du passage que le programme a signalées et où le réticule était sur elle.
     pub seen: Vec<Span>,
-    /// Où elle était sur celles qu'il a signalées à tort.
-    pub false_marks: Vec<f32>,
+    /// Où elle était sur celles qu'il a signalées et où le réticule était à côté.
+    pub beside: Vec<Span>,
+    /// Combien d'images il a signalées à raison : le réticule était sur elle.
+    pub right_marks: u32,
+    /// Combien à tort : elle était à plus d'une largeur de corps du réticule. Un peu à côté, ce n'est ni l'un ni l'autre.
+    pub wrong_marks: u32,
     pub shots: Vec<CrossingShot>,
     /// Du début du passage sous le réticule au premier signalement juste.
     pub first_mark_ms: Option<f32>,
@@ -187,40 +191,12 @@ pub struct SituationTrial {
     /// De l'instant où le réticule arrive sur elle à cette balle.
     pub on_to_hit_ms: Option<f32>,
     pub shots: u32,
-    /// Balles qui n'ont touché personne.
+    /// Balles qui ne l'ont pas touchée.
     pub missed: u32,
-    /// L'instant de chaque balle qui n'a touché personne.
-    pub missed_ms: ShotTimes,
-    /// Balles qui ont touché quelqu'un d'autre.
-    pub wrong_target: u32,
+    /// L'instant de chacune, compté depuis l'arrivée du réticule sur la cible. Négatif : elle est partie avant.
+    pub missed_ms: Vec<f32>,
     /// Quand le réticule traverse la cible : son passage sur l'axe du corps.
     pub crossing: Option<AxisCrossing>,
-}
-
-/// Des balles dans le temps d'un essai.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export_to = "types.ts")]
-pub struct ShotTimes {
-    /// L'instant zéro de cet essai : l'arrivée du réticule sur la cible (`onTarget`) ; s'il n'y est jamais arrivé, le moment
-    /// où elle est devenue visible (`seen`) ; si elle ne l'a jamais été, le signal (`signal`).
-    pub since: TimeOrigin,
-    /// Millisecondes écoulées depuis cet instant, une valeur par balle, dans l'ordre. Négative : la balle est partie avant.
-    pub at: Vec<f32>,
-}
-
-/// L'instant à partir duquel on compte.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export_to = "types.ts")]
-pub enum TimeOrigin {
-    /// Le réticule arrive sur la cible, ou y était déjà au signal. C'est l'origine de `on_to_hit_ms`.
-    OnTarget,
-    /// La cible devient visible. C'est l'origine de `seen_to_hit_ms`.
-    Seen,
-    /// L'essai commence pour de bon : la cible sort ou apparaît, ou la main part. Seul un programme qui tourne la vue peut
-    /// ne jamais voir la cible.
-    Signal,
 }
 
 /// Ce qui change d'un essai à l'autre dans une même situation.

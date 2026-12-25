@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use glam::{Quat, Vec2, Vec3};
 
+use crate::bench::AimHeight;
 use crate::hit::{FULL_HEALTH, Zone};
 use crate::motion::Motion;
 use crate::shape::Shape;
@@ -132,6 +133,11 @@ impl Target {
     pub(crate) fn to_world(&self) -> impl Fn(Vec3) -> Vec3 {
         let (position, turn) = (self.position, Quat::from_rotation_y(self.yaw));
         move |point| position + turn * point
+    }
+
+    /// Où viser, dans le monde, pour la toucher à cette hauteur.
+    pub(crate) fn aim_point(&self, height: AimHeight) -> Vec3 {
+        self.to_world()(self.shape.aim_point(height))
     }
 
     pub(crate) fn touchable(&self) -> bool {

@@ -4,9 +4,9 @@ use std::sync::Arc;
 
 use glam::Vec3;
 
-use super::limit::LimitSearch;
+use super::limit::{Judged, LimitSearch, Track};
 use super::runner::{Program, Tally};
-use super::trial::{Look, Mark, Observation, Route, Struck, Trial};
+use super::trial::{Look, Mark, Observation, Route, Trial};
 use super::{
     AimHeight, BenchResult, CrossingConfig, CrossingPass, CrossingResult, CrossingSeries, CrossingShot, CrossingSpeeds,
     CrossingSuccess, Headline, HeadlineUnit, Span,
@@ -39,6 +39,7 @@ pub(super) struct Crossing {
     /// Les séries à jouer après celle en cours.
     ahead: Vec<(AimHeight, f32)>,
     series: Vec<CrossingSeries>,
+    /// La recherche de la limite, à partir du premier passage de la série en cours.
     search: Option<LimitSearch>,
     /// Où est la cible quand le réticule est sur elle, de gauche à droite, dans la série en cours.
     spans: Vec<Span>,
@@ -53,12 +54,8 @@ impl Crossing {
             .flat_map(|height| config.distances.iter().map(|distance| (*height, *distance)))
             .collect();
         ahead.reverse();
-        let search = match config.speeds {
-            CrossingSpeeds::Limit { slowest, fastest, .. } => Some(LimitSearch::new(slowest, fastest)),
-            CrossingSpeeds::Fixed { .. } => None,
-        };
         let mut crossing =
-            Self { config, shape, ahead, series: Vec::new(), search, spans: Vec::new(), rightwards: true };
+            Self { config, shape, ahead, series: Vec::new(), search: None, spans: Vec::new(), rightwards: true };
         crossing.open_series();
         crossing
     }
@@ -67,12 +64,15 @@ impl Crossing {
         self.config.speeds.passes() as usize
     }
 
-    fn speed(&self) -> f32 {
-        match (&self.search, self.config.speeds.clone()) {
-            (Some(search), _) => search.speed(),
-            (None, CrossingSpeeds::Fixed { speed, .. }) => speed,
-            (None, CrossingSpeeds::Limit { slowest, .. }) => slowest,
-        }
+    /// La vitesse du prochain passage. Une nouvelle série cherche sa limite de zéro : ce n'est plus le même corps.
+    fn speed(&mut self) -> f32 {
+        let (slowest, fastest) = match self.config.speeds {
+            CrossingSpeeds::Fixed { speed, .. } => return speed,
+            CrossingSpeeds::Limit { slowest, fastest, .. } => (slowest, fastest),
+        };
+        let body = [self.rightwards, !self.rightwards].map(|rightwards| track(&self.spans, rightwards));
+        let judged = if self.config.success == CrossingSuccess::Seen { Judged::Marks } else { Judged::Shots };
+        self.search.get_or_insert_with(|| LimitSearch::new(slowest, fastest, &body, judged)).speed()
     }
 
     fn open_series(&mut self) -> bool {
@@ -80,7 +80,7 @@ impl Crossing {
         let reach = WIDTHS * 2.0 * self.shape.half_width();
         let series = CrossingSeries { height, distance, limit: None, reach, passes: Vec::new() };
         self.spans = spans(&self.shape, pitch(&self.shape, height, distance), distance, reach);
-        self.search = self.search.as_ref().map(LimitSearch::afresh);
+        self.search = None;
         self.series.push(series);
         true
     }
@@ -135,18 +135,25 @@ impl Program for Crossing {
         let shots: Vec<CrossingShot> = seen
             .shots
             .iter()
-            .map(|shot| CrossingShot {
-                at: at(shot.at),
-                delay_ms: since_arrival(shot.at),
-                hit: if let Struck::Target(zone) = shot.hit { Some(zone) } else { None },
-            })
+            .map(|shot| CrossingShot { at: at(shot.at), delay_ms: since_arrival(shot.at), hit: shot.hit })
             .collect();
-        let (right, wrong): (Vec<Mark>, Vec<Mark>) = seen.marks.iter().partition(|mark| mark.right);
+        let (right, beside): (Vec<Mark>, Vec<Mark>) = seen.marks.iter().partition(|mark| mark.right);
+        // À côté du corps, il y a le vide sous un bras, et tous les détecteurs honnêtes : l'un donne le cadre qui entoure la
+        // personne, l'autre déborde de quelques pixels. À tort, c'est quand elle n'était pas là.
+        let width = 2.0 * self.shape.half_width();
+        let wrong = beside.iter().filter(|mark| at(mark.shown_at).abs() > width).count();
         let first_mark = right.iter().map(|mark| mark.received_at).reduce(f64::min);
 
         let hits = shots.iter().filter(|shot| shot.hit.is_some()).count();
+        // De combien une balle seule est en retard ne se sait que si elle est partie après le premier contact.
+        let walked = match shots[..] {
+            [CrossingShot { delay_ms: Some(delay), .. }] if delay > 0.0 => Some(f64::from(delay * speed) / 1e3),
+            _ => None,
+        };
         let success = match self.config.success {
-            CrossingSuccess::Seen => first_mark.is_some(),
+            // Le trajet fait quatre largeurs de corps, dont la moitié à plus d'une largeur du réticule : qui signale tout a tort
+            // au moins deux fois pour chaque fois où il a raison.
+            CrossingSuccess::Seen => wrong < right.len(),
             CrossingSuccess::Hit => hits > 0,
             CrossingSuccess::OneBullet => hits == 1 && shots.len() == 1,
         };
@@ -156,14 +163,17 @@ impl Program for Crossing {
             rightwards: self.rightwards,
             success,
             on_target: self.spans.clone(),
-            seen: seen_spans(&right, &self.spans, at),
-            false_marks: wrong.iter().map(|mark| at(mark.shown_at)).collect(),
+            seen: runs_of(&right, at, |place| nearest_part(place, &self.spans)),
+            beside: runs_of(&beside, at, |place| self.spans.iter().filter(|span| span.to < place).count()),
+            right_marks: right.len() as u32,
+            wrong_marks: wrong as u32,
             shots,
             first_mark_ms: first_mark.and_then(since_arrival),
         });
         if let Some(search) = &mut self.search {
-            search.learn(success);
-            series.limit = Some(search.estimate());
+            search.learn(success, walked);
+            // Sans aucune réussite, il n'y a pas de limite à donner : elle serait celle du calcul, pas la sienne.
+            series.limit = series.passes.iter().any(|pass| pass.success).then(|| search.estimate());
         }
         self.rightwards = !self.rightwards;
     }
@@ -194,28 +204,51 @@ impl Program for Crossing {
     fn result(&self) -> (BenchResult, Headline) {
         let series: Vec<CrossingSeries> =
             self.series.iter().filter(|series| !series.passes.is_empty()).cloned().collect();
-        let limits: Vec<f64> = series.iter().filter_map(|series| Some(f64::from(series.limit?.value).ln())).collect();
-        let headline = if limits.is_empty() {
-            let passes = series.iter().flat_map(|series| &series.passes);
-            let share = passes.clone().filter(|pass| pass.success).count() as f64 / passes.count().max(1) as f64;
-            Headline { value: share, unit: HeadlineUnit::Share }
-        } else {
-            let mean = limits.iter().sum::<f64>() / limits.len() as f64;
-            Headline { value: mean.exp(), unit: HeadlineUnit::MetresPerSecond }
+        let passes = series.iter().flat_map(|series| &series.passes);
+        let succeeded = passes.clone().filter(|pass| pass.success).count();
+        let headline = match self.config.speeds {
+            CrossingSpeeds::Fixed { .. } => {
+                Headline { value: succeeded as f64 / passes.count().max(1) as f64, unit: HeadlineUnit::Share }
+            }
+            CrossingSpeeds::Limit { .. } if succeeded == 0 => {
+                Headline { value: 0.0, unit: HeadlineUnit::MetresPerSecond }
+            }
+            // Une série où rien n'a réussi compte pour la vitesse la plus lente : l'oublier rendrait meilleur qui la rate.
+            CrossingSpeeds::Limit { slowest, .. } => {
+                let limits = series.iter().map(|series| series.limit.map_or(slowest, |limit| limit.value));
+                let mean = limits.map(|limit| f64::from(limit).ln()).sum::<f64>() / series.len() as f64;
+                Headline { value: mean.exp(), unit: HeadlineUnit::MetresPerSecond }
+            }
         };
         (BenchResult::Crossing(CrossingResult { series }), headline)
     }
 }
 
-/// Où était la cible sur les images signalées à raison, de gauche à droite. Des signalements qui se suivent font un seul
-/// morceau, tant que c'est la même partie du corps qui passe et qu'il n'en manque pas : le programme ne regarde pas toutes
-/// les images, mais il en regarde à peu près tant par seconde, et un trou deux fois plus long que d'habitude veut dire
-/// qu'il ne l'a plus vue.
-fn seen_spans(marks: &[Mark], body: &[Span], at: impl Fn(f64) -> f32) -> Vec<Span> {
-    let part = |place: f32| {
-        let away = |span: &Span| (span.from - place).max(place - span.to);
-        (0..body.len()).min_by(|a, b| away(&body[*a]).total_cmp(&away(&body[*b])))
+/// Les mêmes morceaux dans l'ordre où ils passent, en mètres parcourus depuis le premier contact.
+fn track(spans: &[Span], rightwards: bool) -> Track {
+    let ends = spans.first().zip(spans.last());
+    let Some((left, right)) = ends.map(|(first, last)| (f64::from(first.from), f64::from(last.to))) else {
+        return Track::new();
     };
+    let places = spans.iter().map(|span| (f64::from(span.from), f64::from(span.to)));
+    if rightwards {
+        places.map(|(from, to)| (from - left, to - left)).collect()
+    } else {
+        places.rev().map(|(from, to)| (right - to, right - from)).collect()
+    }
+}
+
+/// Le morceau du corps le plus proche de cette place.
+fn nearest_part(place: f32, body: &[Span]) -> usize {
+    let away = |span: &Span| (span.from - place).max(place - span.to);
+    (0..body.len()).min_by(|a, b| away(&body[*a]).total_cmp(&away(&body[*b]))).unwrap_or(0)
+}
+
+/// Où était la cible sur ces images signalées, de gauche à droite. Des signalements qui se suivent font un seul morceau, tant
+/// que le réticule reste au même endroit du corps (`part`) et qu'il n'en manque pas : le programme ne regarde pas toutes les
+/// images, mais il en regarde à peu près tant par seconde, et un trou deux fois plus long que d'habitude veut dire qu'il
+/// s'est tu.
+fn runs_of(marks: &[Mark], at: impl Fn(f64) -> f32, part: impl Fn(f32) -> usize) -> Vec<Span> {
     let marks: Vec<(f64, f32)> = marks.iter().map(|mark| (mark.shown_at, at(mark.shown_at))).collect();
     let mut gaps: Vec<f64> =
         marks.windows(2).filter(|pair| part(pair[0].1) == part(pair[1].1)).map(|pair| pair[1].0 - pair[0].0).collect();

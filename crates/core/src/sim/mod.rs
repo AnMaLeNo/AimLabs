@@ -250,17 +250,19 @@ impl Sim {
                 continue;
             }
 
-            if bench.is_some_and(|at| at <= next) {
+            // Un tir prévu passe avant tout ce qui arrive au même instant : la main du joueur simulé, qui bouge une fois par
+            // milliseconde, lui prendrait la cible.
+            if planned == Some(next) {
+                self.fire_as_planned();
+            } else if bench.is_some_and(|at| at <= next) {
                 let bench = self.bench.as_mut();
-                if bench.is_some_and(|bench| bench.run(&mut self.world, degrees_per_count)) {
+                if bench.is_some_and(|bench| bench.run(&mut self.world)) {
                     self.end_bench(None);
                 }
             } else if command == Some(next) {
                 if let Some(timed) = commands.next() {
                     self.obey(timed.command);
                 }
-            } else if planned == Some(next) {
-                self.fire_as_planned();
             } else if burst == Some(next) {
                 self.shoot(Shooter::Player);
             } else if rise.is_some_and(|at| at <= next) {

@@ -8,7 +8,6 @@ use super::{ARENA_RESPAWN, Event, Held, Pressed, RESPAWN, Shooter, Shot, Sim};
 use crate::bench::{BenchPlayer, Running};
 use crate::bot::BotCommand;
 use crate::hit::Zone;
-use crate::player::Stance;
 use crate::scene::{Down, Hit, LastHit};
 use crate::settings::Stage;
 use crate::view::angles_of;
@@ -58,6 +57,11 @@ impl Sim {
         }
     }
 
+    /// Pas pendant une épreuve où la vue est à quelqu'un d'autre : on y juge s'il tire au bon moment, pas s'il vise.
+    fn bot_may_look(&self) -> bool {
+        self.armed() && self.settings.rules.look && !self.bench.as_ref().is_some_and(Running::holds_view)
+    }
+
     fn bot_may_fire(&self) -> bool {
         self.armed() && self.settings.rules.fire && !self.bench.as_ref().is_some_and(Running::unarmed)
     }
@@ -65,9 +69,7 @@ impl Sim {
     pub(super) fn obey(&mut self, command: BotCommand) {
         self.commands.received += 1;
         let allowed = match command {
-            BotCommand::Turn { .. } | BotCommand::AimAt { .. } => {
-                self.armed() && self.settings.rules.look && self.world.player.stance != Stance::Locked
-            }
+            BotCommand::Turn { .. } | BotCommand::AimAt { .. } => self.bot_may_look(),
             BotCommand::Fire | BotCommand::FireAt { .. } | BotCommand::HoldFire => self.bot_may_fire(),
             BotCommand::Mark { .. } => self.armed(),
         };
@@ -96,8 +98,11 @@ impl Sim {
             }
             BotCommand::HoldFire => self.world.gun.planned = None,
             BotCommand::Mark { frame } => {
-                let frame = self.frames.get(frame)?;
-                if let Some(bench) = &mut self.bench {
+                let frame = self.frames.get_mut(frame)?;
+                // Une image ne se signale qu'une fois.
+                if !std::mem::replace(&mut frame.marked, true)
+                    && let Some(bench) = &mut self.bench
+                {
                     bench.marked(frame, self.world.now);
                 }
             }
