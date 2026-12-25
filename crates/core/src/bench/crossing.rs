@@ -14,7 +14,6 @@ use super::{
 use crate::control::BenchStep;
 use crate::motion::Motion;
 use crate::player::EYE_HEIGHT;
-use crate::roster::Weapon;
 use crate::scene::Target;
 use crate::shape::Shape;
 use crate::view::View;
@@ -26,6 +25,10 @@ const PAUSE: f64 = 0.3;
 /// Secondes laissées quand la distance ou la hauteur change.
 const NEW_SERIES: f64 = 1.0;
 
+/// La vitesse limite qu'on suppose tant qu'on n'a rien mesuré, en m/s : celle d'un programme qui tire 20 ms après que la
+/// cible est arrivée sous le réticule.
+const LIKELY_LIMIT: f32 = 25.0;
+
 /// Pas du balayage qui cherche où le réticule touche la cible, en mètres.
 const SCAN: f32 = 0.005;
 
@@ -33,8 +36,6 @@ const SCAN: f32 = 0.005;
 pub(super) struct Crossing {
     config: CrossingConfig,
     shape: Arc<Shape>,
-    /// Temps de réarmement, en secondes.
-    rearming: f64,
     /// Les séries à jouer après celle en cours.
     ahead: Vec<(AimHeight, f32)>,
     series: Vec<CrossingSeries>,
@@ -45,7 +46,7 @@ pub(super) struct Crossing {
 }
 
 impl Crossing {
-    pub fn new(config: CrossingConfig, shape: Arc<Shape>, weapon: Weapon) -> Self {
+    pub fn new(config: CrossingConfig, shape: Arc<Shape>) -> Self {
         let mut ahead: Vec<(AimHeight, f32)> = config
             .heights
             .iter()
@@ -56,17 +57,14 @@ impl Crossing {
             CrossingSpeeds::Limit { slowest, fastest, .. } => Some(LimitSearch::new(slowest, fastest)),
             CrossingSpeeds::Fixed { .. } => None,
         };
-        let rearming = if config.success == CrossingSuccess::Seen { 0.0 } else { weapon.rearming() };
         let mut crossing =
-            Self { config, shape, rearming, ahead, series: Vec::new(), search, spans: Vec::new(), rightwards: true };
+            Self { config, shape, ahead, series: Vec::new(), search, spans: Vec::new(), rightwards: true };
         crossing.open_series();
         crossing
     }
 
     fn passes(&self) -> usize {
-        match self.config.speeds {
-            CrossingSpeeds::Limit { passes, .. } | CrossingSpeeds::Fixed { passes, .. } => passes as usize,
-        }
+        self.config.speeds.passes() as usize
     }
 
     fn speed(&self) -> f32 {
@@ -171,21 +169,26 @@ impl Program for Crossing {
     }
 
     fn tally(&self) -> Tally {
-        let passes = self.passes();
         let made = self.series.iter().flat_map(|series| &series.passes);
-        let done = made.clone().count();
-        let current = self.series.last();
-        // On suppose que la suite se jouera à la vitesse limite que l'on croit connaître.
-        let speed = current.and_then(|series| series.limit).map_or(self.speed(), |limit| limit.value);
-        let reach = current.map_or(1.0, |series| series.reach);
-        let pass = (f64::from(2.0 * reach / speed) + PAUSE).max(self.rearming);
-        let total = passes * (self.series.len() + self.ahead.len());
-        Tally {
-            done: done as u32,
-            succeeded: made.filter(|pass| pass.success).count() as u32,
-            total: total as u32,
-            remaining: (total - done) as f64 * pass + self.ahead.len() as f64 * NEW_SERIES,
-        }
+        Tally { done: made.clone().count() as u32, succeeded: made.filter(|pass| pass.success).count() as u32 }
+    }
+
+    fn remaining(&self, rearming: f64) -> f64 {
+        let series = self.series.len() + self.ahead.len();
+        let started = self.series.iter().filter(|series| !series.passes.is_empty()).count();
+        let passes = self.passes() * series - self.tally().done as usize;
+        // La recherche se joue surtout autour de la limite : la dernière mesurée, ou celle qu'on suppose.
+        let speed = match self.config.speeds {
+            CrossingSpeeds::Fixed { speed, .. } => speed,
+            CrossingSpeeds::Limit { slowest, fastest, .. } => {
+                let known = self.series.iter().rev().find_map(|series| series.limit);
+                known.map_or(LIKELY_LIMIT.clamp(slowest, fastest), |limit| limit.value)
+            }
+        };
+        let seconds = self.series.last().map_or(0.0, |series| f64::from(2.0 * series.reach / speed));
+        // La balle part au milieu du passage, et le suivant attend que l'arme soit réarmée.
+        let pass = (seconds + PAUSE).max(seconds / 2.0 + rearming);
+        passes as f64 * pass + (series - started) as f64 * NEW_SERIES
     }
 
     fn result(&self) -> (BenchResult, Headline) {

@@ -1,3 +1,54 @@
 //! Le labo : l'interface web du jeu, les programmes de visée qu'il lance, les résultats qu'il garde.
+//!
+//! ```no_run
+//! # use std::sync::Arc;
+//! # use aimlabs_lab::{Game, Lab, LabError, LabOptions};
+//! # fn start(options: LabOptions, game: Arc<dyn Game>) -> Result<(), LabError> {
+//! let lab = Lab::open(options)?;
+//! let settings = lab.settings();
+//! let served = lab.serve()?;
+//! println!("L'interface est sur {}", served.url);
+//! lab.attach_game(game);
+//! // … la partie …
+//! lab.detach_game();
+//! # Ok(())
+//! # } // `lab` disparaît : les programmes lancés s'arrêtent, tout est écrit.
+//! ```
+//!
+//! Tout tourne dans les fils du labo. Ce que le jeu lui demande pendant la partie (`save_settings`, `save_run`, `record`,
+//! `log`, `attach_game`, `detach_game`) rend la main sans attendre ni le disque ni le réseau.
 
 pub mod api;
+
+mod audience;
+mod bots;
+mod detector;
+mod disk;
+mod error;
+mod game;
+mod id;
+mod journal;
+mod lab;
+mod live;
+mod news;
+mod process;
+mod runs;
+mod server;
+mod sessions;
+mod viewer;
+mod vision;
+mod writer;
+
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+pub use axum::body::Bytes;
+
+pub use detector::{ModelHeader, TrainingProgress};
+pub use game::{Game, Reply, VisionFrame};
+pub use lab::{Catalog, DEFAULT_PORT, Lab, LabError, LabOptions, Served};
+pub use server::network_addresses;
+
+/// Un verrou dont le porteur a paniqué garde des données lisibles : le labo continue.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}

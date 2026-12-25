@@ -4,6 +4,7 @@
 use std::path::Path;
 
 use aimlabs_core::behavior::{BehaviorReport, Reference, SessionSummary};
+use aimlabs_core::bench::BenchPlan;
 use aimlabs_core::control::GameCommand;
 use aimlabs_core::run::Run;
 use aimlabs_lab::api::{DetectorOverview, LabInfo, LiveMessage, ReferenceChoice, Refusal, TrainingRequest, VisionMeta};
@@ -21,6 +22,7 @@ fn the_front_has_the_current_types() {
         LiveMessage,
         VisionMeta,
         GameCommand,
+        BenchPlan,
         Run,
         SessionSummary,
         BehaviorReport,

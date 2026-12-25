@@ -4,12 +4,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::Path;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::Duration;
 
 use image::ImageFormat;
 use image::imageops::FilterType;
+use ureq::tls::TlsConfig;
 
 use crate::catalog::{Agent, Catalog, Material, Weapon};
 use crate::resolve::{self, Palette, Source};
@@ -340,7 +342,10 @@ pub struct KingdomArchives {
 
 impl KingdomArchives {
     pub fn new() -> Self {
+        let tls =
+            TlsConfig::builder().unversioned_rustls_crypto_provider(Arc::new(rustls_graviola::default_provider()));
         let config = ureq::Agent::config_builder()
+            .tls_config(tls.build())
             .user_agent("aimlabs-assets")
             .http_status_as_error(false)
             .timeout_connect(Some(Duration::from_secs(15)))

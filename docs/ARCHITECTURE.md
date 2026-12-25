@@ -47,7 +47,7 @@ AimLabs est un FPS dont le vrai jeu est d'écrire sa propre aide à la visée. L
 
 **Le GPU ne rapatrie que ce qu'on regarde.** Le bot demande un rectangle au milieu de l'écran ; le jeu le découpe (et le réduit si on veut) sur la carte graphique, puis lit ce petit tampon seul.
 
-**Un seul pont, local ou distant.** Le bot se connecte en TCP. Sur la même machine l'image arrive brute, à travers le réseau en JPEG ; son code ne change pas.
+**Un seul pont, local ou distant.** Le bot se connecte en TCP. Sur la même machine l'image arrive brute ; à travers le réseau, en bandes QOI sans perte, envoyées au fil de l'encodage : le bot voit les pixels exacts, et c'est plus rapide que le JPEG. Son code ne change pas.
 
 **Tirer à un instant, pas « maintenant ».** Un bot peut demander « tire 6,2 ms après ce que montrait cette image » (`FireAt`). Le jeu exécute à l'instant dit : la gigue du réseau ne fait plus rater un tir bien calculé.
 

@@ -14,7 +14,9 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-ureq = "3.6"
+# Le chiffrement par défaut de rustls est en C ; celui-ci ne demande aucun compilateur C.
+rustls-graviola = "0.4"
+ureq = { version = "3.6", default-features = false, features = ["gzip", "rustls-no-provider", "rustls-webpki-roots"] }
 webp-lossy = { version = "0.2", features = ["vp8l"] }
 
 [dev-dependencies]

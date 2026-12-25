@@ -6,6 +6,7 @@ use std::collections::VecDeque;
 use aimlabs_core::bench::{
     AimConfig, AimHeight, AimResult, BenchConfig, BenchOutcome, BenchPlayer, BenchResult, Case, CrossingConfig,
     CrossingPass, CrossingResult, CrossingSpeeds, CrossingSuccess, HeadlineUnit, SituationTrial, SituationsConfig,
+    TimeOrigin,
 };
 use aimlabs_core::bot::{BotCommand, ImageGeometry, TimedCommand};
 use aimlabs_core::control::{BenchStep, GameCommand};
@@ -337,6 +338,52 @@ fn spraying_is_not_success() {
     assert!(situations(&outcome).iter().all(|trial| trial.hit.is_some() && trial.missed > 0 && !trial.success));
 }
 
+/// Une balle perdue se date comme celle qui touche : de l'arrivée du réticule sur la cible.
+#[test]
+fn a_lost_bullet_is_dated_from_the_arrival_on_the_target() {
+    let config = SituationsConfig { cases: vec![Case::Sweep], ..SituationsConfig::default() };
+    let outcome = play(1000.0, BenchConfig::Situations(config), false, trigger(0.015));
+    let lost: Vec<_> = situations(&outcome).iter().filter(|trial| trial.missed > 0).collect();
+    assert!(lost.len() >= 2, "à 600°/s, la cible est passée en moins de 15 ms");
+    for trial in lost {
+        assert_eq!(trial.missed_ms.since, TimeOrigin::OnTarget);
+        assert!(matches!(trial.missed_ms.at[..], [at] if (14.9..16.2).contains(&at)), "{trial:?}");
+    }
+
+    // Qui tire sans arrêt en perd avant l'arrivée, et encore après, quand la cible s'en va.
+    let config = SituationsConfig { cases: vec![Case::PeekHeld], ..SituationsConfig::default() };
+    let outcome = play(120.0, BenchConfig::Situations(config), false, |_, _| vec![(0.0, BotCommand::Fire)]);
+    for trial in situations(&outcome) {
+        let (since, at) = (trial.missed_ms.since, &trial.missed_ms.at);
+        assert_eq!((since, at.len()), (TimeOrigin::OnTarget, trial.missed as usize));
+        assert!(at[0] < 0.0 && at[at.len() - 1] > trial.on_to_hit_ms.unwrap(), "{trial:?}");
+        assert!(at.windows(2).all(|pair| pair[1] - pair[0] > 1e3 / 9.75 - 0.1), "dans l'ordre, à la cadence du Vandal");
+    }
+}
+
+/// Quand le réticule n'arrive jamais sur la cible, le résultat dit de quel autre instant il date les balles.
+#[test]
+fn a_bullet_shot_with_the_back_turned_says_what_it_is_dated_from() {
+    let config =
+        SituationsConfig { cases: vec![Case::PeekHeld, Case::Sweep], trials: 2, ..SituationsConfig::default() };
+    let mut front = None;
+    let outcome = play(240.0, BenchConfig::Situations(config), false, |sim, _| {
+        let yaw = sim.view().yaw.to_degrees();
+        // Il tourne le dos à ce qu'il regardait en commençant l'épreuve, et tire.
+        let ahead = *front.get_or_insert(yaw);
+        let turned = (yaw - ahead).rem_euclid(360.0);
+        vec![(0.0, BotCommand::Turn { right: turned - 180.0, up: 0.0 }), (0.0, BotCommand::Fire)]
+    });
+    let origins: Vec<_> = situations(&outcome).iter().map(|trial| (trial.case, trial.missed_ms.since)).collect();
+    // Au bord d'un mur, la cible sort dans son dos : elle n'a jamais été à l'écran. Celle qu'on balaie y était d'abord.
+    let (never, first) = ((Case::PeekHeld, TimeOrigin::Signal), (Case::Sweep, TimeOrigin::Seen));
+    assert_eq!(origins, [never, never, first, first]);
+    for trial in situations(&outcome) {
+        assert_eq!((trial.seen_to_hit_ms, trial.on_to_hit_ms), (None, None));
+        assert!(trial.missed > 0 && trial.missed_ms.at.len() == trial.missed as usize, "{trial:?}");
+    }
+}
+
 /// Un programme qui vise la première personne venue se trompe quand il y en a deux.
 #[test]
 fn shooting_someone_else_is_counted() {
@@ -519,8 +566,9 @@ fn what_was_measured_before_an_interruption_is_kept() {
     let (mut sim, now) = start();
     let snapshot = sim.bench().unwrap();
     assert!((snapshot.progress - 0.15).abs() < 1e-6);
-    // Dix-sept passages de 0,16 s, espacés de 0,3 s, ou de 1,67 s si l'Operator doit se réarmer.
-    assert!((5.0..30.0).contains(&snapshot.remaining_seconds.unwrap()), "{snapshot:?}");
+    // Dix-sept passages de 3,12 m à 10 m/s : la balle part au milieu, puis l'Operator met 1,67 s à se réarmer.
+    let expected = 17.0 * (3.12 / 10.0 / 2.0 + 1.0 / 0.6);
+    assert!((snapshot.remaining_seconds.unwrap() - expected).abs() < 0.1, "{snapshot:?}");
     sim.apply(GameCommand::StopBench).unwrap();
     let outcome = finished(&sim.step(step(now + 0.1))).expect("trois passages ont été mesurés");
     assert!(outcome.interrupted && passes(&outcome).len() == 3);
@@ -576,4 +624,77 @@ fn the_view_is_locked_during_a_crossing() {
     assert!(report.events.iter().any(|event| matches!(event, Event::Shot(_))));
     assert_eq!(sim.view(), view);
     assert_eq!((sim.commands().received, sim.commands().refused), (2, 1));
+}
+
+// ---------------------------------------------------------------------------------------------- ce qu'on annonce
+
+/// Ce qu'on annonce avant de lancer une épreuve est ce qui se joue ensuite : autant d'essais, à peu près aussi longtemps.
+#[test]
+fn the_plan_tells_what_will_be_played() {
+    let close = |bench: &BenchConfig, outcome: BenchOutcome, margin: f32| {
+        let plan = bench.plan().unwrap();
+        let played = match &outcome.result {
+            BenchResult::Crossing(result) => result.series.iter().map(|series| series.passes.len()).sum(),
+            BenchResult::Situations(result) => result.trials.len(),
+            BenchResult::Aim(result) => result.acquisitions.len() + result.tracking.len(),
+        };
+        assert_eq!(plan.trials as usize, played);
+        let ratio = outcome.seconds / plan.seconds;
+        assert!((ratio - 1.0).abs() < margin, "{plan:?}, et {} s jouées", outcome.seconds);
+    };
+    let crossing = BenchConfig::Crossing(CrossingConfig::default());
+    close(&crossing, play(240.0, crossing.clone(), false, trigger(0.020)), 0.02);
+    let steady = fixed(CrossingSuccess::Hit, AimHeight::Chest, 20, 4.0);
+    close(&steady, play(240.0, steady.clone(), false, trigger(0.020)), 0.03);
+    let situations = BenchConfig::Situations(SituationsConfig::default());
+    close(&situations, play(240.0, situations.clone(), false, trigger(0.015)), 0.001);
+    // L'essai suivant attend que l'Operator soit réarmé.
+    let slow = BenchConfig::Situations(SituationsConfig { weapon: "operator".into(), ..SituationsConfig::default() });
+    close(&slow, play(240.0, slow.clone(), false, trigger(0.015)), 0.1);
+    let aim = BenchConfig::Aim(AimConfig::default());
+    close(&aim, play(240.0, aim.clone(), false, whole_screen(aimer(0.150))), 0.15);
+}
+
+/// Les réglages ne disent que le nom de l'arme : qui en connaît la cadence obtient la vraie durée.
+#[test]
+fn the_plan_depends_on_how_fast_the_weapon_fires() {
+    let seconds = |bench: &BenchConfig, rate: f32| bench.plan_at(rate).unwrap().seconds;
+    let crossing = BenchConfig::Crossing(CrossingConfig { weapon: "marshal".into(), ..CrossingConfig::default() });
+    assert_eq!(crossing.plan().unwrap(), crossing.plan_at(6.75).unwrap(), "une arme inconnue compte pour un Classic");
+    assert!(seconds(&crossing, 0.6) > 3.0 * seconds(&crossing, 6.75));
+    let marks = limit(CrossingSuccess::Seen, AimHeight::Chest, 24);
+    assert_eq!(seconds(&marks, 0.6), seconds(&marks, 6.75), "sans tirer, il n'y a rien à réarmer");
+}
+
+/// Le plan refuse ce que le jeu refuserait, avec la même raison, et sans se perdre dans un réglage démesuré.
+#[test]
+fn what_cannot_be_played_has_no_plan() {
+    let crossing = CrossingConfig::default;
+    let speeds = |slowest, fastest| CrossingSpeeds::Limit { passes: 24, slowest, fastest };
+    let situations = SituationsConfig::default;
+    let aim = AimConfig::default;
+    let refused = [
+        (BenchConfig::Crossing(CrossingConfig { heights: vec![], ..crossing() }), "hauteur"),
+        (BenchConfig::Crossing(CrossingConfig { distances: vec![10.0, f32::NAN], ..crossing() }), "1 à 1000 mètres"),
+        (BenchConfig::Crossing(CrossingConfig { speeds: speeds(20.0, 20.0), ..crossing() }), "rester sous"),
+        (BenchConfig::Crossing(CrossingConfig { speeds: speeds(1.0, f32::INFINITY), ..crossing() }), "1000 m/s"),
+        (fixed(CrossingSuccess::Hit, AimHeight::Chest, 0, 4.0), "un passage"),
+        (BenchConfig::Situations(SituationsConfig { cases: vec![], ..situations() }), "une situation"),
+        (BenchConfig::Situations(SituationsConfig { trials: u32::MAX, ..situations() }), "10 000 au plus"),
+        (BenchConfig::Aim(AimConfig { acquisitions: 0, tracking_speeds: vec![], ..aim() }), "une apparition"),
+        (BenchConfig::Aim(AimConfig { acquisitions: u32::MAX, ..aim() }), "10 000 au plus"),
+        (BenchConfig::Aim(AimConfig { distances: vec![1e-6], ..aim() }), "1 à 1000 mètres"),
+        (BenchConfig::Aim(AimConfig { tracking_speeds: vec![1e9], ..aim() }), "1000 m/s"),
+        (BenchConfig::Aim(AimConfig { tracking_seconds: 1e9, ..aim() }), "600 secondes"),
+    ];
+    for (bench, reason) in refused {
+        let Err(Refused::Invalid(message)) = bench.plan() else { panic!("{bench:?} se jouerait") };
+        assert!(message.contains(reason), "« {message} » ne parle pas de « {reason} »");
+        let mut sim = Sim::new(Roster::default(), Settings::default());
+        let launch = GameCommand::StartBench { bench, oracle: true };
+        assert_eq!(sim.apply(launch), Err(Refused::Invalid(message)));
+    }
+    // Sans suivi, sa durée ne compte pas.
+    let still = BenchConfig::Aim(AimConfig { tracking_speeds: vec![], tracking_seconds: 0.0, ..aim() });
+    assert_eq!(still.plan().unwrap().trials, 24);
 }

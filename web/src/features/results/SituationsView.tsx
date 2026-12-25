@@ -1,0 +1,155 @@
+import { useState } from "react";
+
+import type { SituationsResult } from "../../api/types";
+import { Figure } from "../../charts/Figure";
+import { linear, ticks } from "../../charts/scale";
+import { Sheet, SheetLegend } from "../../charts/Sheet";
+import { CASE_TEXTS } from "../../domain/bench";
+import { DOUBTFUL_MS, IMPOSSIBLE_MS } from "../../domain/behavior";
+import { fixed, ms, plain, signed, withUnit } from "../../domain/format";
+import { caseDomain, caseRows, type CaseSummary, isPassing, summarizeCases } from "../../domain/situations";
+import { cx } from "../../ui/classes";
+import { Drawing, useSize } from "../../ui/Drawing";
+
+export function SituationsView({ result }: { result: SituationsResult }) {
+  const cases = summarizeCases(result.trials);
+  const showing = cases.filter(({ name }) => !isPassing(name));
+  const passing = cases.filter(({ name }) => isPassing(name));
+  return (
+    <div className="space-y-8">
+      {showing.length > 0 && (
+        <section aria-labelledby="showing">
+          <h2 id="showing" className="text-lg">
+            Quand la cible se montre
+          </h2>
+          <p className="mb-3 max-w-[62rem] text-sm text-ink-2">
+            Un essai est réussi quand la première balle touche. Chaque point est la première balle qui atteint la cible, comptée depuis l’instant où celle-ci devient visible : une personne ne réagit jamais en moins de {IMPOSSIBLE_MS} ms, et rarement en moins de {DOUBTFUL_MS}.
+          </p>
+          <DelayTable cases={showing} />
+          <SheetLegend items={["reach", "hit", "head"]} />
+          <Sheets cases={showing} passing={false} />
+        </section>
+      )}
+      {passing.length > 0 && (
+        <section aria-labelledby="passing">
+          <h2 id="passing" className="text-lg">
+            Quand le réticule passe sur une cible déjà là
+          </h2>
+          <p className="mb-3 max-w-[62rem] text-sm text-ink-2">
+            Zéro est l’instant où le réticule croise l’axe du corps. En gris, le temps qu’il met à traverser le torse : une balle qui en sort est à côté.
+          </p>
+          <SheetLegend items={["body", "hit", "missed"]} names={{ body: "le réticule est sur le torse" }} />
+          <Sheets cases={passing} passing />
+        </section>
+      )}
+    </div>
+  );
+}
+
+function Sheets({ cases, passing }: { cases: readonly CaseSummary[]; passing: boolean }) {
+  const domain = caseDomain(cases, passing);
+  return (
+    <div className="mt-4 grid gap-x-8 gap-y-4 md:grid-cols-2 lg:grid-cols-3">
+      {cases.map((summary) => (
+        <CaseSheet key={summary.name} summary={summary} domain={domain} passing={passing} />
+      ))}
+    </div>
+  );
+}
+
+function CaseSheet({ summary, domain, passing }: { summary: CaseSummary; domain: [number, number]; passing: boolean }) {
+  const [story, setStory] = useState<string | null>(null);
+  const { name, successes, trials, medianError } = summary;
+  const marks = ticks(domain[0], domain[1], 4).map((at) => ({ at, text: at === 0 ? (passing ? "axe" : "visible") : `${plain(at)} ms` }));
+  return (
+    <Figure
+      title={CASE_TEXTS[name].name}
+      note={`${successes} réussis sur ${trials.length}${passing && medianError !== null ? `, balles à ${withUnit(signed(medianError, 1), "ms")} de l’axe` : ""}`}
+      readout={story ?? CASE_TEXTS[name].help}
+    >
+      <Sheet label={CASE_TEXTS[name].name} rows={caseRows(summary)} domain={domain} marks={marks} heads={passing ? ["vue", "écart"] : ["essai", "touchée à"]} labelWidth={passing ? 92 : 76} onRead={setStory} />
+    </Figure>
+  );
+}
+
+/** Les délais de toutes les situations sur le même axe, et les comptes à côté : le dessin et son tableau ne font qu'un. */
+function DelayTable({ cases }: { cases: readonly CaseSummary[] }) {
+  const domain = caseDomain(cases, false);
+  const [ref, { width }] = useSize<HTMLTableCellElement>();
+  const x = linear(domain, [6, Math.max(7, width - 18)]);
+  return (
+    <div className="mb-5 overflow-x-auto">
+      <table className="tabular w-full min-w-[46rem] text-sm">
+        <thead>
+          <tr className="border-b border-line-strong align-bottom text-ink-2">
+            <th scope="col" className="w-[14rem] py-1 text-left font-[520]">
+              Situation
+            </th>
+            <th ref={ref} scope="col" className="pb-0 text-left font-[520]">
+              <span className="sr-only">Délai de chaque balle</span>
+              {width > 0 && (
+                <Drawing width={width} height={18} aria-hidden="true" className="text-xs">
+                  {ticks(domain[0], domain[1], Math.min(5, width / 48)).map((at) => (
+                    <text key={at} x={x(at)} y="11" textAnchor={at === 0 ? "start" : "middle"} className="fill-ink-3">
+                      {at === 0 ? "0 ms" : plain(at)}
+                    </text>
+                  ))}
+                </Drawing>
+              )}
+            </th>
+            <Head>Du premier coup</Head>
+            <Head>Vue, puis touchée</Head>
+            <Head>Réticule dessus, puis touchée</Head>
+            <Head>Balles à côté</Head>
+            <Head>Mauvaise cible</Head>
+          </tr>
+        </thead>
+        <tbody>
+          {cases.map(({ name, trials, successes, seenToHit, medianSeen, medianOn, missed, wrongTarget }) => (
+            <tr key={name} className="border-b border-line">
+              <th scope="row" className="py-1 pr-3 text-left font-[540]">
+                {CASE_TEXTS[name].name}
+              </th>
+              <td>
+                {width > 0 && (
+                  <Drawing width={width} height={22} role="img" aria-label={`Délais : ${seenToHit.map((delay) => ms(delay)).join(", ")}`}>
+                    <rect x={x(0)} y="0" width={x(IMPOSSIBLE_MS) - x(0)} height="22" fill="var(--color-kill-ink)" fillOpacity="0.13" />
+                    <rect x={x(IMPOSSIBLE_MS)} y="0" width={x(DOUBTFUL_MS) - x(IMPOSSIBLE_MS)} height="22" fill="var(--color-kill-ink)" fillOpacity="0.06" />
+                    <path d={`M${x(0)} 11.5H${x(domain[1])}`} stroke="var(--color-line)" />
+                    {seenToHit.map((delay, index) => (
+                      <circle key={index} cx={x(Math.min(domain[1], delay))} cy="11.5" r="4" fill="var(--color-tracer)" fillOpacity="0.8" stroke="var(--color-page)" strokeWidth="1" />
+                    ))}
+                    {medianSeen !== null && <path d={`M${x(medianSeen)} 2v19`} stroke="var(--color-ink)" strokeWidth="2" />}
+                  </Drawing>
+                )}
+              </td>
+              <Cell strong={successes < trials.length}>
+                {successes}/{trials.length}
+              </Cell>
+              <Cell>{medianSeen === null ? "–" : ms(medianSeen)}</Cell>
+              <Cell>{medianOn === null ? "–" : ms(medianOn)}</Cell>
+              <Cell strong={missed > 0}>{missed}</Cell>
+              <Cell strong={wrongTarget > 0}>{wrongTarget}</Cell>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="mt-1.5 text-xs text-ink-3">
+        Trait blanc : la médiane, reprise dans les colonnes. Zone teintée : sous {fixed(DOUBTFUL_MS, 0)} ms, plus vite qu’une personne.
+      </p>
+    </div>
+  );
+}
+
+function Head({ children }: { children: string }) {
+  return (
+    <th scope="col" className="w-[6.6rem] py-1 pl-3 text-right leading-tight font-[520]">
+      {children}
+    </th>
+  );
+}
+
+/** Ce qui a échoué se lit en premier : le reste est en retrait. */
+function Cell({ children, strong = true }: { children: React.ReactNode; strong?: boolean }) {
+  return <td className={cx("pl-3 text-right", strong ? "text-ink" : "text-ink-3")}>{children}</td>;
+}

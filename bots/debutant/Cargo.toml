@@ -1,0 +1,16 @@
+[package]
+name = "debutant"
+description = "Un programme de visée sans réseau de neurones, à lire pour écrire le sien."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+aimlabs-bridge.workspace = true
+
+[dev-dependencies]
+png = "0.18"
+
+[lints]
+workspace = true
