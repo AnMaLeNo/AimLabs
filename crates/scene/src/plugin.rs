@@ -25,14 +25,17 @@ use bevy::time::TimePlugin;
 use bevy::transform::TransformPlugin;
 use bevy::window::{ExitCondition, WindowPlugin};
 
+use crate::cast::Cast;
 use crate::gpu::Gpu;
+use crate::library::Library;
+use crate::mannequin;
 use crate::picture::Picture;
 use crate::render::frame::Frame;
 use crate::render::{COLOR, Layouts, OUTPUT, Renderer};
 use crate::stage::Stage;
 
-/// Côté de la carte des ombres, en cases.
-const SHADOW_MAP: [u32; 2] = [2048, 2048];
+/// La carte des ombres, en cases : tout en longueur, comme les terrains.
+const SHADOW_MAP: [u32; 2] = [4096, 1024];
 
 /// Dessine la [`Picture`] courante dans la [`Canvas`] à chaque `App::update`. S'ajoute après `RenderPlugin`.
 ///
@@ -104,6 +107,11 @@ impl Scene {
         self.stage.loading()
     }
 
+    /// Ce qui n'a pas pu être chargé depuis le dernier appel : des phrases à montrer telles quelles.
+    pub fn take_troubles(&self) -> Vec<String> {
+        self.stage.take_troubles()
+    }
+
     /// La forme du personnage `figure` de cette image, dans la pose où elle le dessine : ce qu'une balle doit y rencontrer.
     /// `neutral` est sa forme en pose neutre. Rien si son modèle n'est pas encore là.
     ///
@@ -160,10 +168,9 @@ impl Plugin for ScenePlugin {
         let (device, queue) = (app.world().resource::<RenderDevice>(), app.world().resource::<RenderQueue>());
         let gpu = Gpu { device: device.wgpu_device().clone(), queue: queue.deref().clone() };
         let layouts = Arc::new(Layouts::new(&gpu));
-        app.insert_resource(Scene {
-            stage: Stage::new(self.catalog.clone(), &gpu, layouts.clone()),
-            frame: Frame::default(),
-        });
+        let library = Library::new(self.catalog.clone(), &gpu, layouts.clone());
+        let stage = Stage::new(Cast::new(library, mannequin::build(&gpu, &layouts)));
+        app.insert_resource(Scene { stage, frame: Frame::default() });
         let renderer = Renderer::new(&gpu, layouts, SHADOW_MAP);
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.insert_resource(SceneRenderer(renderer, Frame::default()));

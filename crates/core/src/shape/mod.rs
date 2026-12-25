@@ -5,7 +5,7 @@
 mod mannequin;
 mod tree;
 
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, OnceLock};
 
 use glam::{Vec2, Vec3};
 
@@ -31,7 +31,17 @@ const FEET: f32 = 0.06;
 /// Un corps : ses triangles, rangés pour qu'un rayon trouve vite celui qu'il touche, et les repères qu'on en tire.
 #[derive(Debug, Clone)]
 pub struct Shape {
+    points: Vec<Vec3>,
+    /// Les triangles de l'arbre, dans son ordre, par leurs points.
+    corners: Arc<[[u32; 3]]>,
     tree: Tree,
+    /// Les repères d'un corps qu'on vient de poser ne se cherchent que si on s'en sert.
+    landmarks: OnceLock<Landmarks>,
+}
+
+/// Ce qu'il faut savoir d'un corps sans lancer de rayon.
+#[derive(Debug, Clone, Default)]
+struct Landmarks {
     surface: Vec<Vec3>,
     outline: Vec<Vec3>,
     /// Les coins de la boîte qui contient tout le corps.
@@ -54,29 +64,24 @@ pub struct Head {
 
 impl Shape {
     /// `zones` donne la partie du corps de chaque triangle. Panique si un triangle cite un point absent.
-    pub fn new(positions: &[Vec3], triangles: &[[u32; 3]], zones: &[Zone]) -> Self {
-        let corners = |corners: &[u32; 3]| corners.map(|index| positions[index as usize]);
-        let tree = Tree::new(
-            triangles.iter().zip(zones).map(|(triangle, zone)| Triangle::new(corners(triangle), *zone)).collect(),
-        );
-        let points = used(positions, triangles.iter());
-        let farthest = |distance: fn(&Vec3) -> f32| points.iter().map(distance).fold(0.0, f32::max);
-        let mut shape = Self {
-            surface: spread_over(tree.triangles()),
-            outline: outline(&points),
-            corners: box_corners(&points),
-            head_outline: Vec::new(),
-            head: Head::default(),
-            height: farthest(|point| point.y),
-            half_width: farthest(|point| point.x.abs()),
-            reach: farthest(|point| point.x.hypot(point.z)),
-            aim: [Vec3::ZERO; AimHeight::ALL.len()],
-            tree,
-        };
-        let head = triangles.iter().zip(zones).filter(|(_, zone)| **zone == Zone::Head).map(|(triangle, _)| triangle);
-        shape.find_head(&used(positions, head));
-        shape.aim = AimHeight::ALL.map(|height| shape.find_aim_point(height));
+    pub fn new(points: &[Vec3], triangles: &[[u32; 3]], zones: &[Zone]) -> Self {
+        let made = triangles.iter().zip(zones).map(|(corners, zone)| Triangle::new(at(points, corners), *zone));
+        let (tree, order) = Tree::new(made.collect());
+        let corners = order.into_iter().map(|index| triangles[index as usize]).collect();
+        let shape = Self { points: points.to_vec(), corners, tree, landmarks: OnceLock::new() };
+        shape.landmarks();
         shape
+    }
+
+    /// Le même corps dans une autre pose : `points` dit où sont maintenant les siens, dans le même ordre. L'arbre garde son
+    /// partage et n'ajuste que ses boîtes, ce qui va dix fois plus vite que de le refaire. Rien si ce ne sont pas les points
+    /// de ce corps.
+    pub fn posed(&self, points: Vec<Vec3>) -> Option<Self> {
+        if points.len() != self.points.len() {
+            return None;
+        }
+        let tree = self.tree.moved(self.corners.iter().map(|corners| at(&points, corners)));
+        Some(Self { points, corners: self.corners.clone(), tree, landmarks: OnceLock::new() })
     }
 
     /// Un corps d'un mètre quatre-vingts, sans fichier : pour les tests, et à la place d'un personnage absent.
@@ -102,33 +107,33 @@ impl Shape {
 
     /// Des pieds au sommet de la tête, en mètres.
     pub fn height(&self) -> f32 {
-        self.height
+        self.landmarks().height
     }
 
     /// Du milieu du corps au point le plus écarté, bras compris.
     pub fn half_width(&self) -> f32 {
-        self.half_width
+        self.landmarks().half_width
     }
 
     /// Le rayon au sol du cylindre qui contient tout le corps, où qu'il soit tourné.
     pub(crate) fn reach(&self) -> f32 {
-        self.reach
+        self.landmarks().reach
     }
 
     /// Où est la tête, et sa taille.
     pub fn head(&self) -> Head {
-        self.head
+        self.landmarks().head
     }
 
     /// Où viser pour toucher à cette hauteur : au milieu du corps, ou sur une jambe là où il n'y a rien au milieu.
     pub fn aim_point(&self, height: AimHeight) -> Vec3 {
-        self.aim[height as usize]
+        self.landmarks().aim[height as usize]
     }
 
     /// Du milieu du corps au bord du premier vide, à cette hauteur : la demi-largeur du torse sans les bras.
     pub fn core_half_width(&self, height: f32) -> f32 {
         let edge = |side: f32| {
-            let (mut inside, mut outside) = (0.0, self.half_width + 0.01);
+            let (mut inside, mut outside) = (0.0, self.half_width() + 0.01);
             for step in 1..=(outside / 0.01) as usize {
                 let x = step as f32 * 0.01;
                 if self.front(side * x, height).is_none() {
@@ -148,20 +153,20 @@ impl Shape {
 
     /// Des points répartis sur toute la surface, à raison d'un par part égale de son aire.
     pub(crate) fn surface(&self) -> &[Vec3] {
-        &self.surface
+        &self.landmarks().surface
     }
 
     /// Les points qui dépassent le plus, dans toutes les directions : le contour du corps en fait partie.
     pub(crate) fn outline(&self) -> &[Vec3] {
-        &self.outline
+        &self.landmarks().outline
     }
 
     pub(crate) fn corners(&self) -> &[Vec3; 8] {
-        &self.corners
+        &self.landmarks().corners
     }
 
     pub(crate) fn head_outline(&self) -> &[Vec3] {
-        &self.head_outline
+        &self.landmarks().head_outline
     }
 
     /// Ce qu'on touche en regardant le corps bien en face.
@@ -169,8 +174,30 @@ impl Shape {
         self.ray(Vec3::new(x, y, 10.0), Vec3::NEG_Z).map(|(_, zone)| zone)
     }
 
-    fn find_head(&mut self, points: &[Vec3]) {
-        let (low, high) = bounds(points);
+    fn landmarks(&self) -> &Landmarks {
+        self.landmarks.get_or_init(|| {
+            let points = used(&self.points, self.corners.iter());
+            let farthest = |distance: fn(&Vec3) -> f32| points.iter().map(distance).fold(0.0, f32::max);
+            let mut found = Landmarks {
+                surface: spread_over(self.tree.triangles()),
+                outline: outline(&points),
+                corners: box_corners(&points),
+                height: farthest(|point| point.y),
+                half_width: farthest(|point| point.x.abs()),
+                reach: farthest(|point| point.x.hypot(point.z)),
+                ..Landmarks::default()
+            };
+            self.find_head(&mut found);
+            found.aim = AimHeight::ALL.map(|height| self.find_aim_point(&found, height));
+            found
+        })
+    }
+
+    fn find_head(&self, found: &mut Landmarks) {
+        let zones = self.tree.triangles().iter().map(|triangle| triangle.zone);
+        let head = self.corners.iter().zip(zones).filter(|(_, zone)| *zone == Zone::Head).map(|(corners, _)| corners);
+        let points = used(&self.points, head);
+        let (low, high) = bounds(&points);
         let cell = (high - low).truncate() / HEAD_GRID as f32;
         let seen: Vec<Vec2> = (0..HEAD_GRID * HEAD_GRID)
             .map(|index| {
@@ -194,30 +221,34 @@ impl Shape {
         let nearest = seen.iter().copied().min_by(|a, b| a.distance(middle).total_cmp(&b.distance(middle)));
         let middle =
             if self.front(middle.x, middle.y) == Some(Zone::Head) { middle } else { nearest.unwrap_or(middle) };
-        self.head = Head { center: middle.extend(depth), size: opposite - corner };
-        self.head_outline = outline(&inside);
+        found.head = Head { center: middle.extend(depth), size: opposite - corner };
+        found.head_outline = outline(&inside);
     }
 
-    fn find_aim_point(&self, height: AimHeight) -> Vec3 {
+    fn find_aim_point(&self, found: &Landmarks, height: AimHeight) -> Vec3 {
         let part = match height {
-            AimHeight::Head if self.head.size != Vec2::ZERO => return self.head.center,
+            AimHeight::Head if found.head.size != Vec2::ZERO => return found.head.center,
             AimHeight::Head => 0.93,
             AimHeight::Chest => CHEST,
             AimHeight::Pelvis => PELVIS,
             AimHeight::Knees => KNEES,
             AimHeight::Feet => FEET,
         };
-        let y = part * self.height;
+        let y = part * found.height;
         if self.front(0.0, y).is_some() {
             return Vec3::new(0.0, y, 0.0);
         }
-        let mut hits = (1..=(self.half_width / 0.01) as usize)
+        let mut hits = (1..=(found.half_width / 0.01) as usize)
             .map(|step| step as f32 * 0.01)
             .skip_while(|x| self.front(*x, y).is_none())
             .take_while(|x| self.front(*x, y).is_some());
         let first = hits.next().unwrap_or(0.0);
         Vec3::new((first + hits.last().unwrap_or(first)) / 2.0, y, 0.0)
     }
+}
+
+fn at(points: &[Vec3], corners: &[u32; 3]) -> [Vec3; 3] {
+    corners.map(|index| points[index as usize])
 }
 
 /// Les points que citent ces triangles, une fois chacun.
@@ -327,7 +358,7 @@ mod tests {
                 Triangle::new([place, place + around(0.2), place + around(0.2)], zone)
             })
             .collect();
-        let tree = Tree::new(triangles.clone());
+        let tree = Tree::new(triangles.clone()).0;
         let mut hits = 0;
         for _ in 0..2000 {
             let origin = around(3.0);
@@ -349,6 +380,28 @@ mod tests {
             let y = 0.86 + 0.6 * step as f32 / 1000.0;
             assert!(body.front(0.0, y).is_some(), "le milieu du corps est percé à {y} m");
         }
+    }
+
+    #[test]
+    fn a_body_that_moves_is_touched_where_it_is() {
+        let body = Shape::mannequin();
+        // Il se penche : plus un point est haut, plus il avance.
+        let lean = |point: &Vec3| Vec3::new(point.x, point.y - 0.1 * point.y * point.y, point.z + 0.4 * point.y);
+        let points: Vec<Vec3> = body.points.iter().map(lean).collect();
+        let (triangles, zones): (Vec<[u32; 3]>, Vec<Zone>) =
+            body.corners.iter().zip(body.tree.triangles()).map(|(corners, triangle)| (*corners, triangle.zone)).unzip();
+        let made = Shape::new(&points, &triangles, &zones);
+        let posed = body.posed(points).unwrap();
+        assert!(posed.height() < 0.9 * body.height(), "il est plus petit : {}", posed.height());
+        assert_eq!((posed.height(), posed.head()), (made.height(), made.head()));
+        let mut hits = 0;
+        for step in 0..4000 {
+            let (x, y) = ((step % 50) as f32 * 0.02 - 0.5, (step / 50) as f32 * 0.025);
+            assert_eq!(posed.front(x, y), made.front(x, y), "{x} {y}");
+            hits += usize::from(posed.front(x, y).is_some());
+        }
+        assert!(hits > 200, "{hits} rayons seulement l'ont touché : le test ne prouve rien");
+        assert!(body.posed(vec![Vec3::ZERO; 3]).is_none(), "ce ne sont pas ses points");
     }
 
     #[test]

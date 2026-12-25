@@ -6,6 +6,7 @@ use std::sync::Arc;
 use bytemuck::{Pod, Zeroable};
 use glam::{Affine3A, Mat4, Quat, Vec2, Vec3, Vec4};
 
+use crate::effects::Sprite;
 use crate::look::Look;
 use crate::model::Model;
 
@@ -18,6 +19,7 @@ pub(crate) struct Frame {
     pub instances: Vec<Instance>,
     /// Les os de tous les personnages à la suite ; une instance dit où commencent les siens.
     pub joints: Vec<Placement>,
+    pub sprites: Vec<Sprite>,
 }
 
 /// Ce qu'on voit d'un œil, et où le dessiner.
@@ -33,6 +35,8 @@ pub(crate) struct View {
     pub props: Vec<Drawn>,
     /// Les bras et l'arme du joueur : ils ne portent pas d'ombre.
     pub hands: Vec<Drawn>,
+    /// Les traces des tirs, parmi celles de l'image.
+    pub sprites: Range<u32>,
 }
 
 /// Un modèle à dessiner.
@@ -139,10 +143,9 @@ impl ViewUniform {
         let clip_from_view = camera.clip_from_view();
         let view_from_world = camera.view_from_world();
         let toward_sun = look.toward_sun.normalize_or(Vec3::Y);
-        // Le ciel se dégrade avec la racine de la hauteur : sa moyenne au-dessus d'une surface en vaut les quatre cinquièmes.
-        let above = look.horizon.lerp(look.zenith, 0.8) * look.ambient;
+        // Du dessous vient ce que le sol renvoie du soleil et du ciel, et un peu de ce que renvoient les alentours.
         let ground = (look.ground.light + look.ground.dark) / 2.0;
-        let below = ground * (look.sun * toward_sun.y.max(0.0) + above);
+        let below = ground * (look.sun * toward_sun.y.max(0.0) + look.ambient) + 0.25 * look.ambient;
         Self {
             clip_from_world: clip_from_view * view_from_world,
             clip_from_hands: clip_from_view * stretch * view_from_world,
@@ -159,7 +162,7 @@ impl ViewUniform {
             sun: look.sun.extend(0.0),
             zenith: look.zenith.extend(0.0),
             horizon: look.horizon.extend(0.0),
-            ambient_above: above.extend(0.0),
+            ambient_above: look.ambient.extend(0.0),
             ambient_below: below.extend(0.0),
             ground_light: look.ground.light.extend(0.0),
             ground_dark: look.ground.dark.extend(0.0),

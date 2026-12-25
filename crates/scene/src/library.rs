@@ -1,12 +1,11 @@
 //! Les personnages et les armes, chargés en tâche de fond à la première demande et gardés ensuite.
 
-use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use aimlabs_assets::Error;
-use aimlabs_assets::catalog::{self, Catalog, Held, Motion, Placement, first_person};
-use glam::{Affine3A, Vec3};
+use aimlabs_assets::catalog::{self, Catalog, Motion, Placement, first_person};
+use glam::{Affine3A, Quat, Vec3};
 use rayon::prelude::*;
 use rayon::{ThreadPool, ThreadPoolBuilder};
 
@@ -15,7 +14,7 @@ use crate::model::Model;
 use crate::model::assembly::{self, Assembly, Skin};
 use crate::model::glb::Glb;
 use crate::model::rig::{Binding, Clip};
-use crate::picture::Pose;
+use crate::picture::{Gesture, Pose};
 use crate::render::{Layouts, material};
 
 /// Côté des textures au plus, en pixels : de près dans la main, et partout ailleurs, où l'œil n'en approche pas autant.
@@ -66,26 +65,28 @@ pub(crate) struct Arms {
 /// Une arme en main, avec les gestes de l'arme et ceux des bras, quels qu'ils soient.
 pub(crate) struct HeldWeapon {
     pub model: Arc<Model>,
-    pub held: Held,
+    /// Son orientation dans la main.
+    pub rotation: Quat,
+    /// Le nœud au bout du canon.
     pub muzzle: Option<usize>,
-    pub idle: Gesture,
-    pub equip: Gesture,
-    pub fire: Vec<Gesture>,
-    pub reload: Option<Gesture>,
-    pub inspect: Gesture,
+    pub idle: WeaponGesture,
+    equip: WeaponGesture,
+    inspect: WeaponGesture,
+    reload: Option<WeaponGesture>,
+    fire: Vec<WeaponGesture>,
 }
 
 /// Les deux clips d'un geste ; ceux de l'arme sont déjà accordés à son squelette.
-pub(crate) struct Gesture {
+pub(crate) struct WeaponGesture {
     pub motion: Motion,
     pub arms: Clip,
     pub weapon: Bound,
 }
 
-/// Une arme posée au sol.
+/// Une arme posée au sol. Elle n'y bouge pas.
 pub(crate) struct LaidWeapon {
     pub model: Arc<Model>,
-    pub pose: Option<Bound>,
+    pub joints: Vec<Affine3A>,
     pub placement: Placement,
 }
 
@@ -101,19 +102,39 @@ impl Bound {
     }
 }
 
-impl Body {
-    /// Les os de ce personnage, `now` étant l'horloge des animations.
-    pub fn joints(&self, pose: Pose, now: f64) -> Cow<'_, [Affine3A]> {
-        match pose {
-            Pose::Neutral => Cow::Borrowed(&self.neutral),
-            Pose::Idle => {
-                let Bound { clip, binding } = &self.idle;
-                let lap = f64::from(clip.seconds - self.idle_from);
-                let seconds = self.idle_from + if lap > 0.0 { now.rem_euclid(lap) as f32 } else { 0.0 };
-                let rig = &self.model.rig;
-                Cow::Owned(rig.carry(&rig.pose(Some((clip, binding)), seconds)).collect())
+impl HeldWeapon {
+    /// Tous ses gestes, toujours dans le même ordre ; [`HeldWeapon::index`] dit lequel est où.
+    pub fn gestures(&self) -> impl Iterator<Item = &WeaponGesture> {
+        [&self.idle, &self.equip, &self.inspect].into_iter().chain(&self.reload).chain(&self.fire)
+    }
+
+    /// La place de ce geste. Un geste que l'arme n'a pas vaut l'attente ; `strikes` choisit parmi ses façons de frapper.
+    pub fn index(&self, gesture: Gesture, strikes: usize) -> usize {
+        match gesture {
+            Gesture::Equip => 1,
+            Gesture::Inspect => 2,
+            Gesture::Reload if self.reload.is_some() => 3,
+            Gesture::Fire if !self.fire.is_empty() => {
+                3 + usize::from(self.reload.is_some()) + strikes % self.fire.len()
             }
+            Gesture::Idle | Gesture::Reload | Gesture::Fire => 0,
         }
+    }
+}
+
+impl Body {
+    /// Ses os, si cette pose est immobile.
+    pub fn still(&self, pose: Pose) -> Option<&[Affine3A]> {
+        (pose == Pose::Neutral).then_some(&self.neutral)
+    }
+
+    /// Ses os pendant qu'il attend, `now` étant l'horloge des animations.
+    pub fn moving(&self, now: f64) -> Vec<Affine3A> {
+        let Bound { clip, binding } = &self.idle;
+        let lap = f64::from(clip.seconds - self.idle_from);
+        let seconds = self.idle_from + if lap > 0.0 { now.rem_euclid(lap) as f32 } else { 0.0 };
+        let rig = &self.model.rig;
+        rig.carry(&rig.pose(Some((clip, binding)), seconds)).collect()
     }
 
     /// Les sommets de sa forme, dans l'ordre de [`aimlabs_assets::AgentShape`], ses os étant là.
@@ -151,6 +172,11 @@ impl Library {
     pub fn body(&mut self, id: &str) -> Option<Arc<Body>> {
         let known = self.shelf.catalog.agents.contains_key(id);
         fetch(&self.shelf, &mut self.bodies, id, known, Shelf::load_body)
+    }
+
+    /// Ce personnage, s'il est déjà là.
+    pub fn ready_body(&self, id: &str) -> Option<&Body> {
+        self.bodies.get(id)?.get()?.as_deref()
     }
 
     pub fn arms(&mut self, id: &str) -> Option<Arc<Arms>> {
@@ -227,11 +253,14 @@ impl Shelf {
         let shape = self.catalog.shape(id)?;
         let assembly = assembly::assemble(&self.catalog, &glb, &agent.body, &shape.parts, &[])?;
         let (model, skin) = self.send(assembly, PLAIN)?;
-        let neutral = Bound::new(&model, glb.clip(&agent.neutral)?);
+        let neutral = glb.clip(&agent.neutral)?;
+        let mut idle = glb.clip(&agent.idle.clip)?;
+        idle.hide_what_is_put_away(&neutral);
+        let neutral = Bound::new(&model, neutral);
         let neutral = model.rig.pose(Some((&neutral.clip, &neutral.binding)), 0.0);
         Ok(Body {
             neutral: model.rig.carry(&neutral).collect(),
-            idle: Bound::new(&model, glb.clip(&agent.idle.clip)?),
+            idle: Bound::new(&model, idle),
             idle_from: agent.idle.from,
             model,
             skin,
@@ -266,7 +295,7 @@ impl Shelf {
         let clip = |clip: &catalog::Clip| opened[&*clip.file].clip(&clip.name);
         let gesture = |motion: &Motion| {
             let weapon = Bound::new(&model, clip(&motion.weapon)?);
-            Ok(Gesture { arms: clip(&motion.arms)?, weapon, motion: motion.clone() })
+            Ok(WeaponGesture { arms: clip(&motion.arms)?, weapon, motion: motion.clone() })
         };
         Ok(HeldWeapon {
             muzzle: held.muzzle.as_ref().and_then(|muzzle| model.rig.node(muzzle)),
@@ -275,8 +304,8 @@ impl Shelf {
             fire: held.fire.iter().map(gesture).collect::<Result<_, _>>()?,
             reload: held.reload.as_ref().map(gesture).transpose()?,
             inspect: gesture(&held.inspect)?,
+            rotation: held.rotation,
             model,
-            held,
         })
     }
 
@@ -285,8 +314,11 @@ impl Shelf {
         let glb = Glb::open(self.catalog.path(&weapon.model.file))?;
         let assembly = assembly::assemble(&self.catalog, &glb, &weapon.model, &[], &[])?;
         let model = self.send(assembly, PLAIN)?.0;
-        let pose = weapon.ground.pose.as_ref().map(|pose| Ok(Bound::new(&model, glb.clip(pose)?)));
-        Ok(LaidWeapon { pose: pose.transpose()?, placement: weapon.ground.placement, model })
+        let pose = weapon.ground.pose.as_ref().map(|pose| Ok::<_, Error>(Bound::new(&model, glb.clip(pose)?)));
+        let pose = pose.transpose()?;
+        let pose = model.rig.pose(pose.as_ref().map(|pose| (&pose.clip, &pose.binding)), 0.0);
+        let joints = model.rig.carry(&pose).collect();
+        Ok(LaidWeapon { joints, placement: weapon.ground.placement, model })
     }
 
     /// Envoie un modèle et ses matières à la carte graphique.

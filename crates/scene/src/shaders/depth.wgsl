@@ -47,7 +47,13 @@ fn zone_fragment(in: Zone) -> @location(0) vec2u {
     return vec2u(in.zone, in.figure);
 }
 
-// Le décor n'est à personne, mais il cache.
+// Les bras et l'arme du joueur cachent ce qui est derrière.
+@vertex
+fn hands_zone_vertex(shape: Shape) -> @builtin(position) vec4f {
+    return view.clip_from_hands * standing(shape, instances[shape.instance]);
+}
+
+// Le décor et les mains ne sont à personne.
 @fragment
 fn nobody_fragment() -> @location(0) vec2u {
     return vec2u(0u, 0u);

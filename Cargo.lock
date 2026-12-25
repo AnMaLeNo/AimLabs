@@ -189,6 +189,7 @@ dependencies = [
  "image",
  "image-webp",
  "rayon",
+ "thiserror 2.0.24",
  "wgpu",
 ]
 

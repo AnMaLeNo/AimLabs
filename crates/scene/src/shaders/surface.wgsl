@@ -149,15 +149,16 @@ fn solid_fragment(in: Fragment, @builtin(front_facing) front: bool) -> @location
     return vec4f(mix(out, HIT_COLOR, in.flash), 1.0);
 }
 
-// Un calque, qui n'existe que là où sa couleur est opaque, ou une vitre, dont les reflets restent entiers. La couleur sort
-// déjà multipliée par son opacité.
+// Un calque, qui n'existe que là où sa couleur est opaque, ou une vitre : lisse, elle garde ses reflets en laissant voir
+// derrière. La couleur sort déjà multipliée par son opacité.
 @fragment
 fn clear_fragment(in: Fragment, @builtin(front_facing) front: bool) -> @location(0) vec4f {
     let color = textureSample(color_map, material_sampler, in.uv.zw);
     let surface = surface_at(in, front, color, 1.0);
     let light = lit(surface, in.world, normalize(in.normal) * select(-1.0, 1.0, front));
     let opaque = shown(fogged(light.matte + light.shine, in.world), in.clip.xy);
-    let out = mix(shown(light.shine, in.clip.xy), opaque, material.opacity) * color.a;
+    let mirrored = shown(light.shine, in.clip.xy) * (1.0 - surface.roughness);
+    let out = mix(mirrored, opaque, material.opacity) * color.a;
     let opacity = color.a * material.opacity;
     return vec4f(mix(out, HIT_COLOR * opacity, in.flash), opacity);
 }

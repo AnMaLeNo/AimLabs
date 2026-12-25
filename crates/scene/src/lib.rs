@@ -27,6 +27,8 @@
 //! # Ok::<(), aimlabs_assets::Error>(())
 //! ```
 
+mod cast;
+mod effects;
 mod gpu;
 mod hands;
 mod library;
@@ -37,7 +39,9 @@ mod picture;
 mod plugin;
 mod render;
 mod stage;
+mod studio;
 
 pub use look::{Ground, Look};
 pub use picture::*;
 pub use plugin::{Canvas, CanvasTexture, HostPlugins, Scene, ScenePlugin, SceneSystems};
+pub use studio::{Studio, StudioError, StudioImage, StudioScene};

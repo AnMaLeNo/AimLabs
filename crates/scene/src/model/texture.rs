@@ -120,7 +120,9 @@ pub(crate) fn solid_color(mut color: Picture, orm: Option<&Picture>) -> Texture 
 /// elles se mélangent selon leur opacité.
 pub(crate) fn layer_color(mut color: Picture) -> Texture {
     for [red, green, blue, opacity] in &mut color.pixels {
-        [red, green, blue].map(|light| *light = (u32::from(*light) * u32::from(*opacity) / u32::from(FULL)) as u16);
+        for light in [red, green, blue] {
+            *light = (u32::from(*light) * u32::from(*opacity) / u32::from(FULL)) as u16;
+        }
     }
     color.into_texture(true, |[red, green, blue, opacity]| {
         let whole = |light| (u32::from(light) * u32::from(FULL) / u32::from(opacity).max(1)).min(FULL.into()) as u16;
