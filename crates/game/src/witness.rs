@@ -164,14 +164,18 @@ mod tests {
 
     /// Cette image, une fois tous ses modèles chargés.
     fn drawn(engine: &mut Engine, picture: &Picture) -> ScreenTexture {
+        let mut asked = false;
         loop {
             engine.wait_for_room().unwrap();
+            // À savoir avant de dessiner : un modèle arrivé pendant qu'on dessine n'est pas sur cette image.
+            let ready = asked && !engine.is_loading();
             if let Some(drawn) = engine.draw(Shown { picture: picture.clone(), cut: None }).unwrap() {
                 let screen = drawn.screen.clone();
                 engine.await_image(drawn, false);
-                if !engine.is_loading() {
+                if ready {
                     return screen;
                 }
+                asked = true;
             }
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
