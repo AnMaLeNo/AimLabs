@@ -151,7 +151,7 @@ function Report({ id }: { id: string }) {
       </div>
     );
   if (!report) return null;
-  const { session, reactions, measures, likeness } = report;
+  const { reactions, measures, likeness } = report;
   const noReactions = lacksReactions(report);
   const noManner = lacksManner(report);
   return (
@@ -171,7 +171,7 @@ function Report({ id }: { id: string }) {
         <p className="mb-3 max-w-[46rem] text-sm text-ink-2">
           {noManner ? `Pas de note : ${noManner}.` : "Onze mesures, chacune à sa place par rapport à ce que donnent les parties de la référence."}
         </p>
-        {session.shots > 0 && <MeasureTable measures={measures} />}
+        {measures.some(({ value }) => value !== null) && <MeasureTable measures={measures} />}
       </section>
     </article>
   );

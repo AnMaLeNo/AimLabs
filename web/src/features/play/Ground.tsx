@@ -97,6 +97,9 @@ function Player({ frame }: { frame: Frame }) {
   const away = Math.hypot(from.x, from.ahead);
   const outside = left !== real.left || top !== real.top;
   const side = !outside ? "middle" : left < width * 0.3 ? "start" : left > width * 0.7 ? "end" : "middle";
+  // Son nom est dans son dos, loin de son arme, tant qu'il y a la place.
+  const behind = Math.cos((from.turn * Math.PI) / 180) >= 0 ? NAME : -NAME;
+  const named = top + behind + 6 > height ? -NAME : top + behind < 12 ? NAME : behind;
   return (
     <g aria-hidden="true">
       {away > MOVED && <path d={`M${origin.left - 5} ${origin.top}h10M${origin.left} ${origin.top - 5}v10`} stroke="var(--color-ink-2)" strokeWidth="1.5" />}
@@ -106,7 +109,7 @@ function Player({ frame }: { frame: Frame }) {
           <ellipse rx="10" ry="5" fill="var(--color-ink-2)" />
           <circle r="5" fill="var(--color-ink)" />
         </g>
-        <text x={side === "start" ? -8 : side === "end" ? 8 : 0} y={top + NAME + 6 > height ? -NAME : NAME} textAnchor={side} className="fill-ink-2 text-xs">
+        <text x={side === "start" ? -8 : side === "end" ? 8 : 0} y={named} textAnchor={side} className="fill-ink-2 text-xs">
           {outside ? `Toi, à ${metres(snap(away, 0.1))} du départ` : "Toi"}
         </text>
       </g>
