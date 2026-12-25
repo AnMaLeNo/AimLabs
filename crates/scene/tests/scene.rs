@@ -129,7 +129,8 @@ fn a_file_put_back_is_read_again() {
     use std::os::unix::fs::symlink;
     let (models, folder) = (Path::new(support::ASSETS).canonicalize().unwrap(), tempfile::tempdir().unwrap());
     let link = |name: &str| symlink(models.join(name), folder.path().join(name)).unwrap();
-    ["catalog.json", "agents_fp"].map(link);
+    link("catalog.json");
+    link("agents_fp");
     let mut camera = Camera::new(Catalog::open(folder.path()).unwrap(), UVec2::new(64, 64));
     let hands = Hands { agent: "jett".into(), weapon: "vandal".into(), gesture: Gesture::Idle, since: 0.0 };
     let picture = Picture { hands: Some(hands), ..Picture::default() };
