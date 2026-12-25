@@ -28,13 +28,14 @@ AimLabs est un FPS dont le vrai jeu est d'écrire sa propre aide à la visée. L
 | `crates/core` | Tout ce qui décide : visée, tirs, cibles, scénarios, épreuves, joueur simulé, analyse du comportement. Ni carte graphique, ni réseau, ni horloge | – |
 | `crates/bridge` | Le pont : les messages (`wire`), le côté bot (`Game`), le côté jeu (`Server`) | core |
 | `crates/assets` | Le catalogue des personnages et des armes, leur forme exacte, leur téléchargement | core |
-| `crates/detector` | Le réseau qui trouve les cibles : architecture, entraînement, évaluation, exécution | – |
+| `crates/detector` | Le réseau de neurones qui trouve les personnages dans une image : architecture, apprentissage, exécution, modèles livrés | – |
+| `crates/tracking` | Ce que les bots qui voient ont en commun : reconnaître quelqu'un d'une image à l'autre, savoir où il sera, et répéter une épreuve en temps simulé | bridge, detector, core |
 | `crates/scene` | Dessine ce que décrit une `Picture` : décor, personnages, arme, effets. Sert au jeu et au studio, qui rend les images d'entraînement | core, assets |
 | `crates/game` | Le jeu : fenêtre, entrées, capture, HUD. Traduit `core` en images et l'écran en pixels pour le pont | core, bridge, assets, scene, lab |
 | `crates/training` | Un programme à part, que le labo lance : entraîne le détecteur sur des scènes tirées au sort et dessinées par le studio | assets, core, detector, scene, lab |
 | `crates/lab` | Le labo : serveur web, résultats sur le disque, lancement des bots et des entraînements | core, detector (sans ses moteurs) |
 | `crates/app` | Le programme `aimlabs` et sa ligne de commande : il assemble le reste | tous, sauf training |
-| `bots/*` | Les bots livrés, et ceux qu'on écrit | bridge, et detector pour ceux qui voient par lui |
+| `bots/*` | Les bots livrés, et ceux qu'on écrit | bridge, et tracking pour ceux qui voient par le détecteur |
 | `web/` | L'interface, en React et TypeScript | types produits par `core` et `lab` |
 
 ## Les choix qui tiennent le reste
@@ -77,6 +78,17 @@ report.frame                                           // le numéro de l'image 
 * L'enregistreur garde souris, bouton, ce qui est visible, ce qui est sous le réticule et les tirs ; `behavior` en tire le rapport.
 * Tout hasard vient d'une graine.
 
+### Les épreuves
+
+Une épreuve se rejoue à l'identique et ne se gagne qu'en la réussissant. Quelques règles tiennent à ce que le jeu montre des milliers d'images par seconde :
+
+* **La vitesse limite est une estimation**, pas un essai chanceux. Beaucoup d'explications sont en concurrence (tirer avec tel retard, viser le milieu, rater une fois sur dix) ; chaque passage les départage, et le suivant se joue à la vitesse qui apprend le plus. La recherche connaît le corps qui passe, avec le vide entre le bras et le torse : un tir en retard peut manquer à 13 m/s et toucher à 20.
+* **« Vue »** demande de signaler plus souvent à raison qu'à tort : tout signaler ne rapporte rien.
+* **La vue n'est pas au bot** en Traversée ni en Situations : ses ordres de visée y sont refusés, sinon il ferait le travail du joueur simulé.
+* **Le plafond** est la même épreuve passée par le jeu, qui sait tout. Personne ne fait mieux.
+* **Un modèle qui manque arrête l'épreuve** : toucher un mannequin de remplacement ne prouverait rien.
+* **Le classement ne compare que ce qui se compare** : même épreuve, mêmes règles, même écran, même carte, mêmes réglages du bot, à peu près la même cadence.
+
 ## `bridge` : le pont
 
 Le détail des messages est dans `wire.rs`. Côté bot :
@@ -104,6 +116,20 @@ L'image de la partie n'a que huit bits par couleur, et pas de grain : elle se co
 ## `scene` : ce qui se voit
 
 La scène dessine une `Picture`, qui dit tout ce que l'image doit montrer. Le **studio** en dessine d'autres, tirées au sort, avec la zone exacte de chaque pixel : c'est de là que le détecteur apprend. Un test compare les deux au jeu et à `core` : ce qu'on voit est ce qu'on touche, et ce que le détecteur apprend est ce que le jeu montre.
+
+## `detector`, `training` et `tracking` : voir
+
+Le détecteur est un petit réseau convolutif (0,7 million de paramètres pour « petit ») qui dit où sont les gens, et avec quelle probabilité le réticule est sur quelqu'un ou sur sa tête. Le même modèle accepte toutes les tailles de carré. Trois moteurs l'exécutent, avec les mêmes réponses :
+
+| | |
+|---|---|
+| Carte NVIDIA (Linux, Windows) | Burn sur CUDA. Le graphe est enregistré une fois puis rejoué : l'essentiel du temps partait dans sa construction |
+| Neural Engine (Mac) | Core ML, à partir d'un modèle que notre code écrit lui-même. Le processeur et la carte graphique restent au jeu |
+| Processeur | Burn, là où il n'y a rien d'autre. Lent |
+
+Il n'apprend que du jeu : le studio tire des scènes au sort et les dessine, avec la zone exacte de chaque pixel, sur la carte qui apprend. Aucune image ne passe par le disque, aucune n'est étiquetée à la main, aucune ne sert deux fois. Il ne reconnaît donc que les personnages d'AimLabs.
+
+`tracking` range les directions dans le monde, pas dans l'image : une cible immobile y reste immobile quand la vue tourne. De quoi séparer le mouvement de la main de celui de la cible, et prévoir l'instant où l'une passera sur l'autre.
 
 ## `lab` et `web` : l'interface
 
