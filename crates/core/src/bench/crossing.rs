@@ -157,6 +157,8 @@ impl Program for Crossing {
             CrossingSuccess::Hit => hits > 0,
             CrossingSuccess::OneBullet => hits == 1 && shots.len() == 1,
         };
+        // Il l'a touchée, puis a tiré encore : elle est restée trop longtemps sous le réticule. Plus vite, il n'aurait pas pu.
+        let lingered = !success && hits > 0;
         let Some(series) = self.series.last_mut() else { return };
         series.passes.push(CrossingPass {
             speed,
@@ -171,7 +173,11 @@ impl Program for Crossing {
             first_mark_ms: first_mark.and_then(since_arrival),
         });
         if let Some(search) = &mut self.search {
-            search.learn(success, walked);
+            if lingered {
+                search.too_slow()
+            } else {
+                search.learn(success, walked)
+            }
             // Sans aucune réussite, il n'y a pas de limite à donner : elle serait celle du calcul, pas la sienne.
             series.limit = series.passes.iter().any(|pass| pass.success).then(|| search.estimate());
         }

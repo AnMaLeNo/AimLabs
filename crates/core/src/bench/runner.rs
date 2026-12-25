@@ -146,6 +146,7 @@ impl Running {
             (Some(awaited), Phase::Paused(_)) => self.phase = Phase::Paused(awaited),
             (Some(awaited), _) => {
                 world.scene.targets.iter_mut().for_each(|target| target.shown = false);
+                world.glued = None;
                 world.look();
                 self.phase = Phase::Paused(awaited);
                 self.until = f64::INFINITY;

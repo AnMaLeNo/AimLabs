@@ -192,6 +192,20 @@ fn the_limit_speed_is_the_one_the_latency_allows() {
     assert!(delays.clone().count() == 40 && delays.clone().all(|delay| (19.9..21.1).contains(&delay)));
 }
 
+/// Avec une arme qui se réarme vite, un bot naïf tire deux fois sur une cible lente, et ces passages-là ratent. Ce n'est pas
+/// qu'elle allait trop vite : sa limite reste celle de son retard, quelle que soit l'arme.
+#[test]
+fn a_bot_that_shoots_twice_at_a_slow_target_keeps_its_limit() {
+    let limit = |weapon: &str| {
+        let bench = CrossingConfig { weapon: weapon.into(), distances: vec![10.0], ..CrossingConfig::default() };
+        let outcome = play(500.0, BenchConfig::Crossing(bench), BOT, trigger(0.060));
+        (outcome.headline.value, passes(&outcome).iter().filter(|pass| pass.shots.len() > 1).count())
+    };
+    let ((alone, once), (again, twice)) = (limit("operator"), limit("vandal"));
+    assert!(once == 0 && twice > 0, "{twice} passages en plusieurs balles");
+    assert!((again / alone - 1.0).abs() < 0.2, "{again} m/s au Vandal, {alone} à l'Operator");
+}
+
 /// L'instant et la vue de deux images suffisent à prévoir le passage : le tir programmé touche à toute vitesse.
 #[test]
 fn a_bot_that_plans_its_shot_has_no_latency() {
@@ -477,6 +491,23 @@ fn nobody_beats_the_game_at_aiming() {
     }
     let perfect = play(1000.0, bench(), BOT, whole_screen(aimer(0.0)));
     assert!((0.98..1.0).contains(&perfect.headline.value), "{:?}", perfect.headline);
+}
+
+/// Arrêtée pendant que le jeu tient la vue sur la cible, l'épreuve la rend à la personne.
+#[test]
+fn a_stopped_bench_lets_go_of_the_view() {
+    let mut sim = Sim::new(Roster::default(), Settings::default());
+    sim.set_playing(true);
+    let bench = BenchConfig::Aim(AimConfig { acquisitions: 0, ..AimConfig::default() });
+    sim.apply(GameCommand::StartBench { bench, player: BenchPlayer::Oracle }).unwrap();
+    // Trois secondes de calme, une d'attente : le suivi a commencé, et la vue tourne avec la cible.
+    (0..60).for_each(|number| drop(sim.step(step(f64::from(number) / 10.0))));
+    assert!(sim.view().yaw != 0.0 && matches!(sim.bench().unwrap().step, BenchStep::Tracking { .. }));
+    sim.apply(GameCommand::StopBench).unwrap();
+    for number in 60..80 {
+        sim.step(step(f64::from(number) / 10.0));
+        assert_eq!((sim.view().yaw, sim.view().pitch), (0.0, 0.0), "la cible du stand bouge, pas la vue");
+    }
 }
 
 /// Met le réticule sur le milieu du corps vu sur chaque image, `latency` secondes plus tard, puis tire.
