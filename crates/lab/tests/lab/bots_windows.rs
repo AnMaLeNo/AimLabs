@@ -38,7 +38,7 @@ fn plays_a_role() {
         }
         "lab" => {
             let folder = std::env::var_os(FOLDER).unwrap();
-            let lab = Arc::new(Lab::open(options(Path::new(&folder), Default::default())).unwrap());
+            let lab = Arc::new(Lab::open(options(Path::new(&folder))).unwrap());
             let _game = FakeGame::attach(&lab);
             lab.start_bot("famille").unwrap();
             sleep(Duration::from_secs(100));

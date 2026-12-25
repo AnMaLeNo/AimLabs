@@ -6,33 +6,15 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::UNIX_EPOCH;
 
-use aimlabs_core::behavior::{BehaviorReport, Reference, SessionSummary};
+use aimlabs_core::behavior::{self, BehaviorReport, Recording, Reference, SessionSummary};
 
 use crate::disk::{Disk, Folder, Found, files};
 use crate::error::ApiError;
 use crate::id::Id;
 use crate::lock;
 
-/// L'analyse d'une partie enregistrée. Le labo garde les enregistrements tels que le jeu les lui donne : elle seule en
-/// connaît la forme. Une erreur dit qu'un enregistrement est illisible.
-pub trait Analysis: Send + Sync + 'static {
-    /// Le rapport de la partie `id`, commencée à `started_at` (secondes depuis 1970) et comparée à `reference`, vide s'il
-    /// n'y en a pas.
-    fn report(
-        &self,
-        id: &str,
-        started_at: u64,
-        recording: &[u8],
-        reference: &Reference,
-    ) -> Result<BehaviorReport, String>;
-
-    /// La référence que donnent ces parties, chacune avec son nom.
-    fn reference(&self, sessions: Vec<(String, Vec<u8>)>) -> Result<Reference, String>;
-}
-
 pub struct Sessions {
     disk: Arc<Disk>,
-    analysis: Box<dyn Analysis>,
     reference: Mutex<Reference>,
     /// Peut rester verrouillé longtemps : le temps de refaire toutes les analyses, après un changement de référence.
     summaries: Mutex<Folder<SessionSummary>>,
@@ -44,13 +26,13 @@ impl Sessions {
     const ONGOING: &str = "ongoing";
     const REFERENCE: &str = "reference.json";
 
-    pub fn new(disk: Arc<Disk>, analysis: Box<dyn Analysis>) -> Self {
+    pub fn new(disk: Arc<Disk>) -> Self {
         let reference = disk.read_json(&disk.path(Self::REFERENCE)).unwrap_or_default();
         // Le jeu s'est arrêté sans les finir : elles se lisent jusqu'à leur dernier morceau.
         for Found { path, .. } in files(&disk.path(Disk::SESSIONS), Self::ONGOING) {
             let _ = fs::rename(&path, path.with_extension(Self::RECORDING));
         }
-        Self { disk, analysis, reference: Mutex::new(reference), summaries: Mutex::default() }
+        Self { disk, reference: Mutex::new(reference), summaries: Mutex::default() }
     }
 
     /// Les plus récentes d'abord.
@@ -96,16 +78,17 @@ impl Sessions {
     pub fn choose(&self, mut sessions: Vec<String>) -> Result<Reference, ApiError> {
         sessions.sort();
         sessions.dedup();
-        let recordings = sessions.into_iter().map(|session| {
-            let recording = Id::parse(&session).and_then(|id| self.disk.read(&self.path(&id)));
-            recording.map(|recording| (session, recording)).ok_or_else(unknown)
+        let mut all_read = true;
+        // Une par une : ensemble, des heures de jeu tiendraient beaucoup de mémoire.
+        let recordings = sessions.into_iter().map_while(|session| {
+            let recording = Id::parse(&session).and_then(|id| self.read(&id));
+            all_read = recording.is_some();
+            Some((session, recording?))
         });
-        let recordings = recordings.collect::<Result<Vec<_>, _>>()?;
-        let reference = if recordings.is_empty() {
-            Reference::default()
-        } else {
-            self.analysis.reference(recordings).map_err(ApiError::conflict)?
-        };
+        let reference = Reference::from_sessions(recordings);
+        if !all_read {
+            return Err(unknown());
+        }
         self.disk
             .write_json(&self.disk.path(Self::REFERENCE), &reference)
             .map_err(|error| ApiError::internal(format!("La référence n'a pas pu être enregistrée : {error}")))?;
@@ -116,11 +99,16 @@ impl Sessions {
     }
 
     fn report_against(&self, id: &Id, reference: &Reference) -> Option<BehaviorReport> {
+        let recording = self.read(id)?;
+        let started_at = id.started_at().or_else(|| written_at(&self.path(id))).unwrap_or_default();
+        Some(behavior::report(id.as_str(), started_at, &recording, reference))
+    }
+
+    /// `None` : elle n'existe pas, ou elle est illisible et vient d'être mise de côté.
+    fn read(&self, id: &Id) -> Option<Recording> {
         let path = self.path(id);
-        let recording = self.disk.read(&path)?;
-        let started_at = id.started_at().or_else(|| written_at(&path)).unwrap_or_default();
-        let report = self.analysis.report(id.as_str(), started_at, &recording, reference);
-        report.map_err(|error| self.disk.set_aside(&path, &error)).ok()
+        let bytes = self.disk.read(&path)?;
+        Recording::read(&bytes[..]).map_err(|error| self.disk.set_aside(&path, &error.to_string())).ok()
     }
 
     fn path(&self, id: &Id) -> PathBuf {

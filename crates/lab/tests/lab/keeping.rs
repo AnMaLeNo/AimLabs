@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use aimlabs_core::behavior::SessionSummary;
+use aimlabs_core::behavior::{RecordingChunk, SessionSummary};
 use aimlabs_core::bench::{
     AimHeight, BenchResult, CrossingPass, CrossingResult, CrossingSeries, CrossingShot, Estimate, Span,
 };
@@ -12,7 +12,7 @@ use aimlabs_core::settings::{Settings, Stage};
 use aimlabs_lab::{Lab, LabOptions};
 
 use crate::client::Client;
-use crate::world::{World, options, recording, run};
+use crate::world::{World, options, recording, run, whole};
 
 #[test]
 fn settings_come_back() {
@@ -32,7 +32,7 @@ fn what_is_given_just_before_closing_is_kept() {
     let world = World::new();
     let result = world.lab.save_run(run(1_798_000_000, 0.5));
     // Une partie que le jeu n'a pas le temps de finir.
-    world.lab.record(1, recording(7), false);
+    world.lab.record(RecordingChunk { last: false, ..whole(1, 7) });
     let world = world.reopened();
     assert_eq!(world.client.get(&format!("/api/runs/{result}")).status, 200);
     assert_eq!(world.client.get("/api/sessions").json::<Vec<SessionSummary>>()[0].shots, 7);
@@ -41,11 +41,13 @@ fn what_is_given_just_before_closing_is_kept() {
 #[test]
 fn a_session_cut_by_a_crash_is_recovered() {
     let world = World::with(|scratch| {
+        let whole = recording(9);
         std::fs::create_dir_all(scratch.join("data/sessions")).unwrap();
-        std::fs::write(scratch.join("data/sessions/1kvp5f0x7qa.ongoing"), recording(9)).unwrap();
+        std::fs::write(scratch.join("data/sessions/1kvp5f0x7qa.ongoing"), &whole[..whole.len() - 20]).unwrap();
     });
     let sessions: Vec<SessionSummary> = world.client.get("/api/sessions").json();
-    assert_eq!((sessions[0].id.as_str(), sessions[0].shots), ("1kvp5f0x7qa", 9));
+    assert_eq!((sessions[0].id.as_str(), sessions[0].started_at), ("1kvp5f0x7qa", 1_740_314_080));
+    assert!((6..9).contains(&sessions[0].shots), "{}", sessions[0].shots);
 }
 
 #[test]
@@ -61,7 +63,7 @@ fn a_damaged_file_is_set_aside_and_told() {
         std::fs::write(data.join(name), &whole[..whole.len() / 2]).unwrap();
     };
     half(&format!("runs/{cut}.json"));
-    std::fs::write(data.join("sessions/illisible.recording"), "xx!x").unwrap();
+    std::fs::write(data.join("sessions/illisible.recording"), "autre chose").unwrap();
     for name in ["settings.json", "reference.json", "models/brisé.json"] {
         half(name);
     }
@@ -149,7 +151,7 @@ fn a_taken_port_is_replaced_and_the_lab_says_so() {
     let first = World::new();
     let taken = first.client.address.port();
     let scratch = tempfile::tempdir().unwrap();
-    let second = Lab::open(LabOptions { port: taken, ..options(scratch.path(), Default::default()) }).unwrap();
+    let second = Lab::open(LabOptions { port: taken, ..options(scratch.path()) }).unwrap();
     let served = second.serve().unwrap();
     assert_ne!(served.port, taken);
     assert_eq!(served.url, format!("http://127.0.0.1:{}", served.port));
@@ -161,6 +163,6 @@ fn a_taken_port_is_replaced_and_the_lab_says_so() {
 fn a_folder_that_cannot_hold_data_is_said_to_be_so() {
     let scratch = tempfile::tempdir().unwrap();
     std::fs::write(scratch.path().join("data"), "un fichier, pas un dossier").unwrap();
-    let error = Lab::open(options(scratch.path(), Default::default())).err().unwrap();
+    let error = Lab::open(options(scratch.path())).err().unwrap();
     assert!(error.to_string().contains("data"), "{error}");
 }

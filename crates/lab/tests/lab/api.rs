@@ -1,14 +1,12 @@
 //! Chaque adresse du tableau de `api.rs`, et ses refus.
 
-use std::sync::atomic::Ordering;
-
-use aimlabs_core::behavior::{BehaviorReport, Reference, SessionSummary};
+use aimlabs_core::behavior::{BehaviorReport, RecordingChunk, Reference, SessionSummary};
 use aimlabs_core::control::GameCommand;
 use aimlabs_core::run::{Run, RunSummary};
 use aimlabs_core::settings::Stage;
 use aimlabs_lab::api::{LabInfo, ReferenceChoice};
 
-use crate::world::{World, eventually, recording, run};
+use crate::world::{World, eventually, recording, run, whole};
 
 #[test]
 fn the_lab_introduces_itself() {
@@ -98,18 +96,20 @@ fn a_name_never_leads_out_of_its_folder() {
 fn a_session_appears_once_it_is_finished() {
     let world = World::new();
     let list = || world.client.get("/api/sessions").json::<Vec<SessionSummary>>();
-    world.lab.record(1, recording(3), false);
-    world.lab.record(1, recording(4), false);
-    // Une autre commence pendant que la première finit.
-    world.lab.record(1, recording(5), true);
-    world.lab.record(2, recording(1), false);
+    // Par morceaux, coupés n'importe où, et une autre commence pendant que la première finit.
+    let bytes = recording(12);
+    let piece = |range: std::ops::Range<usize>, last| RecordingChunk { session: 1, bytes: bytes[range].to_vec(), last };
+    world.lab.record(piece(0..10, false));
+    world.lab.record(piece(10..90, false));
+    world.lab.record(piece(90..bytes.len(), true));
+    world.lab.record(RecordingChunk { last: false, ..whole(2, 1) });
     eventually("la partie finie est là", || !list().is_empty());
     let [finished] = &list()[..] else { panic!("{:?}", list()) };
     assert_eq!((finished.shots, now().abs_diff(finished.started_at) < 5), (12, true));
 
     // Le jeu se ferme sans finir l'autre : elle est gardée telle quelle. Puis il recompte depuis un.
     world.lab.detach_game();
-    world.lab.record(1, recording(2), true);
+    world.lab.record(whole(1, 2));
     eventually("les trois parties sont là", || list().len() == 3);
     let mut shots: Vec<u32> = list().iter().map(|session| session.shots).collect();
     shots.sort();
@@ -120,51 +120,51 @@ fn a_session_appears_once_it_is_finished() {
 fn sessions_are_judged_again_when_the_reference_changes() {
     let world = World::new();
     let list = |world: &World| world.client.get("/api/sessions").json::<Vec<SessionSummary>>();
-    world.lab.record(1, recording(3), true);
+    world.lab.record(whole(1, 3));
     eventually("la première partie est gardée", || list(&world).len() == 1);
-    let quiet = list(&world)[0].id.clone();
+    let short = list(&world)[0].id.clone();
     // Pas la même seconde : la plus récente d'abord.
     std::thread::sleep(std::time::Duration::from_millis(1100));
-    world.lab.record(2, recording(30), true);
+    world.lab.record(whole(2, 60));
     eventually("la seconde aussi", || list(&world).len() == 2);
-    let busy = list(&world)[0].id.clone();
+    let long = list(&world)[0].id.clone();
 
-    let scores = |world: &World| -> Vec<(String, Option<f32>, bool)> {
-        list(world).into_iter().map(|session| (session.id, session.score, session.in_reference)).collect()
+    let judged = |world: &World| -> Vec<(String, bool, bool)> {
+        list(world).into_iter().map(|session| (session.id, session.score.is_some(), session.in_reference)).collect()
     };
-    assert_eq!(scores(&world), [(busy.clone(), Some(30.0), false), (quiet.clone(), Some(3.0), false)]);
-    let analysed = world.analyses.load(Ordering::Relaxed);
-    assert_eq!((analysed, scores(&world).len(), world.analyses.load(Ordering::Relaxed)), (2, 2, 2));
-    let report: BehaviorReport = world.client.get(&format!("/api/sessions/{busy}")).json();
-    assert_eq!((report.session.id.as_str(), report.session.shots), (busy.as_str(), 30));
+    let nobody = [(long.clone(), false, false), (short.clone(), false, false)];
+    assert_eq!(judged(&world), nobody);
+    let report: BehaviorReport = world.client.get(&format!("/api/sessions/{long}")).json();
+    assert_eq!((report.session.id.as_str(), report.session.shots), (long.as_str(), 60));
 
-    // Une référence : inconnue, trop pauvre, puis bonne.
+    // Une référence : une partie qui n'existe pas l'empêche, une bonne la fait.
     let choose = |sessions: &[&str]| {
         let sessions = sessions.iter().map(|id| (*id).to_owned()).collect();
         world.client.send("PUT", "/api/reference", &ReferenceChoice { sessions })
     };
     assert_eq!(world.client.get("/api/reference").json::<Reference>(), Reference::default());
-    choose(&["1kvp5f0x7qa"]).refusal(404);
-    assert_eq!(choose(&[&quiet]).refusal(409), "Trop peu de tirs.");
-    let reference: Reference = choose(&[&busy, &busy]).json();
-    assert_eq!((reference.windows, &reference.sessions), (30, &vec![busy.clone()]));
-    let judged = [(busy.clone(), Some(130.0), true), (quiet.clone(), Some(103.0), false)];
-    assert_eq!(scores(&world), judged);
+    choose(&[&long, "1kvp5f0x7qa"]).refusal(404);
+    assert_eq!(judged(&world), nobody);
+    let reference: Reference = choose(&[&long, &long]).json();
+    assert_eq!((reference.windows, &reference.sessions), (4, &vec![long.clone()]));
+    // La courte n'a pas assez d'appuis pour ressembler à quoi que ce soit.
+    let compared = [(long.clone(), true, true), (short.clone(), false, false)];
+    assert_eq!(judged(&world), compared);
 
     // Rouvert, le labo retrouve la référence.
     let world = world.reopened();
     assert_eq!(world.client.get("/api/reference").json::<Reference>(), reference);
-    assert_eq!(scores(&world), judged);
+    assert_eq!(judged(&world), compared);
 
     // Celle qui sert de référence ne se supprime pas ; elle s'en retire d'abord.
-    let busy_path = format!("/api/sessions/{busy}");
-    world.client.delete(&busy_path).refusal(409);
+    let long_path = format!("/api/sessions/{long}");
+    world.client.delete(&long_path).refusal(409);
     let none = ReferenceChoice { sessions: vec![] };
     assert_eq!(world.client.send("PUT", "/api/reference", &none).json::<Reference>(), Reference::default());
-    world.client.delete(&busy_path).done();
-    world.client.get(&busy_path).refusal(404);
-    world.client.delete(&busy_path).refusal(404);
-    assert_eq!(scores(&world), [(quiet, Some(3.0), false)]);
+    world.client.delete(&long_path).done();
+    world.client.get(&long_path).refusal(404);
+    world.client.delete(&long_path).refusal(404);
+    assert_eq!(judged(&world), [(short, false, false)]);
 }
 
 fn now() -> u64 {

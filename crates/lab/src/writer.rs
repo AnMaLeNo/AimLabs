@@ -7,6 +7,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread::{Builder, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use aimlabs_core::behavior::RecordingChunk;
 use aimlabs_core::run::{Run, RunSummary};
 
 use crate::lab::{Lab, Shared};
@@ -19,12 +20,7 @@ pub enum Job {
     /// Les réglages ont changé : les derniers sont dans [`Shared::settings`].
     Settings,
     Run(Box<Run>),
-    /// Un morceau de partie enregistrée.
-    Recording {
-        session: u32,
-        bytes: Vec<u8>,
-        last: bool,
-    },
+    Recording(RecordingChunk),
     /// Le jeu est parti : il ne finira pas les parties commencées.
     GameLeft,
 }
@@ -74,7 +70,7 @@ fn work(lab: &Shared, inbox: &Receiver<Job>) {
                 Ok(()) => _ = lab.saved.send(RunSummary::from(&*run)),
                 Err(error) => lab.journal.notice(&format!("Le résultat {} est perdu : {error}", run.id)),
             },
-            Ok(Job::Recording { session, bytes, last }) => recordings.write(session, &bytes, last),
+            Ok(Job::Recording(chunk)) => recordings.write(&chunk),
             Ok(Job::GameLeft) => recordings.finish_all(),
             Err(end) => {
                 if settings_due.take().is_some() {
@@ -99,7 +95,8 @@ struct Recordings<'a> {
 }
 
 impl Recordings<'_> {
-    fn write(&mut self, session: u32, bytes: &[u8], last: bool) {
+    fn write(&mut self, chunk: &RecordingChunk) {
+        let RecordingChunk { session, ref bytes, last } = *chunk;
         let place = self.ongoing.entry(session).or_insert_with(|| {
             let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
             self.lab.sessions.begin(now).map_err(|error| lost(self.lab, &error)).ok()

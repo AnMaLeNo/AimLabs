@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use aimlabs_core::behavior::RecordingChunk;
 use aimlabs_core::run::{Run, RunSummary};
 use aimlabs_core::settings::Settings;
 use tokio::runtime::{Builder, Runtime};
@@ -23,7 +24,7 @@ use crate::id::Id;
 use crate::journal::Journal;
 use crate::runs::Runs;
 use crate::server::{self, Door, Network};
-use crate::sessions::{Analysis, Sessions};
+use crate::sessions::Sessions;
 use crate::vision::Vision;
 use crate::writer::{Job, Writer};
 use crate::{live, lock, process, vision};
@@ -47,7 +48,6 @@ pub struct LabOptions {
     /// puis l'en-tête ([`ModelHeader`](crate::ModelHeader)). Elle dit où elle en est sur sa sortie, une ligne de
     /// [`TrainingProgress`](crate::TrainingProgress) à la fois.
     pub trainer: Vec<OsString>,
-    pub analysis: Box<dyn Analysis>,
 }
 
 /// Ce que l'interface propose de choisir.
@@ -113,7 +113,7 @@ impl Lab {
     pub const SETTINGS: &str = "settings.json";
 
     pub fn open(options: LabOptions) -> Result<Self, LabError> {
-        let LabOptions { data_dir, bots_dir, port, catalog, builtin_models, trainer, analysis } = options;
+        let LabOptions { data_dir, bots_dir, port, catalog, builtin_models, trainer } = options;
         let journal = Journal::new();
         let disk = Disk::open(data_dir.clone(), journal.clone())
             .map_err(|source| LabError::DataDir { path: data_dir, source })?;
@@ -130,7 +130,7 @@ impl Lab {
             detector: Detector::new(disk.clone(), builtin_models, trainer),
             runs: Runs::new(disk.clone()),
             saved: broadcast::Sender::new(16),
-            sessions: Sessions::new(disk.clone(), analysis),
+            sessions: Sessions::new(disk.clone()),
             vision: Vision::default(),
             audience: Arc::default(),
             disk,
@@ -205,11 +205,11 @@ impl Lab {
         id
     }
 
-    /// Ajoute à la partie qui s'enregistre ce que le jeu vient d'en noter. Un nouveau numéro commence une autre partie ;
-    /// `last` finit celle-ci, et l'interface ne montre que les parties finies. Celle que le jeu quitte sans la finir, en
-    /// se fermant ou en plantant, est gardée jusqu'à son dernier morceau.
-    pub fn record(&self, session: u32, bytes: Vec<u8>, last: bool) {
-        self.write(Job::Recording { session, bytes, last });
+    /// Ajoute à la partie qui s'enregistre ce que rend `Sim::take_recording`. L'interface ne montre que les parties
+    /// finies ; celle que le jeu quitte sans la finir, en se fermant ou en plantant, est gardée jusqu'à son dernier
+    /// morceau.
+    pub fn record(&self, chunk: RecordingChunk) {
+        self.write(Job::Recording(chunk));
     }
 
     /// Ajoute une ligne au journal : ce qu'un programme de visée a dit par le pont.

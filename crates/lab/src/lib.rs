@@ -2,7 +2,7 @@
 //!
 //! ```no_run
 //! # use std::sync::Arc;
-//! # use aimlabs_lab::{Analysis, Game, Lab, LabError, LabOptions};
+//! # use aimlabs_lab::{Game, Lab, LabError, LabOptions};
 //! # fn start(options: LabOptions, game: Arc<dyn Game>) -> Result<(), LabError> {
 //! let lab = Lab::open(options)?;
 //! let settings = lab.settings();
@@ -45,7 +45,6 @@ pub use axum::body::Bytes;
 pub use detector::{ModelHeader, TrainingProgress};
 pub use game::{Game, Reply, VisionFrame};
 pub use lab::{Catalog, DEFAULT_PORT, Lab, LabError, LabOptions, Served};
-pub use sessions::Analysis;
 
 /// Un verrou dont le porteur a paniqué garde des données lisibles : le labo continue.
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

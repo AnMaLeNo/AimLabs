@@ -262,7 +262,7 @@ fn the_lab_catches_no_signal_in_the_process_of_the_game() {
 fn nothing_survives_a_lab_that_is_killed() {
     const FOLDER: &str = "AIMLABS_ESSAI_LABO_TUE";
     if let Some(folder) = std::env::var_os(FOLDER) {
-        let lab = Arc::new(Lab::open(options(Path::new(&folder), Default::default())).unwrap());
+        let lab = Arc::new(Lab::open(options(Path::new(&folder))).unwrap());
         let _game = FakeGame::attach(&lab);
         lab.start_bot("tetu").unwrap();
         loop {

@@ -8,13 +8,14 @@ use std::sync::{Arc, Mutex, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use aimlabs_core::behavior::{BehaviorReport, Reactions, Reference, SessionSummary};
+use aimlabs_core::behavior::{Conditions, Moment, Recording, RecordingChunk};
 use aimlabs_core::bench::{BenchConfig, BenchResult, Headline, HeadlineUnit, SituationsConfig, SituationsResult};
 use aimlabs_core::control::{GameCommand, GameSnapshot, Stats};
 use aimlabs_core::run::{Run, RunConditions, RunPlayer};
 use aimlabs_core::settings::{Rules, Settings, Stage};
+use aimlabs_core::sim::Shooter;
 use aimlabs_lab::api::{AgentInfo, ModelInfo, WeaponInfo};
-use aimlabs_lab::{Analysis, Catalog, Game, Lab, LabOptions, Reply, VisionFrame};
+use aimlabs_lab::{Catalog, Game, Lab, LabOptions, Reply, VisionFrame};
 use tempfile::TempDir;
 
 use crate::client::Client;
@@ -24,7 +25,6 @@ pub struct World {
     pub lab: Arc<Lab>,
     pub client: Client,
     pub scratch: Arc<TempDir>,
-    pub analyses: Arc<AtomicUsize>,
 }
 
 impl World {
@@ -47,10 +47,9 @@ impl World {
     }
 
     fn open(scratch: Arc<TempDir>) -> Self {
-        let analyses = Arc::new(AtomicUsize::new(0));
-        let lab = Lab::open(options(scratch.path(), analyses.clone())).unwrap();
+        let lab = Lab::open(options(scratch.path())).unwrap();
         let served = lab.serve().unwrap();
-        Self { lab: Arc::new(lab), client: Client::local(served.port), scratch, analyses }
+        Self { lab: Arc::new(lab), client: Client::local(served.port), scratch }
     }
 
     pub fn attach(&self) -> Arc<FakeGame> {
@@ -68,7 +67,7 @@ impl World {
     }
 }
 
-pub fn options(scratch: &Path, analyses: Arc<AtomicUsize>) -> LabOptions {
+pub fn options(scratch: &Path) -> LabOptions {
     LabOptions {
         data_dir: scratch.join("data"),
         bots_dir: scratch.join("bots"),
@@ -91,7 +90,6 @@ pub fn options(scratch: &Path, analyses: Arc<AtomicUsize>) -> LabOptions {
             evaluation: Vec::new(),
         }],
         trainer: vec!["sh".into(), scratch.join("train.sh").into()],
-        analysis: Box::new(CountShots { analyses }),
     }
 }
 
@@ -252,50 +250,24 @@ pub fn run(started_at: u64, hit: f64) -> Run {
     }
 }
 
-/// Une partie, telle que le faux jeu l'enregistre : un octet par tir. Un « ! » la rend illisible.
-pub fn recording(shots: usize) -> Vec<u8> {
-    vec![b'x'; shots]
+/// Une partie de tant de tirs, un par seconde, telle que `core` l'enregistre.
+pub fn recording(shots: u32) -> Vec<u8> {
+    let by = Shooter::Player;
+    let mut events = vec![(0.0, Moment::Playing)];
+    for shot in 0..shots {
+        let at = f64::from(shot);
+        events.push((at, Moment::Press { by, place: None }));
+        events.push((at + 0.01, Moment::Shot { by, hit: None }));
+        events.push((at + 0.1, Moment::Release { by }));
+    }
+    let weapon = "vandal".into();
+    let conditions = Conditions { stage: Stage::Arena, weapon, automatic: true, bot: None, degrees_per_count: 0.07 };
+    let mut bytes = Vec::new();
+    Recording { conditions, events }.write(&mut bytes).unwrap();
+    bytes
 }
 
-/// Une analyse qui compte les tirs : la note est leur nombre, plus cent s'il y a une référence.
-struct CountShots {
-    analyses: Arc<AtomicUsize>,
-}
-
-impl Analysis for CountShots {
-    fn report(
-        &self,
-        id: &str,
-        started_at: u64,
-        recording: &[u8],
-        reference: &Reference,
-    ) -> Result<BehaviorReport, String> {
-        self.analyses.fetch_add(1, Ordering::Relaxed);
-        if recording.contains(&b'!') {
-            return Err("un tir impossible".into());
-        }
-        let session = SessionSummary {
-            id: id.into(),
-            started_at,
-            seconds: 60.0,
-            stage: Stage::Arena,
-            weapon: "vandal".into(),
-            bot: None,
-            shots: recording.len() as u32,
-            hits: 0,
-            score: Some(recording.len() as f32 + if reference.windows > 0 { 100.0 } else { 0.0 }),
-            in_reference: reference.sessions.iter().any(|session| session == id),
-        };
-        Ok(BehaviorReport { session, reactions: Reactions::default(), measures: Vec::new(), likeness: None })
-    }
-
-    fn reference(&self, sessions: Vec<(String, Vec<u8>)>) -> Result<Reference, String> {
-        let windows = sessions.iter().map(|(_, recording)| recording.len() as u32).sum();
-        let sessions = sessions.into_iter().map(|(id, _)| id).collect();
-        if windows < 10 {
-            Err("Trop peu de tirs.".into())
-        } else {
-            Ok(Reference { sessions, windows, ..Default::default() })
-        }
-    }
+/// Une partie enregistrée d'un seul tenant.
+pub fn whole(session: u32, shots: u32) -> RecordingChunk {
+    RecordingChunk { session, bytes: recording(shots), last: true }
 }
