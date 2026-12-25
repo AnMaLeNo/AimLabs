@@ -31,8 +31,6 @@ pub(crate) struct World {
     changed: bool,
     /// Tangentes des demi-champs de l'écran, en largeur et en hauteur.
     screen: Vec2,
-    /// Change quand les murs ou les cibles sont refaits.
-    pub revision: u64,
 }
 
 /// Ce que le joueur a sous le réticule et en vue.
@@ -55,7 +53,6 @@ impl World {
             glued: None,
             changed: false,
             screen: Vec2::ZERO,
-            revision: 0,
         };
         world.set_aspect(16.0 / 9.0);
         world
@@ -72,7 +69,6 @@ impl World {
         self.scene = scene;
         self.scene.place(self.now);
         self.glued = None;
-        self.revision += 1;
         self.sight = Sight::default();
         self.note();
     }

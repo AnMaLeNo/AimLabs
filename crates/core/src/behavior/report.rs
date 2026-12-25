@@ -131,7 +131,7 @@ impl MeasureId {
 #[ts(export_to = "types.ts")]
 pub struct Reference {
     pub sessions: Vec<String>,
-    /// Groupes d'appuis qui l'ont faite. Sous [`crate::behavior::SOLID_REFERENCE`], elle est fragile.
+    /// Groupes d'appuis qui l'ont faite. Avec peu de groupes, elle est fragile.
     pub windows: u32,
     pub measures: std::collections::BTreeMap<MeasureId, MeasureReference>,
 }

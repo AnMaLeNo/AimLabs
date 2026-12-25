@@ -338,7 +338,7 @@ impl Sim {
         self.world.player.view()
     }
 
-    /// Les cibles du terrain. Un indice désigne la même tant que [`Sim::stage_revision`] ne change pas.
+    /// Les cibles du terrain.
     pub fn targets(&self) -> &[Target] {
         &self.world.scene.targets
     }
@@ -346,11 +346,6 @@ impl Sim {
     /// Les murs du terrain. Il n'y en a que dans l'arène.
     pub fn walls(&self) -> &[Wall] {
         &self.world.scene.walls
-    }
-
-    /// Change quand les murs ou les cibles sont refaits : le rendu les recrée.
-    pub fn stage_revision(&self) -> u64 {
-        self.world.revision
     }
 
     /// Le programme de visée peut agir.

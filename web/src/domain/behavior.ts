@@ -5,7 +5,7 @@ import { fixed, percent, plural, withUnit } from "./format";
 export const IMPOSSIBLE_MS = 100;
 /** En dessous, c'est rare : ces réactions comptent pour moitié (`DOUBTFUL_MS`). */
 export const DOUBTFUL_MS = 150;
-/** Groupes d'appuis qu'il faut pour une référence solide (`SOLID_REFERENCE`). */
+/** Groupes d'appuis qu'il faut pour une référence solide. */
 export const SOLID_REFERENCE = 10;
 /** Cibles touchées en réaction, et appuis, qu'il faut pour chacune des deux notes (`FEWEST_REACTIONS` et `GROUP`). */
 const FEWEST_REACTIONS = 5;

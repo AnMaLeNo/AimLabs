@@ -614,7 +614,6 @@ fn a_bench_imposes_its_conditions_and_gives_the_settings_back() {
     let settings = Settings { stage: Stage::Showcase, ..Settings::default() };
     let mut sim = Sim::new(Roster::default(), settings.clone());
     sim.step(step(0.0));
-    let revision = sim.stage_revision();
     let bench = BenchConfig::Situations(SituationsConfig { target: "sova".into(), ..SituationsConfig::default() });
     sim.apply(GameCommand::StartBench { bench: bench.clone(), player: BOT }).unwrap();
     let shown = sim.bench().unwrap();
@@ -640,7 +639,6 @@ fn a_bench_imposes_its_conditions_and_gives_the_settings_back() {
     assert!(sim.bench().is_none() && !sim.armed());
     assert_eq!(sim.settings(), &Settings { recording: true, ..settings });
     assert_eq!(sim.targets().len(), Roster::default().agents.len());
-    assert_ne!(sim.stage_revision(), revision);
     assert_eq!(sim.step(step(2.0)).events, [Event::BenchAborted(Interruption::Stopped)], "rien n'avait été mesuré");
 }
 
@@ -690,17 +688,17 @@ fn a_bench_waits_for_its_models() {
     let bench = BenchConfig::Situations(SituationsConfig { target: "sova".into(), ..SituationsConfig::default() });
     sim.hold_bench(true);
     sim.apply(GameCommand::StartBench { bench, player: BOT }).unwrap();
+    let agents = |sim: &Sim| sim.targets().iter().map(|target| target.agent.clone()).collect::<Vec<_>>();
     for number in 1..50 {
         sim.step(step(f64::from(number)));
         assert_eq!(sim.bench().unwrap().step, BenchStep::Loading);
-        assert_eq!(sim.targets().iter().map(|target| target.agent.as_str()).collect::<Vec<_>>(), ["sova", "viper"]);
+        assert_eq!(agents(&sim), ["sova", "viper"]);
         assert!(sim.targets().iter().all(|target| !target.shown));
     }
-    let revision = sim.stage_revision();
     sim.hold_bench(false);
     assert_eq!(sim.bench().unwrap().step, BenchStep::Settling);
     sim.step(step(50.1));
-    assert_eq!(sim.stage_revision(), revision, "le décor est déjà le bon : rien n'est à recharger");
+    assert_eq!(agents(&sim), ["sova", "viper"], "ceux dont les modèles viennent d'arriver");
 
     // Sans son bot, c'est lui qu'on attend, même si les modèles manquent aussi.
     let mut sim = Sim::new(Roster::default(), Settings::default());

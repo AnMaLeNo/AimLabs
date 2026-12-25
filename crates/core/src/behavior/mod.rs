@@ -14,5 +14,3 @@ pub use report::*;
 pub const IMPOSSIBLE_MS: f32 = 100.0;
 /// En dessous, c'est rare : ces réactions comptent pour moitié.
 pub const DOUBTFUL_MS: f32 = 150.0;
-/// Groupes d'appuis qu'il faut pour une référence solide.
-pub const SOLID_REFERENCE: u32 = 10;

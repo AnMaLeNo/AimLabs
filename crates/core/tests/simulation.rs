@@ -551,9 +551,7 @@ fn a_reset_brings_the_player_back_to_the_start() {
 #[test]
 fn the_showcase_lines_everyone_up() {
     let mut sim = Sim::new(Roster::default(), Settings::default());
-    let before = sim.stage_revision();
     sim.apply(GameCommand::SetStage(Stage::Showcase)).unwrap();
-    assert_ne!(sim.stage_revision(), before, "le rendu doit recréer les personnages");
     let places: Vec<Vec3> = sim.targets().iter().map(|target| target.position).collect();
     assert_eq!(places, [-4.0, -2.0, 0.0, 2.0, 4.0].map(|x| Vec3::new(x, 0.0, -12.0)));
     assert!(sim.targets().iter().all(|target| target.yaw == 0.0));
@@ -575,17 +573,19 @@ fn a_target_can_change_shape() {
 #[test]
 fn the_range_changes_while_playing() {
     let mut sim = facing_a_target("classic");
-    let revision = sim.stage_revision();
+    sim.step(Step { mouse: Vec2::new(0.0, 60.0), pressed: FIRE, ..step(0.1) });
+    let wounded = sim.targets()[0].health;
+    assert!((1..100).contains(&wounded), "{wounded}");
     let far = RangeSettings { distance: 20.0, path: Path::Circle, size: 3.0, ..RangeSettings::default() };
     sim.apply(GameCommand::SetRange(far.clone())).unwrap();
-    assert_eq!(sim.stage_revision(), revision, "la même cible, sur un autre trajet");
+    assert_eq!(sim.targets()[0].health, wounded, "la même cible, sur un autre trajet");
     sim.step(step(1.0));
     let position = sim.targets()[0].position;
     assert!((position.distance(Vec3::new(0.0, 0.0, -20.0)) - 3.0).abs() < 1e-5, "{position}");
     let toward_start = Vec3::new(sim.targets()[0].yaw.sin(), 0.0, sim.targets()[0].yaw.cos());
     assert!(toward_start.dot(-position.normalize()) > 0.999_99, "elle fait toujours face au départ");
     sim.apply(GameCommand::SetRange(RangeSettings { target: "sova".into(), ..far })).unwrap();
-    assert_ne!(sim.stage_revision(), revision);
+    assert_eq!((sim.targets()[0].agent.as_str(), sim.targets()[0].health), ("sova", 100));
 }
 
 /// Dans l'arène, une cible sort de derrière les murs ; on relève les moments où un joueur au départ peut la voir.
