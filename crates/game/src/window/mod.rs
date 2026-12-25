@@ -162,10 +162,11 @@ impl Shell<'_> {
 impl<'lab> Table<'lab> {
     fn open(lab: &'lab Lab, options: GameOptions, events: &ActiveEventLoop) -> Result<Self, GameError> {
         let GameOptions { settings, catalog, bot_port, bot, trial, interface, watch, .. } = options;
-        let (display, place) = (settings.display.clone(), settings.window);
+        let display = settings.display.clone();
+        let place = settings.window.and_then(|place| place::still_there(place, events));
         let shape = Window::default_attributes().with_title("AimLabs").with_min_inner_size(SMALLEST);
         let shape = match place {
-            Some(place) => place::give_back(shape, place, events),
+            Some(place) => place::give(shape, place),
             None => shape.with_inner_size(SIZE),
         };
         let shape = shape.with_fullscreen(display.fullscreen.then_some(Fullscreen::Borderless(None)));
@@ -174,7 +175,7 @@ impl<'lab> Table<'lab> {
         let shape = winit::platform::windows::WindowAttributesExtWindows::with_clip_children(shape, false);
         let window = events.create_window(shape).map_err(|error| GameError::Window(error.to_string()))?;
         if let Some(place) = place {
-            place::settle(&window, place, events);
+            place::settle(&window, place);
         }
         let window = Arc::new(window);
         let (graphics, surface) = Graphics::open(Some(&window))?;
