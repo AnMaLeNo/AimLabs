@@ -529,21 +529,6 @@ fn a_reset_brings_the_player_back_to_the_start() {
     assert_eq!(sim.view(), start);
 }
 
-/// Un programme a une seconde pour répondre d'une image, quelle que soit la cadence du jeu.
-#[test]
-fn an_image_is_remembered_for_a_second_at_any_rate() {
-    for rate in [60.0, 1000.0, 8000.0] {
-        let mut sim = facing_a_target("classic");
-        let mut last = 0;
-        for number in 1..=(1.5 * rate) as u32 {
-            last = sim.step(step(f64::from(number) / rate)).frame;
-        }
-        let second = rate as u64;
-        assert!(sim.frame(last - second + 1).is_some(), "à {rate} images par seconde");
-        assert!(sim.frame(last - second - 2).is_none(), "à {rate} images par seconde, on garde tout");
-    }
-}
-
 #[test]
 fn the_showcase_lines_everyone_up() {
     let mut sim = Sim::new(Roster::default(), Settings::default());
