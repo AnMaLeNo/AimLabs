@@ -3,6 +3,7 @@
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Mutex, PoisonError};
 
+use bevy::tasks::block_on;
 use bytemuck::NoUninit;
 use wgpu::util::{BufferInitDescriptor, DeviceExt};
 use wgpu::{BufferUsages, Extent3d, TextureDimension, TextureFormat, TextureUsages};
@@ -23,6 +24,11 @@ pub(crate) struct Uploader {
     gpu: Gpu,
     ferry: Mutex<Ferry>,
 }
+
+/// La carte graphique n'a plus de place.
+#[derive(Debug, thiserror::Error)]
+#[error("La carte graphique n'a plus de place pour tous les modèles. Ferme ce qui s'en sert, puis relance.")]
+pub(crate) struct Full;
 
 /// Le tampon qui fait la navette. Entre deux envois, on peut y écrire.
 #[derive(Debug)]
@@ -49,29 +55,30 @@ impl Uploader {
     }
 
     /// Un tampon rempli de ces valeurs une fois pour toutes.
-    pub fn buffer<T: NoUninit>(&self, label: &str, usage: BufferUsages, content: &[T]) -> wgpu::Buffer {
+    pub fn buffer<T: NoUninit>(&self, label: &str, usage: BufferUsages, content: &[T]) -> Result<wgpu::Buffer, Full> {
         let bytes: &[u8] = bytemuck::cast_slice(content);
         if bytes.len() <= SMALL {
             let small = BufferInitDescriptor { label: Some(label), contents: bytes, usage };
-            return self.gpu.device.create_buffer_init(&small);
+            return self.reserve(|device| device.create_buffer_init(&small));
         }
-        let target = self.gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        let descriptor = wgpu::BufferDescriptor {
             label: Some(label),
             size: bytes.len() as u64,
             usage: usage | BufferUsages::COPY_DST,
             mapped_at_creation: false,
-        });
+        };
+        let target = self.reserve(|device| device.create_buffer(&descriptor))?;
         for (offset, chunk) in (0..).step_by(CHUNK).zip(bytes.chunks(CHUNK)) {
             self.send(chunk, |encoder, ferry| {
                 encoder.copy_buffer_to_buffer(ferry, 0, &target, offset, chunk.len() as u64);
             });
         }
-        target
+        Ok(target)
     }
 
-    pub fn texture(&self, texture: &Texture) -> wgpu::TextureView {
+    pub fn texture(&self, texture: &Texture) -> Result<wgpu::TextureView, Full> {
         let size = Extent3d { width: texture.width, height: texture.height, depth_or_array_layers: 1 };
-        let target = self.gpu.device.create_texture(&wgpu::TextureDescriptor {
+        let descriptor = wgpu::TextureDescriptor {
             label: Some("matière"),
             size,
             mip_level_count: texture.levels.len() as u32,
@@ -80,7 +87,8 @@ impl Uploader {
             format: if texture.srgb { TextureFormat::Rgba8UnormSrgb } else { TextureFormat::Rgba8Unorm },
             usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
             view_formats: &[],
-        });
+        };
+        let target = self.reserve(|device| device.create_texture(&descriptor))?;
         // Chaque envoi attend la fin de l'image en cours : les petites versions partent ensemble.
         let (mut cargo, mut places) = (Vec::with_capacity(CHUNK), Vec::new());
         let ship = |cargo: &mut Vec<u8>, places: &mut Vec<_>| {
@@ -117,7 +125,15 @@ impl Uploader {
             }
         }
         ship(&mut cargo, &mut places);
-        target.create_view(&Default::default())
+        Ok(target.create_view(&Default::default()))
+    }
+
+    /// Demande de la place. Sans cette précaution, un refus arrêterait le rendu pour de bon.
+    fn reserve<T>(&self, create: impl FnOnce(&wgpu::Device) -> T) -> Result<T, Full> {
+        // Elle n'attrape que les erreurs de ce fil : celles de l'image en cours ne sont pas à nous.
+        let refusals = self.gpu.device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+        let made = create(&self.gpu.device);
+        block_on(refusals.pop()).map_or(Ok(made), |_| Err(Full))
     }
 
     /// Un voyage : écrit `content` dans la navette, la vide par `copy`, et attend qu'elle soit revenue.
@@ -141,5 +157,30 @@ impl Uploader {
         if self.gpu.device.poll(wait).is_ok() {
             let _ = ferry.ready.recv();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "carte graphique"]
+    fn a_full_card_refuses_a_model_without_stopping_everything() {
+        let uploader = Uploader::new(&Gpu::open().unwrap());
+        // Deux cent soixante-quinze gigaoctets : aucune machine n'essaie.
+        let endless = wgpu::TextureDescriptor {
+            label: None,
+            size: Extent3d { width: 16_384, height: 16_384, depth_or_array_layers: 64 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: TextureDimension::D2,
+            format: TextureFormat::Rgba32Float,
+            usage: TextureUsages::COPY_DST,
+            view_formats: &[],
+        };
+        assert!(uploader.reserve(|device| device.create_texture(&endless)).is_err());
+        let small = Texture { width: 2, height: 2, srgb: false, levels: vec![vec![0; 16], vec![0; 4]] };
+        assert!(uploader.texture(&small).is_ok(), "la suite passe");
     }
 }

@@ -19,7 +19,7 @@ use crate::model::glb::Glb;
 use crate::model::rig::Bound;
 use crate::picture::Pose;
 use crate::render::{Layouts, material};
-use crate::upload::Uploader;
+use crate::upload::{Full, Uploader};
 
 /// Côté des textures au plus, en pixels : de près dans la main, et partout ailleurs, où l'œil n'en approche pas autant.
 const SHARP: usize = 2048;
@@ -42,6 +42,15 @@ struct Shelf {
     materials: Mutex<HashMap<(String, usize), Weak<wgpu::BindGroup>>>,
     /// Le programme s'arrête : le chargement en cours s'abandonne à la prochaine matière.
     closing: AtomicBool,
+}
+
+/// Ce qui empêche un modèle d'arriver.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum Trouble {
+    #[error(transparent)]
+    File(#[from] Error),
+    #[error(transparent)]
+    Full(#[from] Full),
 }
 
 /// Un personnage.
@@ -186,7 +195,7 @@ impl Library {
 }
 
 impl Shelf {
-    fn load_body(&self, id: &str) -> Result<Body, Error> {
+    fn load_body(&self, id: &str) -> Result<Body, Trouble> {
         let agent = self.catalog.agent(id)?;
         let glb = Glb::open(self.catalog.path(&agent.body.file))?;
         let shape = self.catalog.shape(id)?;
@@ -204,7 +213,7 @@ impl Shelf {
         })
     }
 
-    fn load_arms(&self, id: &str) -> Result<Arms, Error> {
+    fn load_arms(&self, id: &str) -> Result<Arms, Trouble> {
         let model = &self.catalog.agent(id)?.arms;
         let glb = Glb::open(self.catalog.path(&model.file))?;
         let wanted = [first_person::CAMERA_BONE, first_person::WEAPON_BONE];
@@ -214,7 +223,7 @@ impl Shelf {
         Ok(Arms { model, eye, grip })
     }
 
-    fn load_held(&self, id: &str) -> Result<HeldWeapon, Error> {
+    fn load_held(&self, id: &str) -> Result<HeldWeapon, Trouble> {
         let weapon = &self.catalog.weapons[id];
         let held = weapon.held.clone().expect("une arme qui se tient");
         let glb = Glb::open(self.catalog.path(&weapon.model.file))?;
@@ -230,7 +239,7 @@ impl Shelf {
         })
     }
 
-    fn load_laid(&self, id: &str) -> Result<LaidWeapon, Error> {
+    fn load_laid(&self, id: &str) -> Result<LaidWeapon, Trouble> {
         let weapon = &self.catalog.weapons[id];
         let glb = Glb::open(self.catalog.path(&weapon.model.file))?;
         let assembly = assembly::assemble(&self.catalog, &glb, &weapon.model, &[], &[])?;
@@ -244,23 +253,23 @@ impl Shelf {
     }
 
     /// Envoie un modèle et ses matières à la carte graphique.
-    fn send(&self, assembly: Assembly, limit: usize) -> Result<(Arc<Model>, Skin), Error> {
+    fn send(&self, assembly: Assembly, limit: usize) -> Result<(Arc<Model>, Skin), Trouble> {
         let Assembly { rig, mesh, parts, skin } = assembly;
         let names: BTreeSet<&str> = parts.iter().map(|(.., name)| *name).collect();
         let materials = names.into_par_iter().map(|name| Ok((name, self.material(name, limit)?)));
-        let materials: HashMap<&str, _> = materials.collect::<Result<_, Error>>()?;
+        let materials: HashMap<&str, _> = materials.collect::<Result<_, Trouble>>()?;
         let parts = parts.into_iter().map(|(nature, indices, name)| (nature, indices, materials[name].clone()));
-        Ok((Arc::new(Model::new(&self.uploader, rig, &mesh, parts.collect())), skin))
+        Ok((Arc::new(Model::new(&self.uploader, rig, &mesh, parts.collect())?), skin))
     }
 
-    fn material(&self, name: &str, limit: usize) -> Result<Arc<wgpu::BindGroup>, Error> {
+    fn material(&self, name: &str, limit: usize) -> Result<Arc<wgpu::BindGroup>, Trouble> {
         let key = (name.to_owned(), limit);
         let known = lock(&self.materials).get(&key).and_then(Weak::upgrade);
         if let Some(material) = known {
             return Ok(material);
         }
         if self.closing.load(Ordering::Relaxed) {
-            return Err(Error::Io { path: self.catalog.path(name), source: ErrorKind::Interrupted.into() });
+            return Err(Error::Io { path: self.catalog.path(name), source: ErrorKind::Interrupted.into() }.into());
         }
         let missing = || Error::BadModel {
             path: self.catalog.path("catalog.json"),

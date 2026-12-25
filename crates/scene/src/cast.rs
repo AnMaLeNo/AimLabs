@@ -66,7 +66,7 @@ pub(crate) struct Cast {
 impl Cast {
     pub fn new(catalog: Catalog, gpu: &Gpu, layouts: Arc<Layouts>) -> Self {
         let uploader = Uploader::new(gpu);
-        let mannequin = Arc::new(mannequin::build(&uploader, &layouts));
+        let mannequin = mannequin::build(&uploader, &layouts).expect("de la place pour un premier modèle").into();
         Self { mannequin, library: Library::new(catalog, uploader, layouts), grips: HashMap::new() }
     }
 

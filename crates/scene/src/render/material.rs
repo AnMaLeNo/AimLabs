@@ -7,8 +7,9 @@ use glam::Vec3;
 use wgpu::BufferUsages;
 
 use super::Layouts;
+use crate::library::Trouble;
 use crate::model::texture::{self, Picture, Texture};
-use crate::upload::Uploader;
+use crate::upload::{Full, Uploader};
 
 /// Les lumières du catalogue sont réglées pour l'exposition du site, 0,5 ; celle du jeu est de 0,6.
 const GLOW: f32 = 0.5 / 0.6;
@@ -42,13 +43,15 @@ pub(crate) fn load(
     catalog: &Catalog,
     material: &Material,
     limit: usize,
-) -> Result<wgpu::BindGroup, Error> {
-    Ok(send(uploader, layouts, read(catalog, material, limit)?))
+) -> Result<wgpu::BindGroup, Trouble> {
+    Ok(send(uploader, layouts, &read(catalog, material, limit)?)?)
 }
 
-fn send(uploader: &Uploader, layouts: &Layouts, recipe: Recipe) -> wgpu::BindGroup {
-    let uniform = uploader.buffer("matière", BufferUsages::UNIFORM, &[recipe.uniform]);
-    let [color, relief, glow] = [recipe.color, recipe.relief, recipe.glow].map(|texture| uploader.texture(&texture));
+fn send(uploader: &Uploader, layouts: &Layouts, recipe: &Recipe) -> Result<wgpu::BindGroup, Full> {
+    let uniform = uploader.buffer("matière", BufferUsages::UNIFORM, &[recipe.uniform])?;
+    let color = uploader.texture(&recipe.color)?;
+    let relief = uploader.texture(&recipe.relief)?;
+    let glow = uploader.texture(&recipe.glow)?;
     let resources = [
         uniform.as_entire_binding(),
         wgpu::BindingResource::Sampler(&layouts.material_sampler),
@@ -56,7 +59,7 @@ fn send(uploader: &Uploader, layouts: &Layouts, recipe: Recipe) -> wgpu::BindGro
         wgpu::BindingResource::TextureView(&relief),
         wgpu::BindingResource::TextureView(&glow),
     ];
-    super::bind(uploader.gpu(), "matière", &layouts.material, resources)
+    Ok(super::bind(uploader.gpu(), "matière", &layouts.material, resources))
 }
 
 fn uniform(tint: [f32; 3], opacity: f32, finish: &Finish, glow: [f32; 3]) -> MaterialUniform {
@@ -117,7 +120,7 @@ fn read(catalog: &Catalog, material: &Material, limit: usize) -> Result<Recipe, 
 }
 
 /// Une matière mate et unie, sans fichier.
-pub(crate) fn plain(uploader: &Uploader, layouts: &Layouts, tint: Vec3) -> wgpu::BindGroup {
+pub(crate) fn plain(uploader: &Uploader, layouts: &Layouts, tint: Vec3) -> Result<wgpu::BindGroup, Full> {
     let finish = Finish { orm: None, metallic: 0.0, roughness: 0.8 };
     let white = || Picture::plain([u16::MAX; 4]);
     let recipe = Recipe {
@@ -126,5 +129,5 @@ pub(crate) fn plain(uploader: &Uploader, layouts: &Layouts, tint: Vec3) -> wgpu:
         relief: texture::relief(None, None),
         glow: texture::plain(white(), false),
     };
-    send(uploader, layouts, recipe)
+    send(uploader, layouts, &recipe)
 }

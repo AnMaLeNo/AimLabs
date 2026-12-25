@@ -86,7 +86,7 @@ impl<S: Send + Sync + 'static> Loader<S> {
         self.awaited.insert(address(&slot));
         let (place, id) = (address(&slot), id.to_owned());
         let load = move |shared: &Shared<S>| {
-            let loaded = load(&shared.source, &id).map_err(|error| lock(&shared.troubles).push(error.to_string()));
+            let loaded = load(&shared.source, &id).map_err(|error| shared.complain(error.to_string()));
             let _ = slot.set(loaded.ok().map(Arc::new));
         };
         lock(&self.shared.requests).push(Request { place, urgency, load: Box::new(load) });
@@ -118,6 +118,14 @@ impl<S> Drop for Loader<S> {
 }
 
 impl<S> Shared<S> {
+    /// Garde cette phrase, si une autre ne l'a pas déjà dite : la même panne peut toucher tous les modèles.
+    fn complain(&self, trouble: String) {
+        let mut troubles = lock(&self.troubles);
+        if !troubles.contains(&trouble) {
+            troubles.push(trouble);
+        }
+    }
+
     /// Charge le plus pressé ; entre deux aussi pressés, le premier demandé.
     fn load_next(&self) {
         let next = {
@@ -155,7 +163,7 @@ mod tests {
     fn load(source: &Arc<Source>, id: &str) -> Result<(), String> {
         lock(&source.begun).push(id.to_owned());
         drop(lock(&source.gate));
-        if id == "absent" { Err("il n'existe pas".into()) } else { Ok(()) }
+        if id.starts_with("absent") { Err("il n'existe pas".into()) } else { Ok(()) }
     }
 
     type Slots = HashMap<String, Slot<()>>;
@@ -195,7 +203,9 @@ mod tests {
     #[test]
     fn what_cannot_be_loaded_is_said_once_and_no_longer_awaited() {
         let (mut loader, _, mut slots) = loader();
-        loader.fetch(&mut slots, "absent", Urgency::InSight, load);
+        for id in ["absent", "absent aussi"] {
+            loader.fetch(&mut slots, id, Urgency::InSight, load);
+        }
         until(|| loader.missing(&slots) == 0);
         assert_eq!(loader.fetch(&mut slots, "absent", Urgency::InSight, load), None);
         assert_eq!(loader.take_troubles(), ["il n'existe pas"]);
