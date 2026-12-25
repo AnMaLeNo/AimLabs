@@ -236,6 +236,20 @@ fn report(frames: &[FrameTimes], moments: &[f64]) {
             gaps.fold(0.0, f64::max)
         );
     }
+    // Ce que l'écran demande à la carte graphique retombe sur l'image suivante : on les compte ensemble.
+    let pair = |shown: bool| {
+        let kept = |three: &&[FrameTimes]| three[0].shown == shown && (shown || !three[1].shown);
+        let ahead = |three: &[FrameTimes]| (three[2].started_at - three[0].started_at) * 1e3;
+        let mut spans: Vec<f64> = frames.windows(3).filter(kept).map(ahead).collect();
+        spans.sort_by(f64::total_cmp);
+        spans.get(spans.len() / 2).copied()
+    };
+    if let (Some(shown), Some(kept)) = (pair(true), pair(false)) {
+        println!(
+            "en montrer une coûte        {:.3} ms ({shown:.3} pour deux images, au lieu de {kept:.3})",
+            shown - kept
+        );
+    }
     println!("d'une image à la suivante   {}", spans(&|pair| pair[1].started_at - pair[0].started_at));
     println!("début → confiée au GPU      {}", spans(&|pair| pair[0].submitted_at - pair[0].started_at));
     println!("début → octets lisibles     {}", spans(&|pair| pair[0].done_at - pair[0].started_at));

@@ -12,9 +12,10 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use bevy::tasks::block_on;
 use wgpu::{
-    CommandEncoderDescriptor, CompositeAlphaMode, CurrentSurfaceTexture, PresentMode, Surface, SurfaceColorSpace,
-    SurfaceConfiguration, SurfaceTexture, TextureFormat, TextureUsages, TextureViewDescriptor,
+    CommandEncoderDescriptor, CompositeAlphaMode, CurrentSurfaceTexture, Device, ErrorFilter, PresentMode, Surface,
+    SurfaceColorSpace, SurfaceConfiguration, SurfaceTexture, TextureFormat, TextureUsages, TextureViewDescriptor,
 };
 
 use crate::GameError;
@@ -138,12 +139,20 @@ impl Display {
                 false
             }
         };
-        if self.stale {
-            self.surface.configure(&graphics.device, &self.config);
-            self.stale = false;
+        self.stale = self.stale && !self.configure(&graphics.device);
+        // Une surface jamais configurée n'a pas d'image à donner : la demander arrêterait le fil de l'écran.
+        if !self.stale {
+            self.turns.ask();
         }
-        self.turns.ask();
         shown
+    }
+
+    /// Dit au système la taille et la synchronisation voulues. Faux s'il faut le redire à l'image suivante : wgpu attend que
+    /// la carte n'ait plus rien à faire, et renonce si un fil qui charge un modèle lui donne du travail à ce moment-là.
+    fn configure(&self, device: &Device) -> bool {
+        let errors = device.push_error_scope(ErrorFilter::Validation);
+        self.surface.configure(device, &self.config);
+        block_on(errors.pop()).is_none()
     }
 
     fn paint(&mut self, graphics: &Graphics, game: &ScreenTexture, hud: &Hud, screen: SurfaceTexture) {
