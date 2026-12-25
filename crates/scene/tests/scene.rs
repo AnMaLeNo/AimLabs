@@ -10,7 +10,7 @@ use aimlabs_core::settings::Stage;
 use aimlabs_core::shape::Shape;
 use aimlabs_core::sim::{View, Wall};
 use aimlabs_core::view::focal;
-use aimlabs_scene::{Figure, Gesture, Hands, Look, Picture, Pose, Scene, ShotTrace, Studio, StudioScene};
+use aimlabs_scene::{Figure, Gesture, Hands, Look, Picture, Pose, Readiness, Scene, ShotTrace, Studio, StudioScene};
 use bevy::math::UVec2;
 use glam::{EulerRot, IVec2, Quat, Vec3, Vec3Swizzles};
 use image::{Rgba, RgbaImage};
@@ -24,8 +24,8 @@ fn figure(agent: &str, position: Vec3, pose: Pose) -> Figure {
     Figure { agent: agent.into(), position, yaw: 0.0, shown: true, pose, tilt: 0.0, sink: 0.0, since_hit: None }
 }
 
-fn loading(camera: &Camera) -> usize {
-    camera.app.world().resource::<Scene>().loading()
+fn readiness(camera: &Camera) -> Readiness {
+    camera.app.world().resource::<Scene>().readiness()
 }
 
 /// Part des pixels qui diffèrent nettement d'une image à l'autre.
@@ -106,17 +106,22 @@ fn a_mannequin_stands_in_while_a_model_loads() {
     let near = Vec3::new(0.0, 0.0, -3.0);
     let picture = Picture { figures: vec![figure("jett", near, Pose::Neutral)], ..Picture::default() };
     let waiting = camera.shoot(&picture);
-    assert!(loading(&camera) > 0, "l'image n'a pas attendu le modèle");
+    assert_eq!(readiness(&camera), Readiness::Loading(1), "l'image n'a pas attendu le modèle");
     assert!(difference(&waiting, &empty) > 0.01, "quelqu'un tient sa place");
     let ready = camera.shoot_when_ready(&picture);
     assert!(difference(&ready, &waiting) > 0.01, "puis le voilà");
     let gone = Picture { stage: Stage::Showcase, ..Picture::default() };
     camera.shoot(&gone);
-    assert!(loading(&camera) > 0);
+    assert!(matches!(readiness(&camera), Readiness::Loading(_)));
     camera.shoot(&picture);
-    assert_eq!(loading(&camera), 0, "ce qu'on ne regarde plus n'est plus attendu");
+    assert_eq!(readiness(&camera), Readiness::Ready, "ce qu'on ne regarde plus n'est plus attendu");
     let unknown = Picture { figures: vec![figure("personne", near, Pose::Neutral)], ..picture };
-    assert!(difference(&camera.shoot(&unknown), &waiting) < 0.001, "un inconnu reste un mannequin");
+    assert!(difference(&camera.shoot_when_ready(&unknown), &waiting) < 0.001, "un inconnu reste un mannequin");
+    let reasons = Readiness::Impossible(vec!["Personnage inconnu : « personne ».".into()]);
+    assert_eq!(readiness(&camera), reasons);
+    camera.app.world_mut().resource_mut::<Scene>().retry();
+    camera.shoot(&unknown);
+    assert_eq!(readiness(&camera), Readiness::Loading(1), "on réessaie");
 }
 
 #[test]
@@ -131,10 +136,10 @@ fn only_the_last_weapons_in_hand_stay_loaded() {
     weapons.iter().for_each(|weapon| drop(camera.shoot_when_ready(&holding(weapon))));
     let mut missing = |weapon| {
         camera.shoot(&holding(weapon));
-        loading(&camera)
+        readiness(&camera)
     };
-    assert_eq!([missing("vandal"), missing("ghost")], [0, 0], "reprises aussitôt");
-    assert_eq!(missing("classic"), 1, "oubliée : elle se recharge");
+    assert_eq!([missing("vandal"), missing("ghost")], [Readiness::Ready, Readiness::Ready], "reprises aussitôt");
+    assert_eq!(missing("classic"), Readiness::Loading(1), "oubliée : elle se recharge");
 }
 
 #[test]
@@ -241,7 +246,7 @@ fn who_moves_is_touched_where_he_is_drawn() {
         let start = Instant::now();
         let scene = camera.app.world().resource::<Scene>();
         let shape = scene.posed_shape(&picture, 0, &neutral);
-        let shape = shape.unwrap_or_else(|| panic!("{agent} : {}", scene.take_troubles().join(" ")));
+        let shape = shape.unwrap_or_else(|| panic!("{agent} : {:?}", scene.readiness()));
         slowest = slowest.max(start.elapsed().as_secs_f64() * 1e3);
 
         let (eye, pitch, focal) = (picture.view.eye, -0.12, 330.0);

@@ -8,6 +8,7 @@ use glam::{Vec2, Vec3};
 
 use crate::cast::{Cast, Shot};
 use crate::effects::Effects;
+use crate::loader::Readiness;
 use crate::look::Look;
 use crate::picture::{Gesture, Hands, Picture};
 use crate::render::frame::{Camera, Frame, Tile};
@@ -48,9 +49,13 @@ impl Stage {
         Self { cast, look, effects, strikes, recent: VecDeque::new(), terrain: None }
     }
 
-    /// Combien de modèles de la dernière image sont encore en route.
-    pub fn loading(&self) -> usize {
-        self.cast.library.loading()
+    /// Où en sont les modèles que demande la dernière image.
+    pub fn readiness(&self) -> Readiness {
+        self.cast.library.readiness()
+    }
+
+    pub fn retry(&mut self) {
+        self.cast.library.retry();
     }
 
     pub fn take_troubles(&self) -> Vec<String> {
