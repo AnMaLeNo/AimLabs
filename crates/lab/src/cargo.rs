@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-/// Le dossier où rustup pose son `cargo`, s'il y est. Il manque souvent au `PATH` : un Mac ne l'y met pas de lui-même, et
-/// un Linux y met parfois le `cargo` du système, trop vieux pour ce dépôt.
+/// Le dossier où rustup pose son `cargo`, s'il y est. Rustup ne l'ajoute qu'au `PATH` des terminaux qu'il connaît : ailleurs
+/// il manque, ou l'on trouve à sa place le `cargo` du système, trop vieux pour ce dépôt.
 fn rustup() -> Option<PathBuf> {
     let home = env::var_os("CARGO_HOME").map(PathBuf::from).or_else(|| Some(env::home_dir()?.join(".cargo")))?;
     let folder = home.join("bin");

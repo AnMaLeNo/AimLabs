@@ -121,10 +121,10 @@ impl Bots {
 
         let mut state = lock(&self.state);
         let State { programs, troubles: known, .. } = &mut *state;
-        let changed = programs.refresh(found, |_, path| {
-            let shown = Path::new("bots").join(path.strip_prefix(&self.dir).unwrap_or(path));
-            let read = read_manifest(path);
-            read.map_err(|why| self.journal.notice(&format!("{} ne va pas : {why}", shown.display()))).ok()
+        let changed = programs.refresh(found, |id, path| {
+            let single = path.parent() == Some(&self.dir);
+            let shown = if single { format!("bots/{id}.toml") } else { format!("bots/{id}/bot.toml") };
+            read_manifest(path).map_err(|why| self.journal.notice(&format!("{shown} ne va pas : {why}."))).ok()
         });
         // Un ennui se dit la deuxième fois qu'on le voit : un dossier qu'on est en train de remplir n'en est pas un.
         let seen_before = |trouble: String| {

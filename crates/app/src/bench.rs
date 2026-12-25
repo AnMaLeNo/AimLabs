@@ -43,7 +43,7 @@ enum Bench {
 #[derive(Args)]
 #[command(next_display_order = 100)]
 struct How {
-    /// Le bot qui la passe (le nom de son dossier dans bots/) [par défaut : le premier qui se connecte]
+    /// Le bot qui la passe (son nom dans bots/) [par défaut : le premier qui se connecte]
     #[arg(long, global = true, value_name = "BOT", conflicts_with = "ceiling")]
     bot: Option<String>,
     /// Le jeu la passe lui-même, en sachant tout : on ne peut pas faire mieux

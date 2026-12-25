@@ -303,7 +303,7 @@ fn fake_cargo(folder: &Path, says: &str, refuses: bool) {
     std::fs::set_permissions(folder.join("cargo"), std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
-/// Un Mac ne met pas le dossier de rustup dans le `PATH`, et un Linux y met parfois un vieux cargo.
+/// Le dossier de rustup manque parfois au `PATH`, où l'on trouve alors un vieux cargo ou rien.
 #[test]
 fn the_cargo_of_rustup_comes_first() {
     let scratch = tempfile::tempdir().unwrap();
