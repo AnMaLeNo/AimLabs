@@ -3,21 +3,36 @@
 //! Chaque message commence par huit octets : son genre (`u32`) et la longueur de la suite (`u32`), petit-boutistes. Les
 //! messages rares (bonjour, réglages) sont en JSON ; ceux de chaque image ont une forme fixe, décrite ici, pour qu'un
 //! programme écrit dans n'importe quel langage puisse les lire.
+//!
+//! Le déroulé, vu du programme :
+//!
+//! 1. il se connecte en TCP et envoie [`Hello`] ; le jeu répond [`Welcome`], ou [`Goodbye`] et sa raison ;
+//! 2. le jeu envoie ses images. Le programme répond [`Kind::Received`] dès qu'il en a une en entier, sans attendre de
+//!    l'avoir regardée : sans cette réponse, le jeu s'arrête après deux images ;
+//! 3. il envoie ses décisions quand il veut, puis [`Thought`] quand il en a fini avec une image (sans lui, l'interface
+//!    n'a pas de latences à montrer) ;
+//! 4. quand le jeu n'a rien à dire pendant une seconde, il envoie [`Kind::Alive`] ; le programme répond par le même. Un
+//!    silence de [`SILENCE`] vaut une coupure, des deux côtés.
 
-use std::collections::BTreeMap;
-use std::io::{self, Read, Write};
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::{self, IoSlice, Read, Write};
+use std::net::TcpStream;
+use std::time::Duration;
 
 use aimlabs_core::bot::BotCommand;
-use aimlabs_core::params::{ParamSpec, ParamValue};
+use aimlabs_core::params::{ParamKind, ParamSpec, ParamValue};
 use aimlabs_core::settings::Rules;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// Change dès qu'un message change de forme : le jeu refuse un programme qui en parle une autre.
 pub const PROTOCOL: u32 = 1;
 pub const DEFAULT_PORT: u16 = 7777;
 
-/// Un message plus long n'est pas du pont : quelqu'un d'autre a frappé à ce port.
-pub const MAX_MESSAGE: usize = 64 << 20;
+/// Celui qui s'est tu si longtemps n'est plus là : l'autre coupe.
+pub const SILENCE: Duration = Duration::from_secs(5);
+/// Celui qui n'a rien à dire le fait savoir à ce rythme.
+pub const ALIVE_PERIOD: Duration = Duration::from_secs(1);
 
 /// Le genre d'un message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,27 +45,36 @@ pub enum Kind {
     Vision = 2,
     /// Numéro d'image (`u64`) : reçue en entier. Le jeu en garde au plus deux en route.
     Received = 3,
-    /// Une ou plusieurs commandes à la suite, voir [`command_to_bytes`].
+    /// Numéro de l'image qui les a motivées (`u64`, zéro : aucune ; il ne sert qu'à mesurer la latence), puis une ou
+    /// plusieurs commandes à la suite, voir [`command_to_bytes`].
     Commands = 4,
     /// [`Thought`] : le programme en a fini avec une image.
     Thought = 5,
     /// [`Drawing`](aimlabs_core::bot::Drawing), en JSON : ce que le programme a vu, dessiné par-dessus le jeu.
     Drawing = 6,
-    /// Une ligne de texte pour le journal de l'interface.
+    /// Du texte pour le journal de l'interface.
     Log = 7,
 
     // Du jeu au programme.
     /// [`Welcome`], en JSON. La réponse à `Hello`.
     Welcome = 16,
     /// [`FrameHeader`], la vérité ([`Truth`](aimlabs_core::bot::Truth) en JSON, si les règles la donnent), puis les
-    /// pixels.
+    /// pixels s'ils sont bruts. Sinon ils suivent, en [`Kind::Strip`].
     Frame = 17,
     /// Valeurs de paramètres, en JSON : un dictionnaire.
     Params = 18,
     /// [`Rules`], en JSON.
     Rules = 19,
-    /// Pourquoi le jeu coupe, en texte.
+    /// [`Goodbye`], en JSON : le jeu coupe.
     Goodbye = 20,
+    /// Une bande de l'image annoncée par le dernier `Frame` : toute sa largeur, sous la bande précédente. C'est une image
+    /// QOI à part entière (<https://qoiformat.org>), en RVB. L'image est complète quand ses bandes en font la hauteur ;
+    /// rien d'autre ne s'intercale.
+    Strip = 21,
+
+    // Dans les deux sens.
+    /// Rien à dire, mais toujours là. Sans suite.
+    Alive = 32,
 }
 
 impl Kind {
@@ -68,9 +92,26 @@ impl Kind {
             Self::Params,
             Self::Rules,
             Self::Goodbye,
+            Self::Strip,
+            Self::Alive,
         ]
         .into_iter()
         .find(|kind| *kind as u32 == value)
+    }
+
+    /// Longueur de la suite au plus, en octets. Au-delà, ce n'est pas le pont qui parle : personne ne doit pouvoir faire
+    /// réserver de la mémoire en annonçant n'importe quoi.
+    pub fn max_len(self) -> usize {
+        match self {
+            Self::Alive => 0,
+            Self::Received => 8,
+            Self::Thought => Thought::SIZE,
+            Self::Vision | Self::Rules | Self::Goodbye => 4 << 10,
+            Self::Log => 16 << 10,
+            Self::Commands => 8 + 1024 * COMMAND_SIZE,
+            Self::Hello | Self::Welcome | Self::Params | Self::Drawing => 256 << 10,
+            Self::Frame | Self::Strip => 64 << 20,
+        }
     }
 }
 
@@ -86,13 +127,55 @@ pub struct Hello {
     pub vision: Vision,
 }
 
+impl Hello {
+    /// Ce qui cloche dans ce que le programme dit de lui-même, en une phrase. Le programme le vérifie avant de se
+    /// connecter, et le jeu avant de le croire.
+    pub fn check(&self) -> Result<(), String> {
+        if self.name.trim().is_empty() {
+            return Err("le programme n'a pas de nom".into());
+        }
+        if [&self.name, &self.version, &self.host].into_iter().any(|text| text.chars().count() > 100) {
+            return Err("son nom, sa version ou le nom de sa machine dépasse cent caractères".into());
+        }
+        let mut seen = BTreeSet::new();
+        for spec in &self.params {
+            let id = &spec.id;
+            if id.is_empty() || !seen.insert(id) {
+                return Err(format!("deux paramètres s'appellent « {id} », ou l'un d'eux n'a pas de nom"));
+            }
+            match &spec.kind {
+                ParamKind::Slider { min, max, step, .. } if !(min < max && *step > 0.0 && (max - min).is_finite()) => {
+                    return Err(format!("le curseur « {id} » va de {min} à {max} par pas de {step}"));
+                }
+                ParamKind::Choice { options } if options.is_empty() => {
+                    return Err(format!("le choix « {id} » n'a aucune option"));
+                }
+                _ => {}
+            }
+            if spec.accept(&spec.default).as_ref() != Some(&spec.default) {
+                return Err(format!("la valeur d'origine de « {id} » n'est pas de celles qu'il accepte"));
+            }
+        }
+        Ok(())
+    }
+
+    /// La valeur de chaque paramètre déclaré : celle qu'on propose si elle est acceptable, sinon celle d'origine.
+    pub fn values(&self, proposed: Option<&BTreeMap<String, ParamValue>>) -> BTreeMap<String, ParamValue> {
+        let value = |spec: &ParamSpec| proposed?.get(&spec.id).and_then(|value| spec.accept(value));
+        self.params.iter().map(|spec| (spec.id.clone(), value(spec).unwrap_or_else(|| spec.default.clone()))).collect()
+    }
+}
+
 /// Ce que le programme veut voir : un rectangle au milieu de l'écran, livré à la taille qu'il demande.
+///
+/// L'image reçue peut être plus petite que demandé (écran trop petit, finesse limitée par les règles), jamais plus
+/// grande que le rectangle, et elle n'est pas déformée : la taille à croire est celle de chaque image.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Vision {
     /// Largeur et hauteur du rectangle, en pixels de l'écran. Zéro : tout l'écran.
     pub region: [u32; 2],
-    /// Largeur et hauteur de l'image livrée. Zéro : celles du rectangle, pixels intacts.
+    /// Largeur et hauteur où l'image livrée doit tenir. Zéro : celles du rectangle, pixels intacts.
     pub image: [u32; 2],
     pub encoding: Encoding,
     /// Images par seconde au plus. Zéro : toutes.
@@ -114,11 +197,12 @@ impl Vision {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Encoding {
-    /// Brut sur la même machine, JPEG à travers le réseau.
+    /// Brut sur la même machine, compressé à travers le réseau.
     #[default]
     Auto,
     Raw,
-    Jpeg,
+    /// Compressé sans perte : les pixels reçus sont ceux du jeu.
+    Qoi,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -129,6 +213,18 @@ pub struct Welcome {
     pub rules: Rules,
     /// Valeurs gardées de la dernière fois, déjà ramenées aux bornes déclarées.
     pub params: BTreeMap<String, ParamValue>,
+}
+
+/// Pourquoi le jeu coupe, et ce que le programme a de mieux à faire.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Goodbye {
+    /// Le jeu se ferme : attendre qu'il revienne.
+    Closing,
+    /// La personne qui joue lui demande de s'arrêter.
+    Stop,
+    /// Il n'est pas accepté, et recommencer n'y changerait rien.
+    Refused { reason: String },
 }
 
 /// L'en-tête d'une image : 64 octets.
@@ -149,6 +245,7 @@ pub struct FrameHeader {
     pub yaw: f32,
     pub pitch: f32,
     pub truth_len: u32,
+    /// Zéro quand les pixels suivent en bandes.
     pub pixels_len: u32,
 }
 
@@ -158,9 +255,8 @@ pub enum PixelFormat {
     /// Trois octets par pixel, lignes sans remplissage.
     #[default]
     Rgb8 = 0,
-    /// Bandes horizontales de même hauteur (la dernière peut être plus courte), chacune un JPEG :
-    /// `u32` nombre de bandes, `u32` longueur de chacune, puis les JPEG à la suite.
-    JpegStrips = 1,
+    /// Des messages [`Kind::Strip`] suivent.
+    QoiStrips = 1,
 }
 
 impl FrameHeader {
@@ -190,7 +286,7 @@ impl FrameHeader {
             height: u16::from_le_bytes(array(bytes, 18)),
             pixels: match bytes[20] {
                 0 => PixelFormat::Rgb8,
-                1 => PixelFormat::JpegStrips,
+                1 => PixelFormat::QoiStrips,
                 other => return Err(invalid(format!("format d'image inconnu : {other}"))),
             },
             armed: bytes[21] != 0,
@@ -247,7 +343,8 @@ pub fn command_from_bytes(bytes: &[u8; COMMAND_SIZE]) -> io::Result<BotCommand> 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Thought {
     pub frame: u64,
-    /// De l'image reçue en entier à la fin de son traitement, en microsecondes.
+    /// De l'image reçue en entier à la première commande qu'elle a motivée ou, sans commande, à la fin de son
+    /// traitement, en microsecondes. C'est une durée : les horloges des deux machines ne se comparent pas.
     pub think_us: u32,
 }
 
@@ -268,9 +365,12 @@ impl Thought {
 
 // ---------------------------------------------------------------------------------------------- lecture, écriture
 
+/// Taille de ce qui ouvre un message : son genre et la longueur de la suite.
+pub const HEADER_SIZE: usize = 8;
+
 /// Écrit un message en un seul appel : l'en-tête et la suite partent ensemble.
 pub fn write_message(output: &mut impl Write, kind: Kind, body: &[u8]) -> io::Result<()> {
-    let mut message = Vec::with_capacity(8 + body.len());
+    let mut message = Vec::with_capacity(HEADER_SIZE + body.len());
     message.extend_from_slice(&header(kind, body.len()));
     message.extend_from_slice(body);
     output.write_all(&message)
@@ -280,9 +380,27 @@ pub fn write_json(output: &mut impl Write, kind: Kind, body: &impl Serialize) ->
     write_message(output, kind, &serde_json::to_vec(body)?)
 }
 
-/// Les huit octets qui ouvrent un message.
-pub fn header(kind: Kind, body_len: usize) -> [u8; 8] {
-    let mut bytes = [0; 8];
+/// Écrit une image sans recopier ses pixels. Les longueurs de `header` sont celles de `truth` et de `pixels`.
+pub fn write_frame(output: &mut impl Write, frame: &FrameHeader, truth: &[u8], pixels: &[u8]) -> io::Result<()> {
+    let opening = header(Kind::Frame, FrameHeader::SIZE + truth.len() + pixels.len());
+    let frame = frame.to_bytes();
+    let mut parts = [&opening[..], &frame, truth, pixels].map(IoSlice::new);
+    let mut left = &mut parts[..];
+    IoSlice::advance_slices(&mut left, 0);
+    while !left.is_empty() {
+        match output.write_vectored(left) {
+            Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+            Ok(written) => IoSlice::advance_slices(&mut left, written),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
+}
+
+/// Ce qui ouvre un message.
+pub fn header(kind: Kind, body_len: usize) -> [u8; HEADER_SIZE] {
+    let mut bytes = [0; HEADER_SIZE];
     bytes[0..4].copy_from_slice(&(kind as u32).to_le_bytes());
     bytes[4..8].copy_from_slice(&(body_len as u32).to_le_bytes());
     bytes
@@ -290,14 +408,34 @@ pub fn header(kind: Kind, body_len: usize) -> [u8; 8] {
 
 /// Lit l'en-tête du message suivant : son genre et la longueur de la suite.
 pub fn read_header(input: &mut impl Read) -> io::Result<(Kind, usize)> {
-    let mut bytes = [0; 8];
+    let mut bytes = [0; HEADER_SIZE];
     input.read_exact(&mut bytes)?;
     let kind = u32::from_le_bytes(array(&bytes, 0));
     let length = u32::from_le_bytes(array(&bytes, 4)) as usize;
-    if length > MAX_MESSAGE {
-        return Err(invalid(format!("message de {length} octets : ce n'est pas le pont d'AimLabs")));
+    let kind = Kind::from_u32(kind).ok_or_else(|| invalid(format!("message inconnu : {kind}")))?;
+    if length > kind.max_len() {
+        return Err(invalid(format!("message {kind:?} de {length} octets, {} au plus", kind.max_len())));
     }
-    Kind::from_u32(kind).map(|kind| (kind, length)).ok_or_else(|| invalid(format!("message inconnu : {kind}")))
+    Ok((kind, length))
+}
+
+/// Lit un message entier. `body` ressert d'un message à l'autre.
+pub fn read_message(input: &mut impl Read, body: &mut Vec<u8>) -> io::Result<Kind> {
+    let (kind, length) = read_header(input)?;
+    body.resize(length, 0);
+    input.read_exact(body)?;
+    Ok(kind)
+}
+
+/// L'autre bout est sur une autre machine : on ne lui parle ni par la boucle locale, ni par une adresse d'ici.
+pub fn is_remote(stream: &TcpStream) -> io::Result<bool> {
+    let (there, here) = (stream.peer_addr()?.ip().to_canonical(), stream.local_addr()?.ip().to_canonical());
+    Ok(!there.is_loopback() && there != here)
+}
+
+/// Lit la suite d'un message en JSON. Un JSON tronqué est un message mal formé, pas une connexion coupée.
+pub fn from_json<T: DeserializeOwned>(body: &[u8]) -> io::Result<T> {
+    serde_json::from_slice(body).map_err(|error| invalid(format!("JSON incompréhensible ({error})")))
 }
 
 pub fn invalid(reason: String) -> io::Error {
@@ -321,7 +459,7 @@ mod tests {
             time_us: 42,
             width: 384,
             height: 256,
-            pixels: PixelFormat::JpegStrips,
+            pixels: PixelFormat::QoiStrips,
             armed: true,
             focal: 938.3,
             yaw: -12.5,
