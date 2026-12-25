@@ -22,6 +22,9 @@ pub(crate) struct Recorder {
 struct Open {
     conditions: Conditions,
     encoder: Encoder,
+    /// Quelqu'un a tiré ou bougé la souris. Avant, il n'y a pas de partie à garder : une épreuve qui finit, l'interface qui
+    /// s'ouvre aussitôt, en laisseraient une vide à chaque fois.
+    lived: bool,
     started_at: f64,
     playing: bool,
     /// Secondes jouées avant la dernière reprise, et l'instant de celle-ci.
@@ -46,6 +49,7 @@ impl Recorder {
                 self.session += 1;
                 let mut open = Open {
                     encoder: Encoder::new(&conditions),
+                    lived: false,
                     conditions,
                     started_at: world.now,
                     playing: false,
@@ -63,10 +67,20 @@ impl Recorder {
         }
     }
 
+    /// Le joueur vient d'être ramené au départ : sa vue a sauté, sans que sa main y soit pour rien. Notée comme une pause,
+    /// que l'analyse n'enjambe jamais.
+    pub fn cut(&mut self, world: &World) {
+        if let Some(open) = self.playing() {
+            open.set_playing(false, world);
+            open.set_playing(true, world);
+        }
+    }
+
     /// Ce qui a été écrit depuis le dernier appel.
     pub fn take(&mut self) -> Vec<RecordingChunk> {
         let session = self.session;
-        let written = self.open.as_mut().map(|open| open.encoder.take()).filter(|bytes| !bytes.is_empty());
+        let open = self.open.as_mut().filter(|open| open.lived);
+        let written = open.map(|open| open.encoder.take()).filter(|bytes| !bytes.is_empty());
         let mut chunks = std::mem::take(&mut self.closed);
         chunks.extend(written.map(|bytes| RecordingChunk { session, bytes, last: false }));
         chunks
@@ -78,7 +92,7 @@ impl Recorder {
     }
 
     fn close(&mut self, world: &World) {
-        if let Some(mut open) = self.open.take() {
+        if let Some(mut open) = self.open.take().filter(|open| open.lived) {
             open.set_playing(false, world);
             self.closed.push(RecordingChunk { session: self.session, bytes: open.encoder.take(), last: true });
         }
@@ -92,7 +106,10 @@ impl Recorder {
     }
 
     pub fn press(&mut self, by: Shooter, world: &World) {
-        self.note(world.now, Moment::Press { by, place: world.place_on_target() });
+        if let Some(open) = self.playing() {
+            open.lived = true;
+            open.note(world.now, Moment::Press { by, place: world.place_on_target() });
+        }
     }
 
     pub fn release(&mut self, by: Shooter, now: f64) {
@@ -108,6 +125,7 @@ impl Recorder {
     pub fn look(&mut self, world: &World, mouse: Vec2) {
         if let Some(open) = self.playing() {
             open.mouse += mouse;
+            open.lived |= mouse != Vec2::ZERO;
             if world.now - open.looked_at >= LOOK_EVERY {
                 let [yaw, pitch] = world.player.aim_degrees();
                 let mouse = std::mem::take(&mut open.mouse).to_array();

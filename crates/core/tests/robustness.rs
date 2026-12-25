@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use aimlabs_core::behavior::{Recording, Reference, report};
-use aimlabs_core::bench::{AimConfig, BenchConfig, CrossingConfig, CrossingSpeeds, SituationsConfig};
+use aimlabs_core::bench::{AimConfig, BenchConfig, BenchPlayer, CrossingConfig, CrossingSpeeds, SituationsConfig};
 use aimlabs_core::bot::{BotCommand, ImageGeometry, TimedCommand};
 use aimlabs_core::control::GameCommand;
 use aimlabs_core::roster::Roster;
@@ -43,15 +43,15 @@ fn a_demand(rng: &mut Pcg32) -> GameCommand {
         10 => {
             let speeds = CrossingSpeeds::Limit { passes: 2, slowest: 2.0, fastest: 50.0 };
             let bench = BenchConfig::Crossing(CrossingConfig { speeds, ..CrossingConfig::default() });
-            GameCommand::StartBench { bench, oracle: rng.random() }
+            GameCommand::StartBench { bench, player: anyone(rng) }
         }
         11 => {
             let bench = BenchConfig::Situations(SituationsConfig { trials: 1, ..SituationsConfig::default() });
-            GameCommand::StartBench { bench, oracle: rng.random() }
+            GameCommand::StartBench { bench, player: anyone(rng) }
         }
         12 => {
             let bench = BenchConfig::Aim(AimConfig { acquisitions: 2, ..AimConfig::default() });
-            GameCommand::StartBench { bench, oracle: rng.random() }
+            GameCommand::StartBench { bench, player: anyone(rng) }
         }
         13 => GameCommand::SetControls(Controls {
             sensitivity: [0.0, 0.2, 1.0, 40.0][rng.random_range(0..4)],
@@ -59,6 +59,10 @@ fn a_demand(rng: &mut Pcg32) -> GameCommand {
         }),
         _ => GameCommand::Quit,
     }
+}
+
+fn anyone(rng: &mut Pcg32) -> BenchPlayer {
+    [BenchPlayer::Human, BenchPlayer::Bot, BenchPlayer::Oracle][rng.random_range(0..3)]
 }
 
 fn a_decision(rng: &mut Pcg32, frame: u64) -> BotCommand {

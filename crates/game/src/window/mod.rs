@@ -3,6 +3,7 @@
 #[cfg(target_os = "macos")]
 mod mac;
 mod page;
+mod place;
 #[cfg(any(target_os = "macos", windows))]
 mod view;
 #[cfg(windows)]
@@ -11,9 +12,10 @@ mod win;
 use std::sync::Arc;
 
 use aimlabs_core::run::Run;
+use aimlabs_core::settings::WindowPlace;
 use aimlabs_lab::Lab;
 use winit::application::ApplicationHandler;
-use winit::dpi::{LogicalSize, PhysicalPosition};
+use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use winit::event::{DeviceEvent, DeviceId, ElementState, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId};
@@ -27,11 +29,12 @@ use crate::{GameError, GameOptions, Watch, next_image};
 use page::Page;
 
 const SIZE: LogicalSize<f64> = LogicalSize::new(1280.0, 720.0);
-const SMALLEST: LogicalSize<f64> = LogicalSize::new(640.0, 360.0);
+/// En dessous, l'interface n'a plus la place de montrer « Reprendre » à côté du nom d'un bot.
+const SMALLEST: LogicalSize<f64> = LogicalSize::new(960.0, 540.0);
 
 pub fn run(lab: &Lab, options: GameOptions) -> Result<Option<Run>, GameError> {
     let events = EventLoop::new().map_err(|error| GameError::Window(error.to_string()))?;
-    // Le jeu tourne à plein régime, fenêtre devant ou non : un programme de visée peut y travailler sans nous.
+    // Le jeu tourne à plein régime, fenêtre devant ou non : un bot peut y travailler sans nous.
     events.set_control_flow(ControlFlow::Poll);
     let mut shell = Shell { lab, options: Some(options), table: None, ending: Ok(None) };
     events.run_app(&mut shell).map_err(|error| GameError::Window(error.to_string()))?;
@@ -57,6 +60,8 @@ struct Table<'lab> {
     display: Display,
     window: Arc<Window>,
     pace: Pace,
+    /// Où elle était en dernier, quand c'est la personne qui l'y avait mise.
+    place: Option<WindowPlace>,
     /// L'épreuve demandée au lancement : le jeu se ferme quand elle est finie.
     sitting: bool,
     watch: Option<Watch>,
@@ -65,6 +70,8 @@ struct Table<'lab> {
     fullscreen: bool,
     /// La souris est à nous : cachée, immobile, seuls ses mouvements comptent.
     captured: bool,
+    /// Windows a dessiné depuis la dernière image : s'il recommence, c'est qu'il garde la main.
+    stuck: bool,
 }
 
 impl ApplicationHandler for Shell<'_> {
@@ -78,10 +85,14 @@ impl ApplicationHandler for Shell<'_> {
     }
 
     fn window_event(&mut self, events: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
-        if event == WindowEvent::CloseRequested {
-            self.leave(events, Ok(None));
-        } else if let Some(table) = &mut self.table {
-            table.window_event(event);
+        match event {
+            WindowEvent::CloseRequested => self.leave(events, Ok(None)),
+            WindowEvent::RedrawRequested => self.redraw(events),
+            event => {
+                if let Some(table) = &mut self.table {
+                    table.window_event(event);
+                }
+            }
         }
     }
 
@@ -98,28 +109,50 @@ impl ApplicationHandler for Shell<'_> {
     /// macOS ferme l'application sans passer par `leave` quand la session se termine.
     fn exiting(&mut self, _: &ActiveEventLoop) {
         if let Some(table) = self.table.take() {
-            table.play.close();
+            table.close(None);
         }
     }
 
     /// Tout ce qui est arrivé a été dit : une image.
     fn about_to_wait(&mut self, events: &ActiveEventLoop) {
-        let Some(table) = &mut self.table else { return };
-        if let Err(error) = table.frame() {
-            self.leave(events, Err(error));
-        } else if table.play.is_quitting() || table.watched_enough {
-            self.leave(events, Ok(None));
-        } else if let Some(run) = table.play.take_ending().filter(|_| table.sitting) {
-            self.leave(events, Ok(run));
+        self.play(events);
+        if let Some(table) = self.table.as_mut().filter(|_| cfg!(windows)) {
+            table.stuck = false;
+            table.window.request_redraw();
         }
     }
 }
 
 impl Shell<'_> {
+    fn play(&mut self, events: &ActiveEventLoop) {
+        let Some(table) = &mut self.table else { return };
+        if let Err(error) = table.frame() {
+            self.leave(events, Err(error));
+        } else if table.play.is_quitting() || table.watched_enough {
+            self.leave(events, Ok(None));
+        } else if let Some(ending) = table.play.take_ending().filter(|_| table.sitting) {
+            self.leave(events, ending.into_result());
+        }
+    }
+
+    /// Tant qu'on tient sa barre de titre ou son bord, Windows fait tourner sa propre boucle : `about_to_wait` n'est plus
+    /// appelé, seules y passent les demandes de dessin. Deux de suite sans lui, et la partie avance par elles.
+    ///
+    /// D'après la documentation de Microsoft et les sources de winit : pas encore essayé.
+    fn redraw(&mut self, events: &ActiveEventLoop) {
+        let Some(table) = self.table.as_mut().filter(|_| cfg!(windows)) else { return };
+        if std::mem::replace(&mut table.stuck, true) {
+            self.play(events);
+        }
+        if let Some(table) = &self.table {
+            table.window.request_redraw();
+        }
+    }
+
     fn leave(&mut self, events: &ActiveEventLoop, ending: Result<Option<Run>, GameError>) {
         if let Some(table) = self.table.take() {
             table.window.set_visible(false);
-            table.play.close();
+            table.close(ending.as_ref().err());
         }
         self.ending = ending;
         events.exit();
@@ -129,11 +162,21 @@ impl Shell<'_> {
 impl<'lab> Table<'lab> {
     fn open(lab: &'lab Lab, options: GameOptions, events: &ActiveEventLoop) -> Result<Self, GameError> {
         let GameOptions { settings, catalog, bot_port, bot, trial, interface, watch, .. } = options;
-        let shape =
-            Window::default_attributes().with_title("AimLabs").with_inner_size(SIZE).with_min_inner_size(SMALLEST);
         let display = settings.display.clone();
+        let place = settings.window.and_then(|place| place::still_there(place, events));
+        let shape = Window::default_attributes().with_title("AimLabs").with_min_inner_size(SMALLEST);
+        let shape = match place {
+            Some(place) => place::give(shape, place),
+            None => shape.with_inner_size(SIZE),
+        };
         let shape = shape.with_fullscreen(display.fullscreen.then_some(Fullscreen::Borderless(None)));
+        // Windows ne dessine pas la partie là où la page est posée, sauf si on le lui demande : elle se devine derrière.
+        #[cfg(windows)]
+        let shape = winit::platform::windows::WindowAttributesExtWindows::with_clip_children(shape, false);
         let window = events.create_window(shape).map_err(|error| GameError::Window(error.to_string()))?;
+        if let Some(place) = place {
+            place::settle(&window, place);
+        }
         let window = Arc::new(window);
         let (graphics, surface) = Graphics::open(Some(&window))?;
         let surface = surface.ok_or_else(|| GameError::Graphics("elle n'a pas d'écran".into()))?;
@@ -150,12 +193,14 @@ impl<'lab> Table<'lab> {
         }
         Ok(Self {
             pace: Pace::default(),
-            page: Page::new(interface),
+            place,
+            page: Page::new(interface, lab.data_dir()),
             #[cfg(target_os = "macos")]
             natives: mac::Natives::watch(),
             focused: window.has_focus(),
             fullscreen: display.fullscreen,
             captured: false,
+            stuck: false,
             window,
             play,
             engine,
@@ -166,26 +211,42 @@ impl<'lab> Table<'lab> {
         })
     }
 
+    /// Se ferme, parce qu'on le lui demande ou que le jeu ne peut pas continuer.
+    fn close(mut self, failure: Option<&GameError>) {
+        if let Some(place) = self.place {
+            self.play.keep_window(place);
+        }
+        self.play.close(failure);
+    }
+
     fn window_event(&mut self, event: WindowEvent) {
         match event {
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
-                let size = self.window.inner_size();
-                // Réduite dans la barre des tâches, elle n'a plus de taille : la partie garde la sienne.
-                if size.width > 0 && size.height > 0 {
-                    self.engine.resize(size.into());
-                    self.display.resize(size.into(), self.window.scale_factor() as f32);
+                let PhysicalSize { width, height } = self.window.inner_size();
+                // Réduite dans la barre des tâches de Windows, elle n'a plus de taille : la partie garde la sienne.
+                let hidden = width == 0 || height == 0;
+                self.display.set_hidden(hidden);
+                if !hidden {
+                    self.engine.resize([width, height]);
+                    self.display.resize([width, height], self.window.scale_factor() as f32);
                     self.page.follow(&self.window);
                     // La souris arrêtée au milieu de l'ancienne fenêtre est peut-être hors de la nouvelle.
                     self.capture(false);
                 }
+                self.place = place::of(&self.window).or(self.place);
             }
-            // Elle est peut-être passée sur un autre écran.
-            WindowEvent::Moved(_) => self.display.set_refresh_rate(refresh_rate(&self.window)),
+            WindowEvent::Moved(_) => {
+                // Elle est peut-être passée sur un autre écran.
+                self.display.set_refresh_rate(refresh_rate(&self.window));
+                self.place = place::of(&self.window).or(self.place);
+            }
             WindowEvent::Focused(focused) => {
                 // Wayland ne dit sur quel écran elle est qu'une fois qu'elle y est.
                 self.display.set_refresh_rate(refresh_rate(&self.window));
                 self.focused = focused;
-                if !focused {
+                if focused {
+                    self.page.take_keyboard();
+                } else {
                     self.play.leave();
                 }
             }
@@ -221,7 +282,7 @@ impl<'lab> Table<'lab> {
             self.watched_enough |= finished.into_iter().any(|times| watch(times).is_break());
         }
         // À la fin plutôt qu'au début : les entrées arrivées pendant ces attentes comptent pour l'image suivante. Et après
-        // avoir remis la sienne au programme de visée, qui n'attend jamais l'écran.
+        // avoir remis la sienne au bot, qui n'attend jamais l'écran.
         self.engine.wait_for_room()?;
         self.display.wait_for_turn();
         self.pace.wait(self.play.max_fps());
@@ -256,7 +317,7 @@ impl<'lab> Table<'lab> {
             let _ = self.window.set_cursor_position(PhysicalPosition::new(width / 2, height / 2));
         }
         let mode = if captured { CursorGrabMode::Locked } else { CursorGrabMode::None };
-        // X11 et Windows ne savent que l'enfermer dans la fenêtre : ses mouvements bruts continuent au bord.
+        // X11 ne sait que l'enfermer dans la fenêtre : ses mouvements bruts continuent au bord.
         if self.window.set_cursor_grab(mode).is_err() && captured {
             let _ = self.window.set_cursor_grab(CursorGrabMode::Confined);
         }

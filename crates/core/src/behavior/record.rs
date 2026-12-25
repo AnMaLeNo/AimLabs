@@ -89,7 +89,7 @@ pub struct RecordingChunk {
 impl Recording {
     /// Lit une partie entière, ou ce qu'il en reste si le fichier est coupé.
     pub fn read(input: impl Read) -> io::Result<Self> {
-        let reader = RecordingReader::new(input)?;
+        let reader = Reader::new(input)?;
         Ok(Self { conditions: reader.conditions.clone(), events: reader.collect() })
     }
 
@@ -196,18 +196,17 @@ fn unzigzag(value: u64) -> i64 {
 
 // ---------------------------------------------------------------------------------------------- lecture
 
-/// Lit une partie évènement par évènement, sans la garder en mémoire. S'arrête à la fin, ou à la coupure.
-#[derive(Debug)]
-pub struct RecordingReader<R> {
-    pub conditions: Conditions,
+/// Lit les évènements un par un. S'arrête à la fin, ou à la coupure.
+struct Reader<R> {
+    conditions: Conditions,
     input: BufReader<R>,
     at: u64,
     look: [i64; 2],
 }
 
-impl<R: Read> RecordingReader<R> {
+impl<R: Read> Reader<R> {
     /// Lit l'en-tête. Échoue, avec une phrase à montrer, si ce n'est pas une partie que cette version sait lire.
-    pub fn new(input: R) -> io::Result<Self> {
+    fn new(input: R) -> io::Result<Self> {
         let not_a_recording = |reason: &str| io::Error::new(io::ErrorKind::InvalidData, reason.to_owned());
         let mut input = BufReader::new(input);
         let mut start = [0; MAGIC.len()];
@@ -287,7 +286,7 @@ impl<R: Read> RecordingReader<R> {
     }
 }
 
-impl<R: Read> Iterator for RecordingReader<R> {
+impl<R: Read> Iterator for Reader<R> {
     type Item = (f64, Moment);
 
     fn next(&mut self) -> Option<Self::Item> {

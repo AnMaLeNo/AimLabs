@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use aimlabs_assets::Catalog;
 use aimlabs_core::settings::{ArenaSettings, Loadout, Settings, Stage};
-use aimlabs_scene::{CanvasTexture, Picture, Scene, SceneSystems};
+use aimlabs_scene::{CanvasTexture, Picture, Readiness, Scene, SceneSystems};
 use bevy::ecs::prelude::*;
 use bevy::math::UVec2;
 use bevy::render::RenderApp;
@@ -143,7 +143,12 @@ fn shoot(
     ready.recv().expect("le carré");
     let total = start.elapsed();
     square.unmap();
-    (prepared, total, app.world().resource::<Scene>().loading())
+    let missing = match app.world().resource::<Scene>().readiness() {
+        Readiness::Ready => 0,
+        Readiness::Loading(count) => count,
+        Readiness::Impossible(reasons) => panic!("{}", reasons.join(" ")),
+    };
+    (prepared, total, missing)
 }
 
 fn copy_square(canvas: Option<Res<CanvasTexture>>, square: Res<Square>, mut context: RenderContext) {

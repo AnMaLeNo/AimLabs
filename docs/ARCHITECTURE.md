@@ -99,6 +99,8 @@ Côté jeu, `Server` tient un client à la fois, reçoit les commandes avec leur
 
 Une image, dans l'ordre : entrées et commandes → `Sim::step` → rendu dans une texture à la taille de l'écran → **découpe pour le bot sur le GPU** → HUD → affichage. Un fil dédié attend la fin du GPU et donne les octets au pont sans attendre l'image suivante ; un autre attend l'écran, que le jeu n'attend jamais. La même chaîne tourne **sans fenêtre** (`aimlabs bench --view 1920x1080`) : mêmes pixels, même code.
 
+L'image de la partie n'a que huit bits par couleur, et pas de grain : elle se compresse mieux pour un bot distant. Les bandes qui se verraient dans ses dégradés s'effacent à l'affichage, pour le joueur seul. Une épreuve ne commence qu'avec son bot et tous les modèles qu'elle montre ; s'il en manque un, elle s'arrête et dit pourquoi, plutôt que de mesurer un mannequin.
+
 ## `scene` : ce qui se voit
 
 La scène dessine une `Picture`, qui dit tout ce que l'image doit montrer. Le **studio** en dessine d'autres, tirées au sort, avec la zone exacte de chaque pixel : c'est de là que le détecteur apprend. Un test compare les deux au jeu et à `core` : ce qu'on voit est ce qu'on touche, et ce que le détecteur apprend est ce que le jeu montre.

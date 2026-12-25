@@ -19,9 +19,9 @@ function open(snapshot: GameSnapshot | null, bench: BenchConfig = DEFAULTS.cross
 it("lance l'épreuve telle qu'elle est préparée, ou la fait passer au jeu", async () => {
   const { asked, user } = open({ ...GAME, bot: BOT });
   await user.click(screen.getByRole("button", { name: "Lancer l’épreuve" }));
-  await waitFor(() => expect(asked.at(-1)?.body).toEqual({ do: "startBench", with: { bench: DEFAULTS.crossing, oracle: false } }));
+  await waitFor(() => expect(asked.at(-1)?.body).toEqual({ do: "startBench", with: { bench: DEFAULTS.crossing, player: "bot" } }));
   await user.click(screen.getByRole("button", { name: "Mesurer le plafond" }));
-  await waitFor(() => expect(asked.at(-1)?.body).toEqual({ do: "startBench", with: { bench: DEFAULTS.crossing, oracle: true } }));
+  await waitFor(() => expect(asked.at(-1)?.body).toEqual({ do: "startBench", with: { bench: DEFAULTS.crossing, player: "oracle" } }));
 });
 
 it("dit combien d'essais elle demande et combien de temps, d'après le jeu", async () => {

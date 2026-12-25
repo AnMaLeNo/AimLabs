@@ -4,12 +4,13 @@ use std::sync::Arc;
 
 use glam::{Quat, Vec2, Vec3};
 
+use crate::bench::AimHeight;
 use crate::hit::{FULL_HEALTH, Zone};
 use crate::motion::Motion;
 use crate::shape::Shape;
 use crate::view::View;
 
-/// Portée d'une balle, en mètres.
+/// Portée d'une balle, et du regard, en mètres.
 pub(crate) const RANGE: f32 = 500.0;
 
 /// Durées de la chute d'une cible abattue, en secondes : elle bascule, attend, puis s'enfonce.
@@ -134,6 +135,11 @@ impl Target {
         move |point| position + turn * point
     }
 
+    /// Où viser, dans le monde, pour la toucher à cette hauteur.
+    pub(crate) fn aim_point(&self, height: AimHeight) -> Vec3 {
+        self.to_world()(self.shape.aim_point(height))
+    }
+
     pub(crate) fn touchable(&self) -> bool {
         self.shown && self.alive
     }
@@ -170,15 +176,15 @@ impl Scene {
 
     /// La cible sous le réticule et la partie du corps, si rien n'est devant.
     pub fn under(&self, view: View) -> Option<(usize, Zone)> {
-        match self.trace(view.eye, view.forward()).1 {
+        match self.trace(view.eye, view.forward(), RANGE).1 {
             Hit::Target { index, zone } => Some((index, zone)),
             _ => None,
         }
     }
 
-    /// Le premier obstacle d'un rayon : sa distance et ce que c'est.
-    pub fn trace(&self, origin: Vec3, direction: Vec3) -> (f32, Hit) {
-        let mut nearest = RANGE;
+    /// Le premier obstacle d'un rayon qui va jusque-là : sa distance et ce que c'est.
+    pub fn trace(&self, origin: Vec3, direction: Vec3, range: f32) -> (f32, Hit) {
+        let mut nearest = range;
         let mut hit = Hit::Nothing;
         if direction.y < 0.0 {
             let ground = -origin.y / direction.y;

@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use aimlabs_core::behavior::{Conditions, Moment, Recording, RecordingChunk, SessionSummary};
 use aimlabs_core::bench::{BenchConfig, BenchResult, Headline, HeadlineUnit, SituationsConfig, SituationsResult};
-use aimlabs_core::control::{GameCommand, GameSnapshot, Stats};
+use aimlabs_core::control::{GameCommand, GameSnapshot, Place, Stats};
 use aimlabs_core::params::{ParamKind, ParamSpec, ParamValue};
 use aimlabs_core::run::{Run, RunConditions, RunPlayer};
 use aimlabs_core::settings::{Rules, Settings, Stage};
@@ -105,7 +105,7 @@ pub fn options(scratch: &Path) -> LabOptions {
 }
 
 fn weapon(slug: &str, shots_per_second: f32) -> WeaponInfo {
-    WeaponInfo { slug: slug.into(), name: slug.to_uppercase(), automatic: true, shots_per_second }
+    WeaponInfo { slug: slug.into(), name: slug.to_uppercase(), automatic: true, shots_per_second, reach: None }
 }
 
 pub fn write_bot(scratch: &Path, id: &str, run: &[&str]) {
@@ -257,13 +257,16 @@ fn snapshot(settings: Settings) -> GameSnapshot {
     GameSnapshot {
         settings,
         playing: false,
+        place: Place { x: 0.0, z: 0.0, yaw: 0.0 },
         view: [1920, 1080],
         vertical_fov: 70.5,
         gpu: "Carte d'essai".into(),
         fps: 240.0,
+        resting: false,
         stats: Stats::default(),
         bot: None,
         bench: None,
+        stopped: None,
         recording: None,
         bot_addresses: Vec::new(),
     }
@@ -304,7 +307,7 @@ pub fn run(started_at: u64, hit: f64) -> Run {
         bench: BenchConfig::Situations(SituationsConfig::default()),
         result: BenchResult::Situations(SituationsResult::default()),
         headline: Headline { value: hit, unit: HeadlineUnit::Share },
-        interrupted: false,
+        interrupted: None,
     }
 }
 

@@ -13,7 +13,7 @@
 pub mod catalog;
 mod error;
 mod fetch;
-mod glb;
+pub mod glb;
 mod layout;
 mod resolve;
 mod shape;

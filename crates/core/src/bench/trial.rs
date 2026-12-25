@@ -25,6 +25,8 @@ pub(super) struct Trial {
     pub route: Route,
     /// Le geste du joueur simulé, tant de secondes après le signal.
     pub gesture: Option<(f64, Order)>,
+    /// Le jeu pose la vue sur la cible au signal, et l'y tient : c'est lui qui passe l'épreuve.
+    pub glued: bool,
     /// Secondes pendant lesquelles on observe, à partir du signal.
     pub watch: f64,
     /// On cesse d'observer dès que la cible est touchée.
@@ -72,6 +74,7 @@ impl Trial {
             wait: 0.0,
             route: Route::Places(Vec::new()),
             gesture: None,
+            glued: false,
             watch: 0.0,
             until_hit: false,
             rest: 0.0,
@@ -94,9 +97,9 @@ const LIKELY_HIT: f64 = 0.6;
 /// Ce qu'on a vu d'un essai. Les instants sont ceux de l'horloge du jeu.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(super) struct Observation {
-    pub placed_at: f64,
-    /// L'instant du signal.
+    /// L'instant du signal, et la fin de ce qu'on observe.
     pub signal: f64,
+    pub over: f64,
     /// Écart entre le réticule et la cible au signal, en degrés.
     pub angle: f64,
     /// Depuis quand la cible est en vue.
@@ -121,15 +124,8 @@ pub(super) struct Moment {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Bullet {
     pub at: f64,
-    pub hit: Struck,
-}
-
-/// Ce qu'une balle a touché.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) enum Struck {
-    Target(Zone),
-    SomeoneElse,
-    Nobody,
+    /// La partie de la cible qu'elle a touchée.
+    pub hit: Option<Zone>,
 }
 
 /// Une image que le programme a signalée.
@@ -145,14 +141,12 @@ pub(super) struct Mark {
 impl Observation {
     /// L'arrivée du réticule sur la cible après le signal, ou le signal s'il y était déjà.
     pub fn reached_at(&self) -> Option<f64> {
-        self.on_target.iter().find(|moment| moment.to > self.signal).map(|moment| moment.from.max(self.signal))
+        let after = |moment: &&Moment| moment.from >= self.signal || moment.to > self.signal;
+        self.on_target.iter().find(after).map(|moment| moment.from.max(self.signal))
     }
 
     /// La première balle qui a touché la cible.
     pub fn first_hit(&self) -> Option<(f64, Zone)> {
-        self.shots.iter().find_map(|shot| match shot.hit {
-            Struck::Target(zone) => Some((shot.at, zone)),
-            _ => None,
-        })
+        self.shots.iter().find_map(|shot| Some((shot.at, shot.hit?)))
     }
 }

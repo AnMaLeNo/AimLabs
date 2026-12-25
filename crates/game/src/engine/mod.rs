@@ -1,4 +1,4 @@
-//! Dessine l'image de la partie, et en donne la sienne au programme de visée.
+//! Dessine l'image de la partie, et en donne la sienne au bot.
 
 mod bundle;
 mod capture;
@@ -12,7 +12,7 @@ use std::sync::Arc;
 use aimlabs_assets::Catalog;
 use aimlabs_bridge::Server;
 use aimlabs_core::shape::Shape;
-use aimlabs_scene::{Canvas, CanvasTexture, HostPlugins, Picture, Scene, ScenePlugin};
+use aimlabs_scene::{Canvas, CanvasTexture, HostPlugins, Picture, Readiness, Scene, ScenePlugin};
 use bevy::app::{App, PluginGroup};
 use bevy::log::LogPlugin;
 use bevy::math::UVec2;
@@ -123,14 +123,14 @@ impl Engine {
         self.capture.take_finished()
     }
 
-    /// Des modèles de la dernière image se chargent encore : des mannequins tiennent leur place.
-    pub fn is_loading(&self) -> bool {
-        self.app.world().resource::<Scene>().loading() > 0
+    /// Où en sont les modèles de la dernière image : des mannequins tiennent la place de ceux qui manquent.
+    pub fn readiness(&self) -> Readiness {
+        self.app.world().resource::<Scene>().readiness()
     }
 
-    /// Les modèles qui n'ont pas pu être chargés depuis le dernier appel : des phrases à montrer telles quelles.
-    pub fn take_troubles(&self) -> Vec<String> {
-        self.app.world().resource::<Scene>().take_troubles()
+    /// Retentera à l'image suivante ce qui n'a pas pu être chargé.
+    pub fn retry(&mut self) {
+        self.app.world_mut().resource_mut::<Scene>().retry();
     }
 
     /// La forme d'un personnage de la dernière image, dans la pose où elle le montre. Autour d'une demi-milliseconde de calcul.

@@ -1,7 +1,7 @@
 //! Le labo lui-même : ce que le jeu et la ligne de commande en voient, et ce que ses morceaux partagent.
 
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -12,7 +12,7 @@ use tokio::runtime::{Builder, Runtime};
 use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::spawn_blocking;
 
-use crate::api::{AgentInfo, BotProgram, LabInfo, LogSource, ModelInfo, WeaponInfo};
+use crate::api::{AgentInfo, LabInfo, LogSource, ModelInfo, WeaponInfo};
 use crate::audience::Audience;
 use crate::bots::{BotWatch, Bots};
 use crate::claim::Claim;
@@ -188,6 +188,11 @@ impl Lab {
         drop(self.shared.bots.order_stop());
     }
 
+    /// Où tout est gardé.
+    pub fn data_dir(&self) -> &Path {
+        self.shared.disk.root()
+    }
+
     /// Les réglages en vigueur : au lancement, ceux de la dernière fois.
     pub fn settings(&self) -> Settings {
         self.shared.settings.borrow().clone()
@@ -230,12 +235,6 @@ impl Lab {
     pub fn log(&self, line: impl Into<String>) {
         // Ne peut échouer qu'à la fermeture, où plus personne ne lit.
         let _ = self.log.send(line.into());
-    }
-
-    /// Les bots qu'on peut lancer. Lit le disque.
-    pub fn bots(&self) -> Vec<BotProgram> {
-        self.shared.bots.refresh();
-        self.shared.bots.subscribe().borrow().clone()
     }
 
     pub fn watch_bot(&self, id: &str) -> BotWatch {
@@ -298,7 +297,7 @@ impl Shared {
     ) -> Result<T, ApiError> {
         let lab = self.clone();
         let done = spawn_blocking(move || work(&lab)).await;
-        done.map_err(|error| ApiError::internal(format!("Le labo a échoué, c'est un défaut du programme : {error}")))
+        done.map_err(|error| ApiError::internal(format!("Le labo a échoué, c'est un défaut du jeu : {error}")))
     }
 
     pub async fn refresh_folders(self: &Arc<Self>) {

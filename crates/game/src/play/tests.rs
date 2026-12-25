@@ -1,11 +1,11 @@
-//! La partie entière, sans fenêtre ni carte graphique : un vrai labo, un vrai pont, un vrai programme de visée.
+//! La partie entière, sans fenêtre ni carte graphique : un vrai labo, un vrai pont, un vrai bot.
 
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
-use aimlabs_bridge::{Bot, Vision};
+use aimlabs_bridge::{Bot, Game as Watching, Vision};
 use aimlabs_core::bench::{AimConfig, CrossingConfig, CrossingSpeeds, HeadlineUnit};
-use aimlabs_core::run::RunPlayer;
+use aimlabs_core::run::{Run, RunPlayer};
 use aimlabs_core::settings::{Network, RangeSettings, Rules, VisionLimit};
 use aimlabs_lab::{Game, LabOptions, Trainer};
 use tempfile::TempDir;
@@ -14,12 +14,12 @@ use super::*;
 
 const SCREEN: [u32; 2] = [1280, 720];
 
-struct Place {
+struct Home {
     lab: Lab,
     folder: TempDir,
 }
 
-impl Place {
+impl Home {
     fn new() -> Self {
         let folder = tempfile::tempdir().unwrap();
         let options = LabOptions {
@@ -56,20 +56,12 @@ impl Place {
     }
 }
 
-/// Un programme qui ne fait que regarder, avec un interrupteur et un curseur. Dit chaque valeur que prend l'interrupteur.
+/// Un bot qui ne fait que regarder, avec un interrupteur et un curseur. Dit chaque valeur que prend l'interrupteur.
 fn watcher(play: &Play) -> Receiver<bool> {
     let address = play.desk.bot_address();
     let (says, said) = channel();
     std::thread::spawn(move || {
-        let mut game = Bot::new("Veilleur")
-            .version("7")
-            .toggle("fire", "Tirer", "", false)
-            .key("KeyV")
-            .slider("margin", "Marge", "", 0.0..=1.0, 0.1, "", 0.5)
-            .sees(Vision::square(64))
-            .game(&address)
-            .connect()
-            .unwrap();
+        let mut game = connected(&address);
         let mut last = None;
         while let Ok(Some(_)) = game.next_frame() {
             if last.replace(game.toggle("fire")) != Some(game.toggle("fire")) && says.send(game.toggle("fire")).is_err()
@@ -81,22 +73,44 @@ fn watcher(play: &Play) -> Receiver<bool> {
     said
 }
 
-/// Joue jusqu'à ce que ce soit vrai, en donnant ses images au programme.
+fn connected(address: &str) -> Watching {
+    let bot = Bot::new("Veilleur").version("7").toggle("fire", "Tirer", "", false).key("KeyV");
+    let bot = bot.slider("margin", "Marge", "", 0.0..=1.0, 0.1, "", 0.5);
+    bot.sees(Vision::square(64)).game(address).connect().unwrap()
+}
+
+/// Joue jusqu'à ce que ce soit vrai, en donnant ses images au bot.
 fn until(play: &mut Play, mut done: impl FnMut(&mut Play) -> bool) {
     let start = Instant::now();
     while !done(play) {
         assert!(start.elapsed() < Duration::from_secs(20), "cela n'arrive jamais");
-        if let Some(cut) = play.step(SCREEN).cut {
-            play.server.show(cut.label, |pixels| pixels.fill(0));
-        }
+        advance(play, Readiness::Ready);
         std::thread::sleep(Duration::from_micros(500));
+    }
+}
+
+/// Une image, quand la scène dit cela de la précédente.
+fn advance(play: &mut Play, readiness: Readiness) {
+    play.hear_scene(readiness);
+    if let Some(cut) = play.step(SCREEN).cut {
+        play.server.show(cut.label, |pixels| pixels.fill(0));
     }
 }
 
 fn settle(play: &mut Play) {
     for _ in 0..3 {
-        play.step(SCREEN);
+        advance(play, Readiness::Ready);
     }
+}
+
+fn launch(play: &mut Play, bench: BenchConfig, player: BenchPlayer) {
+    play.obey(GameCommand::StartBench { bench, player }).unwrap();
+}
+
+/// Ce que montre l'interface.
+fn seen(play: &mut Play) -> GameSnapshot {
+    play.publish();
+    GameSnapshot::clone(&play.desk.snapshot())
 }
 
 fn crossing() -> BenchConfig {
@@ -108,16 +122,16 @@ fn crossing() -> BenchConfig {
 }
 
 #[test]
-fn a_program_nobody_wrote_is_named() {
-    let place = Place::new();
-    let Err(GameError::Bot(why)) = place.open(1.0, Some("fantome")) else { panic!("le jeu s'est ouvert") };
+fn a_bot_nobody_wrote_is_named() {
+    let home = Home::new();
+    let Err(GameError::Bot(why)) = home.open(1.0, Some("fantome")) else { panic!("le jeu s'est ouvert") };
     assert!(why.contains("fantome"), "{why}");
 }
 
 #[test]
 fn the_click_that_enters_the_game_does_not_shoot() {
-    let place = Place::new();
-    let mut play = place.play(1.0);
+    let home = Home::new();
+    let mut play = home.play(1.0);
     settle(&mut play);
     // L'arme se prend en main : elle ne tirerait pas avant.
     until(&mut play, |play| play.last_step > 1.0);
@@ -136,8 +150,8 @@ fn the_click_that_enters_the_game_does_not_shoot() {
 
 #[test]
 fn escape_opens_and_closes_the_interface_and_forgets_what_was_held() {
-    let place = Place::new();
-    let mut play = place.play(1.0);
+    let home = Home::new();
+    let mut play = home.play(1.0);
     play.press_key("KeyW");
     play.press_key(ESCAPE);
     assert!(play.is_playing());
@@ -157,10 +171,10 @@ fn escape_opens_and_closes_the_interface_and_forgets_what_was_held() {
 
 #[test]
 fn a_bench_launched_from_the_interface_hides_it_then_brings_it_back() {
-    let place = Place::new();
-    let mut play = place.play(40.0);
+    let home = Home::new();
+    let mut play = home.play(40.0);
     settle(&mut play);
-    play.obey(GameCommand::StartBench { bench: crossing(), oracle: true }).unwrap();
+    launch(&mut play, crossing(), BenchPlayer::Oracle);
     assert!(play.is_playing(), "l'interface couvrirait ce qu'on mesure");
     settle(&mut play);
     // Ni l'interface, ni une fenêtre qui passe devant n'interrompent une mesure.
@@ -169,46 +183,92 @@ fn a_bench_launched_from_the_interface_hides_it_then_brings_it_back() {
     assert!(play.is_playing());
 
     until(&mut play, |play| play.ending.is_some());
-    assert!(!play.is_playing());
-    let run = play.take_ending().unwrap().unwrap();
+    assert!(!play.is_playing() && seen(&mut play).stopped.is_none());
+    let run = play.take_ending().unwrap().into_result().unwrap().unwrap();
     assert_eq!((run.player, run.headline.unit), (RunPlayer::Oracle, HeadlineUnit::Share));
     assert_eq!(run.headline.value, 1.0, "le jeu réussit tous les passages");
-    assert!(!run.interrupted && !run.id.is_empty() && run.conditions.fps > 0.0);
+    assert!(run.interrupted.is_none() && !run.id.is_empty() && run.conditions.fps > 0.0);
     assert_eq!((run.conditions.view, run.conditions.gpu.as_str()), (SCREEN, "Une carte"));
     // Le résultat est gardé sous le même nom.
-    play.close();
-    let runs = place.folder.path().join("data/runs");
-    drop(place.lab);
+    play.close(None);
+    let runs = home.folder.path().join("data/runs");
+    drop(home.lab);
     assert!(runs.join(format!("{}.json", run.id)).exists());
 }
 
 #[test]
 fn escape_stops_a_bench_and_shows_what_it_measured() {
-    let place = Place::new();
-    let mut play = place.play(40.0);
+    let home = Home::new();
+    let mut play = home.play(40.0);
     play.press_key(ESCAPE);
     settle(&mut play);
-    play.obey(GameCommand::StartBench { bench: crossing(), oracle: true }).unwrap();
+    launch(&mut play, crossing(), BenchPlayer::Oracle);
     until(&mut play, |play| play.bench.as_ref().is_some_and(|bench| bench.done > 0));
     play.press_key(ESCAPE);
     settle(&mut play);
     assert!(!play.is_playing());
-    assert!(play.take_ending().unwrap().unwrap().interrupted);
+    let run = play.take_ending().unwrap().into_result().unwrap().unwrap();
+    assert_eq!(run.interrupted, Some(Interruption::Stopped));
+    let stopped = seen(&mut play).stopped.unwrap();
+    assert_eq!((stopped.why, stopped.run, stopped.player), (Interruption::Stopped, Some(run.id), BenchPlayer::Oracle));
 
-    // Arrêtée avant le premier passage, il n'y a rien à montrer.
-    play.obey(GameCommand::StartBench { bench: crossing(), oracle: true }).unwrap();
+    // Arrêtée avant le premier passage, il n'y a pas de résultat à montrer.
+    launch(&mut play, crossing(), BenchPlayer::Oracle);
+    assert!(seen(&mut play).stopped.is_none(), "c'était de l'épreuve d'avant");
     settle(&mut play);
     play.press_key(ESCAPE);
     settle(&mut play);
-    assert_eq!(play.take_ending(), Some(None));
+    let ending = play.take_ending().unwrap();
+    assert_eq!(ending, Ending::Nothing(Interruption::Stopped));
+    assert!(matches!(ending.into_result(), Ok(None)), "la personne le sait : ce n'est pas une erreur");
+    assert_eq!(seen(&mut play).stopped.unwrap().run, None);
+}
+
+#[test]
+fn a_bench_waits_for_the_models_it_shows() {
+    let home = Home::new();
+    let mut play = home.play(40.0);
+    settle(&mut play);
+    launch(&mut play, crossing(), BenchPlayer::Oracle);
+    // La scène parle encore de l'image d'avant, où tout était là ; ensuite, de celles de l'épreuve.
+    advance(&mut play, Readiness::Ready);
+    let start = play.last_step;
+    while play.last_step < start + 5.0 {
+        advance(&mut play, Readiness::Loading(2));
+        assert_eq!(play.sim.bench().unwrap().step, BenchStep::Loading);
+    }
+    until(&mut play, |play| play.ending.is_some());
+    let run = play.take_ending().unwrap().into_result().unwrap().unwrap();
+    assert_eq!((run.interrupted, run.headline.value), (None, 1.0));
+}
+
+#[test]
+fn a_bench_is_not_passed_on_a_mannequin() {
+    const WHY: &str = "Personnage inconnu : « x ».";
+    let home = Home::new();
+    let mut play = home.play(40.0);
+    settle(&mut play);
+    launch(&mut play, crossing(), BenchPlayer::Oracle);
+    assert!(play.take_retry() && !play.take_retry(), "ce qui manquait a pu être réparé");
+    // Ce qui manquait à l'image d'avant ne dit rien de l'épreuve.
+    advance(&mut play, Readiness::Impossible(vec!["Autre chose.".into()]));
+    assert!(play.ending.is_none());
+    advance(&mut play, Readiness::Impossible(vec![WHY.into()]));
+    let missing = Interruption::ModelMissing { why: WHY.into() };
+    assert_eq!(seen(&mut play).stopped.unwrap().why, missing);
+    let ending = play.take_ending().unwrap();
+    assert_eq!(ending, Ending::Nothing(missing));
+    let Err(GameError::Trial(why)) = ending.into_result() else { panic!("ce n'est pas un résultat") };
+    assert!(why.contains(WHY), "{why}");
+    assert!(!play.is_playing() && play.sim.bench().is_none(), "on revient à l'interface");
 }
 
 #[test]
 fn a_person_who_aims_can_pause_their_own_bench() {
-    let place = Place::new();
-    let mut play = place.play(1.0);
+    let home = Home::new();
+    let mut play = home.play(1.0);
     settle(&mut play);
-    play.obey(GameCommand::StartBench { bench: BenchConfig::Aim(AimConfig::default()), oracle: false }).unwrap();
+    launch(&mut play, BenchConfig::Aim(AimConfig::default()), BenchPlayer::Human);
     settle(&mut play);
     play.leave();
     assert!(!play.is_playing());
@@ -218,9 +278,9 @@ fn a_person_who_aims_can_pause_their_own_bench() {
 }
 
 #[test]
-fn a_program_receives_its_settings_and_its_key_changes_them() {
-    let place = Place::new();
-    let mut play = place.play(1.0);
+fn a_bot_receives_its_settings_and_its_key_changes_them() {
+    let home = Home::new();
+    let mut play = home.play(1.0);
     assert_eq!(play.obey(GameCommand::ResetBotParams), Err(NOBODY.to_owned()));
     let fire = watcher(&play);
     until(&mut play, |_| fire.try_recv() == Ok(false));
@@ -246,19 +306,25 @@ fn a_program_receives_its_settings_and_its_key_changes_them() {
 
     // Seul ce qui a été choisi est gardé.
     drop(play);
-    let kept = &place.close().bot_params["Veilleur"];
+    let kept = &home.close().bot_params["Veilleur"];
     assert_eq!(*kept, BTreeMap::from([("fire".to_owned(), ParamValue::Toggle(true))]));
 }
 
 #[test]
-fn a_result_of_a_program_says_which_one_and_with_what() {
-    let place = Place::new();
-    let mut play = place.play(40.0);
-    play.obey(GameCommand::StartBench { bench: crossing(), oracle: false }).unwrap();
+fn a_result_of_a_bot_says_which_one_and_with_what() {
+    let home = Home::new();
+    let mut play = home.play(40.0);
+    assert_eq!(play.waiting_fps(), None);
+    launch(&mut play, crossing(), BenchPlayer::Bot);
     settle(&mut play);
+    // Elle l'attend, sans fatiguer la carte graphique.
+    assert_eq!(seen(&mut play).bench.unwrap().step, BenchStep::WaitingForBot);
+    assert_eq!((play.waiting_fps(), play.max_fps(), seen(&mut play).resting), (Some(IDLE_FPS), Some(IDLE_FPS), true));
     let _bot = watcher(&play);
-    until(&mut play, |play| play.sim.stats().shots > 0 || play.ending.is_some());
-    let run = play.take_ending().unwrap().unwrap();
+    until(&mut play, |play| play.bot.is_some());
+    assert_eq!((play.waiting_fps(), play.max_fps(), seen(&mut play).resting), (None, None, false));
+    until(&mut play, |play| play.ending.is_some());
+    let run = play.take_ending().unwrap().into_result().unwrap().unwrap();
     let RunPlayer::Bot { name, version, params, values, remote } = run.player else { panic!("{:?}", run.player) };
     assert_eq!((name.as_str(), version.as_str(), remote), ("Veilleur", "7", false));
     assert_eq!((params.len(), &values["margin"]), (2, &ParamValue::Number(0.5)));
@@ -267,9 +333,88 @@ fn a_result_of_a_program_says_which_one_and_with_what() {
 }
 
 #[test]
-fn the_program_gets_the_middle_of_the_screen_as_fine_as_the_rules_say() {
-    let place = Place::new();
-    let mut play = place.play(1.0);
+fn a_bot_that_leaves_ends_its_bench_and_the_result_says_so() {
+    let home = Home::new();
+    let mut play = home.play(40.0);
+    let gone = Interruption::BotLeft { name: "Veilleur".into() };
+    for measured in [false, true] {
+        launch(&mut play, crossing(), BenchPlayer::Bot);
+        settle(&mut play);
+        let bot = watcher(&play);
+        until(&mut play, |play| {
+            play.sim.bench().is_some_and(|bench| match bench.step {
+                BenchStep::WaitingForBot | BenchStep::Loading => false,
+                _ => bench.done > 0 || !measured,
+            })
+        });
+        drop(bot);
+        play.server.dismiss();
+        until(&mut play, |play| play.ending.is_some());
+        assert_eq!(seen(&mut play).stopped.unwrap().why, gone);
+        match play.take_ending().unwrap() {
+            Ending::Measured(run) if measured => assert_eq!(run.interrupted, Some(gone.clone())),
+            Ending::Nothing(why) if !measured => assert_eq!(why, gone),
+            ending => panic!("{ending:?}"),
+        }
+    }
+}
+
+#[test]
+fn a_trial_imposes_settings_that_are_not_kept() {
+    let home = Home::new();
+    let mut play = home.play(1.0);
+    let imposed = |id: &str, value| Trial {
+        bench: BenchConfig::Aim(AimConfig::default()),
+        player: BenchPlayer::Bot,
+        params: BTreeMap::from([(id.to_owned(), value)]),
+    };
+    play.sit(imposed("fire", ParamValue::Toggle(true))).unwrap();
+    let fire = watcher(&play);
+    until(&mut play, |_| fire.try_recv() == Ok(true));
+    until(&mut play, |play| play.sim.bench().is_some_and(|bench| bench.step != BenchStep::WaitingForBot));
+    assert_eq!(play.server.status().unwrap().values["fire"], ParamValue::Toggle(true));
+    play.close(None);
+    drop(fire);
+
+    // Un réglage qu'il n'a pas, ou une valeur qu'il ramènerait dans ses bornes : ce ne serait pas l'épreuve demandée.
+    let cases = [
+        ("tir", ParamValue::Toggle(true), "« tir » ; il a : fire (true ou false), margin (de 0 à 1)"),
+        ("margin", ParamValue::Number(7.0), "« margin » de « Veilleur » ne prend pas 7 : de 0 à 1"),
+        ("fire", ParamValue::Number(1.0), "« fire » de « Veilleur » ne prend pas 1 : true ou false"),
+    ];
+    for (id, value, expected) in cases {
+        let mut play = home.play(1.0);
+        play.sit(imposed(id, value)).unwrap();
+        let _bot = watcher(&play);
+        until(&mut play, |play| play.ending.is_some());
+        let Err(GameError::Trial(why)) = play.take_ending().unwrap().into_result() else { panic!("{id} est passé") };
+        assert!(why.contains(expected), "{why}");
+    }
+    assert!(home.lab.settings().bot_params.is_empty());
+}
+
+#[test]
+fn the_interface_knows_where_the_player_stands() {
+    let home = Home::new();
+    let mut play = home.play(1.0);
+    let start = seen(&mut play).place;
+    play.press_key(ESCAPE);
+    play.press_key("KeyD");
+    play.hands.move_mouse(-400.0, 0.0);
+    until(&mut play, |play| seen(play).place.x > start.x + 0.3);
+    let there = seen(&mut play).place;
+    assert!(there.yaw > start.yaw + 1.0, "la gauche est positive : {there:?}");
+    play.hands.release("KeyD");
+    play.press_key("KeyT");
+    settle(&mut play);
+    let back = seen(&mut play).place;
+    assert!((back.x - start.x).abs() < 1e-3 && back.yaw == start.yaw, "la touche des cibles y ramène : {back:?}");
+}
+
+#[test]
+fn the_bot_gets_the_middle_of_the_screen_as_fine_as_the_rules_say() {
+    let home = Home::new();
+    let mut play = home.play(1.0);
     settle(&mut play);
     assert!(play.step(SCREEN).cut.is_none(), "personne ne regarde");
     let _bot = watcher(&play);
@@ -288,8 +433,8 @@ fn the_program_gets_the_middle_of_the_screen_as_fine_as_the_rules_say() {
 
 #[test]
 fn what_the_interface_changes_is_applied_and_kept() {
-    let place = Place::new();
-    let mut play = place.play(1.0);
+    let home = Home::new();
+    let mut play = home.play(1.0);
     settle(&mut play);
     let range = RangeSettings { distance: 23.0, ..RangeSettings::default() };
     play.obey(GameCommand::SetRange(range.clone())).unwrap();
@@ -300,22 +445,40 @@ fn what_the_interface_changes_is_applied_and_kept() {
     let port = play.server.address().port();
     let addresses = play.desk.snapshot().bot_addresses.clone();
     assert!(addresses.iter().all(|address| address.ends_with(&format!(":{port}")) && !address.starts_with("127.")));
-    play.close();
-    let kept = place.close();
-    assert_eq!((kept.range, kept.network.remote_bots), (range, true));
+    let window = WindowPlace { corner: Some([-1200, 40]), size: [1600, 900] };
+    play.keep_window(window);
+    play.close(None);
+    let kept = home.close();
+    assert_eq!((kept.range, kept.network.remote_bots, kept.window), (range, true, Some(window)));
+}
+
+#[test]
+fn a_game_that_cannot_go_on_says_so_in_the_result() {
+    let home = Home::new();
+    let mut play = home.play(40.0);
+    launch(&mut play, crossing(), BenchPlayer::Oracle);
+    until(&mut play, |play| play.sim.bench().is_some_and(|bench| bench.done > 0));
+    play.close(Some(&GameError::GraphicsLost));
+    drop(home.lab);
+    let [kept] = &std::fs::read_dir(home.folder.path().join("data/runs")).unwrap().collect::<Vec<_>>()[..] else {
+        panic!("il fallait un résultat");
+    };
+    let run: Run = serde_json::from_slice(&std::fs::read(kept.as_ref().unwrap().path()).unwrap()).unwrap();
+    let Some(Interruption::GameFailed { why }) = run.interrupted else { panic!("{:?}", run.interrupted) };
+    assert!(why.contains("la carte graphique ne répond plus"), "{why}");
 }
 
 #[test]
 fn nobody_watching_the_graphics_card_rests() {
-    let place = Place::new();
-    let mut play = place.play(1.0);
+    let home = Home::new();
+    let mut play = home.play(1.0);
     assert_eq!(play.max_fps(), Some(IDLE_FPS));
     play.press_key(ESCAPE);
     assert_eq!(play.max_fps(), None);
     play.press_key(ESCAPE);
     let _bot = watcher(&play);
     until(&mut play, |play| play.bot.is_some());
-    assert_eq!(play.max_fps(), None, "le programme, lui, regarde");
+    assert_eq!(play.max_fps(), None, "le bot, lui, regarde");
 }
 
 #[test]
