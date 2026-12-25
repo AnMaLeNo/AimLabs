@@ -48,7 +48,7 @@ impl Faults {
         self.0 += 1;
         match self.0 {
             _ if lost => Err(GameError::GraphicsLost),
-            PATIENCE.. => Err(GameError::Graphics(description)),
+            PATIENCE.. => Err(GameError::Refused(description)),
             _ => Ok(()),
         }
     }
@@ -74,7 +74,7 @@ mod tests {
         for _ in 1..PATIENCE {
             assert!(faults.count(refused()).is_ok());
         }
-        assert!(matches!(faults.count(refused()), Err(GameError::Graphics(why)) if why.contains("dépasse")));
+        assert!(matches!(faults.count(refused()), Err(GameError::Refused(why)) if why.contains("dépasse")));
     }
 
     #[test]

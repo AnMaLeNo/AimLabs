@@ -77,6 +77,8 @@ pub enum GameError {
     Bridge(io::Error),
     #[error("aucune carte graphique ne convient au jeu : {0}")]
     Graphics(String),
+    #[error("la carte graphique refuse les images du jeu : {0}")]
+    Refused(String),
     #[error("la carte graphique ne répond plus : relance le jeu, et mets son pilote à jour si cela recommence")]
     GraphicsLost,
     #[error("la fenêtre du jeu n'a pas pu s'ouvrir : {0}")]

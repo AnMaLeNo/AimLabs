@@ -134,7 +134,7 @@ impl Engine {
         self.app.world().resource::<Scene>().take_troubles()
     }
 
-    /// La forme d'un personnage de la dernière image, dans la pose où elle le montre. Une à deux millisecondes de calcul.
+    /// La forme d'un personnage de la dernière image, dans la pose où elle le montre. Autour d'une demi-milliseconde de calcul.
     pub fn posed_shape(&self, figure: usize, neutral: &Shape) -> Option<Shape> {
         let world = self.app.world();
         world.resource::<Scene>().posed_shape(world.resource::<Picture>(), figure, neutral)
