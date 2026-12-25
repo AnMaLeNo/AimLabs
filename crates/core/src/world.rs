@@ -8,9 +8,9 @@ use glam::Vec2;
 
 use crate::gun::Gun;
 use crate::hit::Zone;
-use crate::player::Player;
+use crate::player::{Player, wrapped};
 use crate::scene::Scene;
-use crate::view::VERTICAL_FOV_DEGREES;
+use crate::view::{VERTICAL_FOV_DEGREES, angles_of};
 
 /// On regarde ce qui est sous le réticule à chacun de ses multiples (secondes)…
 const GLANCE: f64 = 0.001;
@@ -103,6 +103,16 @@ impl World {
     /// Vrai une fois après chaque changement de ce que voit le joueur.
     pub fn take_change(&mut self) -> bool {
         std::mem::take(&mut self.changed)
+    }
+
+    /// Où est le réticule sur la cible qui est dessous, en demi-largeurs depuis l'axe du corps ; positif à droite.
+    pub fn place_on_target(&self) -> Option<f32> {
+        let target = &self.scene.targets[self.sight.under?.0];
+        let view = self.player.view();
+        let way = (target.position - view.eye).with_y(0.0);
+        // Un lacet positif va à gauche : si l'axe est à gauche du réticule, le réticule est à droite de l'axe.
+        let axis = wrapped(f64::from(angles_of(way).0 - view.yaw));
+        Some(axis.tan() as f32 * way.length() / target.shape.half_width())
     }
 
     /// Le monde à l'instant `at`, le joueur partant de l'état `player` à l'instant `start`.

@@ -57,6 +57,11 @@ impl Player {
         View::new(self.feet.as_vec3() + Vec3::Y * EYE_HEIGHT, self.yaw as f32, pitch as f32)
     }
 
+    /// Où vise la main, sans le recul de l'arme, en degrés : lacet, tangage.
+    pub fn aim_degrees(&self) -> [f32; 2] {
+        [self.yaw.to_degrees() as f32, self.pitch.to_degrees() as f32]
+    }
+
     /// Tourne tout de suite, en radians : lacet, tangage.
     pub fn turn(&mut self, by: DVec2) {
         if self.stance != Stance::Locked {

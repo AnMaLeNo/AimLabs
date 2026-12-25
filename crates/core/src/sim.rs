@@ -10,7 +10,7 @@ use std::sync::Arc;
 use glam::{Vec2, Vec3};
 
 use crate::arena::Director;
-use crate::behavior::RecordingChunk;
+use crate::behavior::{Conditions, Recorder, RecordingChunk};
 use crate::bench::{BenchConfig, BenchOutcome, BenchPlayer, CrossingSuccess, Running};
 use crate::bot::{BotCommand, ImageGeometry, TimedCommand, Truth};
 use crate::control::{BenchSnapshot, GameCommand, Stats};
@@ -52,6 +52,9 @@ pub struct Sim {
     commands: CommandCount,
     stats: Stats,
     frames: Frames,
+    recorder: Recorder,
+    /// Le bouton de tir est enfoncé, que l'arme soit prête ou non : ce que l'enregistreur note.
+    button: bool,
     events: Vec<Event>,
 }
 
@@ -174,6 +177,8 @@ impl Sim {
             commands: CommandCount::default(),
             stats: Stats::default(),
             frames: Frames::default(),
+            recorder: Recorder::default(),
+            button: false,
             events: Vec::new(),
         };
         sim.world.gun.weapon = sim.roster.weapon(&sim.settings.loadout.weapon);
@@ -245,6 +250,7 @@ impl Sim {
             | GameCommand::SetBotParam { .. }
             | GameCommand::ResetBotParams => {}
         }
+        self.follow_recording();
         Ok(())
     }
 
@@ -253,7 +259,9 @@ impl Sim {
         self.playing = playing;
         self.world.gun.trigger = false;
         self.world.player.keys = Held::default();
+        self.button = false;
         self.call_roll();
+        self.follow_recording();
     }
 
     /// Un programme de visée vient de se connecter (son nom), ou de partir (rien). Une épreuve qu'il passait s'arrête.
@@ -266,13 +274,19 @@ impl Sim {
             self.end_bench(true);
         }
         self.call_roll();
+        self.follow_recording();
     }
 
     pub fn step(&mut self, step: Step<'_>) -> Report {
         if !self.started {
             self.started = true;
             self.world.now = step.now;
-            if self.bench.is_some() { self.call_roll() } else { self.set_up_stage() }
+            if self.bench.is_some() {
+                self.call_roll()
+            } else {
+                self.set_up_stage()
+            }
+            self.follow_recording();
         }
         let end = step.now.max(self.world.now);
         let degrees_per_count = self.settings.controls.degrees_per_count();
@@ -284,10 +298,11 @@ impl Sim {
 
         let mut commands = step.commands.iter().copied().peekable();
         loop {
-            if self.world.take_change()
-                && let Some(bench) = &mut self.bench
-            {
-                bench.sighted(&mut self.world);
+            if self.world.take_change() {
+                self.recorder.sighted(&self.world);
+                if let Some(bench) = &mut self.bench {
+                    bench.sighted(&mut self.world);
+                }
             }
             // Une commande datée d'avant le pas arrive en retard ; datée d'après, elle a doublé l'image.
             let now = self.world.now;
@@ -314,7 +329,7 @@ impl Sim {
                 }
             } else if planned == Some(next) {
                 self.world.gun.planned = None;
-                self.shoot(Shooter::Bot);
+                self.click();
             } else if burst == Some(next) {
                 self.shoot(Shooter::Player);
             } else if rise.is_some_and(|at| at <= next) {
@@ -331,6 +346,7 @@ impl Sim {
         self.world.player.turning = glam::DVec2::ZERO;
         if self.hand_is_free() {
             self.take_keys(step.held, step.pressed);
+            self.recorder.look(&self.world, step.mouse);
         }
 
         let on_target = self.world.sight.under;
@@ -361,12 +377,12 @@ impl Sim {
     /// Ce que l'enregistreur a écrit depuis le dernier appel, à ajouter au fichier de la partie. À appeler de temps en
     /// temps (à la pause, par exemple), et avant de quitter.
     pub fn take_recording(&mut self) -> Vec<RecordingChunk> {
-        Vec::new()
+        self.recorder.take()
     }
 
-    /// Durée de la partie en cours d'enregistrement, en secondes.
+    /// Temps joué dans la partie en cours d'enregistrement, en secondes.
     pub fn recording_seconds(&self) -> Option<f32> {
-        None
+        self.recorder.seconds(self.world.now)
     }
 
     pub fn stats(&self) -> Stats {
@@ -440,6 +456,19 @@ impl Sim {
             target.shape = shape;
             self.world.look();
         }
+    }
+
+    /// Dit à l'enregistreur s'il doit noter, et dans quelles conditions on joue. Une épreuve n'est pas une partie.
+    fn follow_recording(&mut self) {
+        let recording = self.settings.recording && self.started && self.bench.is_none();
+        let conditions = recording.then(|| Conditions {
+            stage: self.settings.stage,
+            weapon: self.settings.loadout.weapon.clone(),
+            automatic: self.world.gun.weapon.automatic,
+            bot: self.bot.clone(),
+            degrees_per_count: self.settings.controls.degrees_per_count(),
+        });
+        self.recorder.follow(conditions, self.playing, &self.world);
     }
 
     // ------------------------------------------------------------------------------------------ le terrain
@@ -548,6 +577,7 @@ impl Sim {
         }
         self.world.gun.take(self.roster.weapon(&self.settings.loadout.weapon), self.world.now);
         self.set_up_stage();
+        self.follow_recording();
     }
 
     /// Dit à l'épreuve si celui qui la passe est là.
@@ -581,9 +611,21 @@ impl Sim {
             self.events.push(Event::Reload { at: now });
         }
         if pressed.fire {
+            self.recorder.press(Shooter::Player, &self.world);
             self.shoot(Shooter::Player);
         }
+        if (self.button || pressed.fire) && !held.fire {
+            self.recorder.release(Shooter::Player, now);
+        }
+        self.button = held.fire;
         self.world.gun.trigger = held.fire && (self.world.gun.trigger || pressed.fire);
+    }
+
+    /// Le programme tire : un appui aussitôt relâché.
+    fn click(&mut self) {
+        self.recorder.press(Shooter::Bot, &self.world);
+        self.shoot(Shooter::Bot);
+        self.recorder.release(Shooter::Bot, self.world.now);
     }
 
     fn obey(&mut self, command: BotCommand) {
@@ -618,7 +660,7 @@ impl Sim {
                 self.world.player.look(f64::from(yaw), f64::from(pitch));
                 self.world.look();
             }
-            BotCommand::Fire => self.shoot(Shooter::Bot),
+            BotCommand::Fire => self.click(),
             BotCommand::FireAt { frame, after_us } => {
                 self.world.gun.planned = Some(self.frames.get(frame)?.at + f64::from(after_us) * 1e-6);
             }
@@ -648,6 +690,7 @@ impl Sim {
         self.world.player.kick();
         self.stats.shots += 1;
         self.events.push(Event::Shot(shot));
+        self.recorder.shot(&shot);
         if let Hit::Target { index, zone } = hit {
             self.wound(index, zone, shot.to);
         }

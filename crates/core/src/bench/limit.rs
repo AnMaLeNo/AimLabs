@@ -155,3 +155,87 @@ impl LimitSearch {
         self.speed = best.map_or(0, |(speed, _)| speed);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::chance::Chance;
+
+    /// Quelqu'un dont on connaît la vraie courbe.
+    struct Subject {
+        limit: f64,
+        width: f64,
+        accidents: f64,
+    }
+
+    impl Subject {
+        fn passes(&self, speed: f32, chance: &mut Chance) -> bool {
+            let centre = self.limit.ln() - self.width * (1.0 - 2.0 * self.accidents).ln();
+            let success = (1.0 - self.accidents) / (1.0 + ((f64::from(speed).ln() - centre) / self.width).exp());
+            chance.between(0.0, 1.0) < success
+        }
+    }
+
+    fn search(from: &LimitSearch, subject: &Subject, passes: usize, chance: &mut Chance) -> Estimate {
+        let mut search = from.afresh();
+        for _ in 0..passes {
+            let success = subject.passes(search.speed(), chance);
+            search.learn(success);
+        }
+        search.estimate()
+    }
+
+    /// L'intervalle annoncé à 90 % doit contenir la vraie limite neuf fois sur dix, et la valeur ne pencher d'aucun côté,
+    /// pour des courbes plus ou moins raides et plus ou moins sujettes aux accidents.
+    #[test]
+    fn the_estimate_is_accurate_and_its_interval_honest() {
+        let fresh = LimitSearch::new(0.5, 100.0);
+        let mut chance = Chance::new(1);
+        let (mut inside, mut errors) = (0, Vec::new());
+        const RUNS: usize = 150;
+        for _ in 0..RUNS {
+            let subject = Subject {
+                limit: chance.between(1.0_f64.ln(), 60.0_f64.ln()).exp(),
+                width: chance.between(0.06_f64.ln(), 0.5_f64.ln()).exp(),
+                accidents: chance.between(0.0, 0.1),
+            };
+            let estimate = search(&fresh, &subject, 24, &mut chance);
+            let limit = subject.limit as f32;
+            inside += usize::from((estimate.low..=estimate.high).contains(&limit));
+            errors.push(f64::from(estimate.value / limit).ln());
+        }
+        let covered = inside as f64 / RUNS as f64;
+        let bias = errors.iter().sum::<f64>() / RUNS as f64;
+        errors.iter_mut().for_each(|error| *error = error.abs());
+        errors.sort_by(f64::total_cmp);
+        let (median, high) = (errors[RUNS / 2], errors[RUNS * 9 / 10]);
+        assert!((0.85..=0.98).contains(&covered), "l'intervalle contient la vraie limite {covered} fois sur 1");
+        assert!(bias.abs() < 0.04, "biais de {bias}");
+        assert!(median < 0.10 && high < 0.30, "erreur médiane de {median}, neuvième décile {high}");
+    }
+
+    /// Un seul raté par malchance, au premier passage, ne doit pas gâcher la mesure.
+    #[test]
+    fn one_unlucky_pass_does_not_spoil_the_search() {
+        let mut search = LimitSearch::new(0.5, 100.0);
+        search.learn(false);
+        for _ in 0..23 {
+            let success = search.speed() < 40.0;
+            search.learn(success);
+        }
+        let estimate = search.estimate();
+        assert!((36.0..44.0).contains(&estimate.value), "{estimate:?}");
+    }
+
+    #[test]
+    fn a_limit_out_of_reach_is_given_as_the_bound() {
+        for (success, bound) in [(true, 100.0), (false, 0.5)] {
+            let mut search = LimitSearch::new(0.5, 100.0);
+            for _ in 0..24 {
+                search.learn(success);
+            }
+            assert!((search.estimate().value - bound).abs() < 1e-3, "{:?}", search.estimate());
+            assert!((search.speed() - bound).abs() < 0.2 * bound, "{}", search.speed());
+        }
+    }
+}

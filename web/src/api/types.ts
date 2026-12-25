@@ -442,7 +442,7 @@ distance: number, };
  */
 export type Reactions = { appearances: number, hit: number, 
 /**
- * Touchées par un bouton déjà enfoncé avant l'apparition : ce n'est pas une réaction.
+ * Touchées par un appui, ou une rafale d'appuis, qui avait commencé avant l'apparition : ce n'est pas une réaction.
  */
 prefired: number, 
 /**

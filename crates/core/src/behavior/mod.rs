@@ -1,9 +1,13 @@
 //! L'enregistrement d'une partie et ce qu'il dit de la façon de jouer : une personne, ou un programme ?
 
+mod analysis;
 mod record;
+mod recorder;
 mod report;
 
-pub use record::*;
+pub use analysis::report;
+pub use record::{Conditions, Moment, Recording, RecordingChunk, RecordingReader};
+pub(crate) use recorder::Recorder;
 pub use report::*;
 
 /// Aucun humain ne réagit à une apparition en moins de temps, en millisecondes.
