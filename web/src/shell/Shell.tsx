@@ -75,9 +75,9 @@ function useKeyboard() {
   const command = useCommand();
   const embedded = useLab()?.embedded ?? false;
 
+  // Dans la fenêtre du jeu, la page ne se voit qu'en pause ; le direct, lui, peut encore montrer l'instant d'avant.
   useEscapeListener(() => {
-    const snapshot = live.getState().snapshot;
-    if (embedded && snapshot) command.mutate({ do: snapshot.playing ? "pause" : "resume" });
+    if (embedded && live.getState().snapshot) command.mutate({ do: "resume" });
   });
 
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {

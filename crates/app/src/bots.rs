@@ -1,4 +1,4 @@
-//! Un nouveau programme de visée : une copie de l'exemple, à son nom.
+//! Un nouveau bot : une copie de l'exemple, à son nom.
 
 use std::fs;
 use std::path::Path;
@@ -22,13 +22,13 @@ pub fn create(home: &Home, args: &NewBotArgs) -> anyhow::Result<()> {
     let name = &args.name;
     ensure!(
         is_crate_name(name),
-        "« {name} » ne peut pas être un nom de programme : des minuscules, des chiffres et des tirets, en commençant par une lettre"
+        "« {name} » ne peut pas être un nom de bot : des minuscules, des chiffres et des tirets, en commençant par une lettre"
     );
     let bots = home.bots();
     let dir = bots.join(name);
-    ensure!(!dir.exists(), "il y a déjà un programme {name} dans {}", bots.display());
+    ensure!(!dir.exists(), "il y a déjà un bot {name} dans {}", bots.display());
     copy_example(&bots.join(EXAMPLE), &dir, name)
-        .with_context(|| format!("le programme n'a pas pu être créé dans {}", dir.display()))?;
+        .with_context(|| format!("le bot n'a pas pu être créé dans {}", dir.display()))?;
     println!("{} est prêt. Réécris src/main.rs, puis lance-le depuis l'interface ou avec :", dir.display());
     println!("  cargo run --release -p {name}");
     Ok(())
@@ -39,7 +39,7 @@ fn is_crate_name(name: &str) -> bool {
         && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
-/// Copie ce qui fait un programme (pas les images des essais de l'exemple), à ce nom.
+/// Copie ce qui fait un bot (pas les images des essais de l'exemple), à ce nom.
 fn copy_example(example: &Path, dir: &Path, name: &str) -> anyhow::Result<()> {
     fs::create_dir_all(dir.join("src"))?;
     for file in ["Cargo.toml", "bot.toml", "src/main.rs"] {

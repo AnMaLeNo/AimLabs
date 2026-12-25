@@ -111,7 +111,7 @@ describe("ce qui gâcherait une épreuve est dit avant", () => {
 it("un résultat partiel, ou d'un bot qui savait où étaient les cibles, n'entre pas au classement", () => {
   const { rules } = GAME.settings;
   expect(counts(run())).toBe(true);
-  expect(counts(run({ interrupted: true }))).toBe(false);
+  expect(counts(run({ interrupted: { kind: "stopped" } }))).toBe(false);
   expect(counts(run({ rules: { ...rules, truth: true } }))).toBe(false);
   expect(counts(run({ rules: { ...rules, truth: true }, player: { kind: "human" } }))).toBe(true);
 });

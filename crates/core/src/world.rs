@@ -6,6 +6,7 @@
 
 use glam::Vec2;
 
+use crate::bench::AimHeight;
 use crate::gun::Gun;
 use crate::hit::Zone;
 use crate::player::{Player, wrapped};
@@ -24,6 +25,8 @@ pub(crate) struct World {
     pub gun: Gun,
     pub scene: Scene,
     pub sight: Sight,
+    /// Le jeu tient lui-même la vue sur la poitrine de cette cible, à tout instant : ce qu'aucune main ne fait.
+    pub glued: Option<usize>,
     /// Ce que voit le joueur a changé, et personne n'en a encore tenu compte.
     changed: bool,
     /// Tangentes des demi-champs de l'écran, en largeur et en hauteur.
@@ -49,6 +52,7 @@ impl World {
             gun: Gun::default(),
             scene: Scene::default(),
             sight: Sight::default(),
+            glued: None,
             changed: false,
             screen: Vec2::ZERO,
             revision: 0,
@@ -67,6 +71,7 @@ impl World {
     pub fn rebuild(&mut self, scene: Scene) {
         self.scene = scene;
         self.scene.place(self.now);
+        self.glued = None;
         self.revision += 1;
         self.sight = Sight::default();
         self.note();
@@ -97,6 +102,7 @@ impl World {
     /// À appeler après tout changement brusque : la vue tourne, une cible apparaît, tombe ou change de trajet.
     pub fn look(&mut self) {
         self.scene.place(self.now);
+        self.stick();
         if !self.sees_the_same() {
             self.note();
         }
@@ -123,6 +129,14 @@ impl World {
         self.player = player;
         self.player.advance(at - start, &self.scene.walls);
         self.scene.place(at);
+        self.stick();
+    }
+
+    fn stick(&mut self) {
+        if let Some(target) = self.glued.and_then(|index| self.scene.targets.get(index)) {
+            let (yaw, pitch) = self.player.view().angles_to(target.aim_point(AimHeight::Chest));
+            self.player.look(f64::from(yaw), f64::from(pitch));
+        }
     }
 
     /// Les mêmes cibles que la dernière fois, sous le réticule et en vue ; la partie du corps, elle, est mise à jour.

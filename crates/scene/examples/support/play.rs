@@ -32,6 +32,7 @@ impl Play {
                 shots_per_second: held.fire_rate,
                 equip_seconds: held.equip_seconds,
                 reload_seconds: held.reload_seconds,
+                range: held.reach().unwrap_or(Weapon::default().range),
             };
             Some((id.clone(), weapon))
         });

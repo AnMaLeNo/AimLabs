@@ -110,6 +110,11 @@ trials: number,
  */
 seconds: number, };
 
+/**
+ * Qui passe une épreuve.
+ */
+export type BenchPlayer = "human" | "bot" | "oracle";
+
 export type BenchResult = { "kind": "crossing" } & CrossingResult | { "kind": "situations" } & SituationsResult | { "kind": "aim" } & AimResult;
 
 /**
@@ -124,7 +129,7 @@ progress: number, remainingSeconds: number | null, step: BenchStep, done: number
 /**
  * Où en est l'épreuve.
  */
-export type BenchStep = { "kind": "waitingForBot" } | { "kind": "settling" } | { "kind": "crossing", height: AimHeight, distance: number, speed: number, } | { "kind": "situation", case: Case, 
+export type BenchStep = { "kind": "waitingForBot" } | { "kind": "loading" } | { "kind": "settling" } | { "kind": "crossing", height: AimHeight, distance: number, speed: number, } | { "kind": "situation", case: Case, 
 /**
  * À partir de 1.
  */
@@ -149,7 +154,7 @@ export type BotProgram = { id: string, name: string, description: string, state:
 export type BotProgramState = { "kind": "stopped" } | { "kind": "building" } | { "kind": "running" } | { "kind": "failed", code: number | null, };
 
 /**
- * Le programme de visée connecté.
+ * Le bot connecté.
  */
 export type BotSnapshot = { name: string, version: string, 
 /**
@@ -209,13 +214,21 @@ rightwards: boolean, success: boolean,
  */
 onTarget: Array<Span>, 
 /**
- * Où elle était sur les images que le programme a signalées à raison.
+ * Où elle était sur les images du passage que le programme a signalées et où le réticule était sur elle.
  */
 seen: Array<Span>, 
 /**
- * Où elle était sur celles qu'il a signalées à tort.
+ * Où elle était sur celles qu'il a signalées et où le réticule était à côté.
  */
-falseMarks: Array<number>, shots: Array<CrossingShot>, 
+beside: Array<Span>, 
+/**
+ * Combien d'images il a signalées à raison : le réticule était sur elle.
+ */
+rightMarks: number, 
+/**
+ * Combien à tort : elle était à plus d'une largeur de corps du réticule. Un peu à côté, ce n'est ni l'un ni l'autre.
+ */
+wrongMarks: number, shots: Array<CrossingShot>, 
 /**
  * Du début du passage sous le réticule au premier signalement juste.
  */
@@ -229,8 +242,8 @@ series: Array<CrossingSeries>, };
 
 export type CrossingSeries = { height: AimHeight, distance: number, 
 /**
- * Vitesse à laquelle un passage sur deux réussit (absente à vitesse fixe). Elle ne sort pas des vitesses essayées :
- * égale à la plus lente ou à la plus rapide, elle peut être au-delà.
+ * Vitesse à laquelle un passage sur deux réussit. Absente à vitesse fixe, et quand aucun passage n'a réussi. Elle ne sort
+ * pas des vitesses essayées : égale à la plus lente ou à la plus rapide, elle peut être au-delà.
  */
 limit: Estimate | null, 
 /**
@@ -306,12 +319,16 @@ bodyRecall: number, bodyFalse: number, };
 /**
  * Une demande au jeu. Chaque section des réglages se remplace entière.
  */
-export type GameCommand = { "do": "resume" } | { "do": "pause" } | { "do": "quit" } | { "do": "setStage", "with": Stage } | { "do": "setRange", "with": RangeSettings } | { "do": "setArena", "with": ArenaSettings } | { "do": "setLoadout", "with": Loadout } | { "do": "setRules", "with": Rules } | { "do": "setControls", "with": Controls } | { "do": "setDisplay", "with": Display } | { "do": "setNetwork", "with": Network } | { "do": "setRecording", "with": boolean } | { "do": "reset" } | { "do": "arm", "with": boolean } | { "do": "setBotParam", "with": { id: string, value: ParamValue, } } | { "do": "resetBotParams" } | { "do": "startBench", "with": { bench: BenchConfig, oracle: boolean, } } | { "do": "stopBench" };
+export type GameCommand = { "do": "resume" } | { "do": "pause" } | { "do": "quit" } | { "do": "setStage", "with": Stage } | { "do": "setRange", "with": RangeSettings } | { "do": "setArena", "with": ArenaSettings } | { "do": "setLoadout", "with": Loadout } | { "do": "setRules", "with": Rules } | { "do": "setControls", "with": Controls } | { "do": "setDisplay", "with": Display } | { "do": "setNetwork", "with": Network } | { "do": "setRecording", "with": boolean } | { "do": "reset" } | { "do": "arm", "with": boolean } | { "do": "setBotParam", "with": { id: string, value: ParamValue, } } | { "do": "resetBotParams" } | { "do": "startBench", "with": { bench: BenchConfig, player: BenchPlayer, } } | { "do": "stopBench" };
 
 /**
  * L'état du jeu, envoyé à l'interface plusieurs fois par seconde.
  */
 export type GameSnapshot = { settings: Settings, playing: boolean, 
+/**
+ * Où est le joueur.
+ */
+place: Place, 
 /**
  * Taille de l'image du joueur, en pixels.
  */
@@ -319,13 +336,22 @@ view: [number, number],
 /**
  * Champ vertical de la vue, en degrés : [`crate::view::VERTICAL_FOV_DEGREES`].
  */
-verticalFov: number, gpu: string, fps: number, stats: Stats, bot: BotSnapshot | null, bench: BenchSnapshot | null, 
+verticalFov: number, gpu: string, fps: number, 
+/**
+ * Personne ne joue et aucun bot ne regarde : le jeu se repose à 60 images par seconde. Cette cadence ne dit rien de ce
+ * dont il est capable.
+ */
+resting: boolean, stats: Stats, bot: BotSnapshot | null, bench: BenchSnapshot | null, 
+/**
+ * La dernière épreuve lancée, si elle s'est arrêtée avant la fin. Rien dès qu'une autre commence.
+ */
+stopped: StoppedBench | null, 
 /**
  * Durée de la partie en cours d'enregistrement, en secondes.
  */
 recording: number | null, 
 /**
- * Où un programme lancé sur une autre machine doit se connecter (`192.168.1.10:7777`), si c'est permis.
+ * Où un bot lancé sur une autre machine doit se connecter (`192.168.1.10:7777`), si c'est permis.
  */
 botAddresses: Array<string>, };
 
@@ -335,6 +361,11 @@ botAddresses: Array<string>, };
 export type Headline = { value: number, unit: HeadlineUnit, };
 
 export type HeadlineUnit = "metresPerSecond" | "share";
+
+/**
+ * Pourquoi une épreuve s'est arrêtée avant la fin.
+ */
+export type Interruption = { "kind": "stopped" } | { "kind": "botLeft", name: string, } | { "kind": "modelMissing", why: string, } | { "kind": "gameFailed", why: string, };
 
 export type LabInfo = { version: string, 
 /**
@@ -442,9 +473,34 @@ export type ParamValue = boolean | number | string;
 export type Path = "still" | "line" | "square" | "circle";
 
 /**
- * Qui a passé l'épreuve, en une ligne : ses paramètres sont dans le résultat entier.
+ * Où est le joueur, vu de dessus. Au départ tout est à zéro, et il regarde vers les `z` négatifs.
  */
-export type PlayerSummary = { "kind": "human" } | { "kind": "bot", name: string, version: string, remote: boolean, } | { "kind": "oracle" };
+export type Place = { 
+/**
+ * Mètres vers la droite.
+ */
+x: number, 
+/**
+ * Mètres vers l'arrière.
+ */
+z: number, 
+/**
+ * Où il regarde, en degrés : positif vers la gauche.
+ */
+yaw: number, };
+
+/**
+ * Qui a passé l'épreuve, en une ligne. Deux lignes égales ont été obtenues par le même programme, réglé pareil.
+ */
+export type PlayerSummary = { "kind": "human" } | { "kind": "bot", name: string, version: string, 
+/**
+ * Ses réglages qui n'étaient pas ceux d'origine, en clair et dans l'ordre où il les déclare : « Tirer : oui ».
+ */
+changed: Array<string>, 
+/**
+ * Il tournait sur une autre machine.
+ */
+remote: boolean, } | { "kind": "oracle" };
 
 export type RangeSettings = { 
 /**
@@ -531,9 +587,10 @@ export type Run = { id: string,
  */
 startedAt: number, seconds: number, player: RunPlayer, conditions: RunConditions, bench: BenchConfig, result: BenchResult, headline: Headline, 
 /**
- * L'épreuve a été arrêtée avant la fin : le résultat est partiel et n'entre pas au classement.
+ * Pourquoi l'épreuve s'est arrêtée avant la fin, s'il y a lieu : le résultat est alors partiel et n'entre pas au
+ * classement.
  */
-interrupted: boolean, };
+interrupted: Interruption | null, };
 
 export type RunConditions = { gameVersion: string, rules: Rules, 
 /**
@@ -570,7 +627,16 @@ values: { [key in string]: ParamValue }, remote: boolean, } | { "kind": "oracle"
 /**
  * Une ligne de la liste des résultats.
  */
-export type RunSummary = { id: string, startedAt: number, seconds: number, player: PlayerSummary, rules: Rules, bench: BenchConfig, headline: Headline, interrupted: boolean, };
+export type RunSummary = { id: string, startedAt: number, seconds: number, player: PlayerSummary, rules: Rules, 
+/**
+ * Taille de l'image du joueur, en pixels.
+ */
+view: [number, number], gpu: string, 
+/**
+ * Images par seconde du jeu pendant l'épreuve. Un bot voit une cible d'autant plus tôt qu'il y en a : deux résultats ne se
+ * comparent que si ce nombre est à peu près le même.
+ */
+fps: number, bench: BenchConfig, headline: Headline, interrupted: Interruption | null, };
 
 /**
  * Une ligne de la liste des parties enregistrées.
@@ -591,23 +657,13 @@ inReference: boolean, };
 
 export type Settings = { stage: Stage, range: RangeSettings, arena: ArenaSettings, loadout: Loadout, rules: Rules, controls: Controls, display: Display, network: Network, recording: boolean, 
 /**
- * Les valeurs choisies pour chaque programme de visée, par nom de programme puis par paramètre.
+ * Les valeurs choisies pour chaque bot, par nom de bot puis par paramètre.
  */
-botParams: { [key in string]: { [key in string]: ParamValue } }, };
-
+botParams: { [key in string]: { [key in string]: ParamValue } }, 
 /**
- * Des balles dans le temps d'un essai.
+ * Où était la fenêtre du jeu quand il s'est fermé. Le jeu seul s'en sert.
  */
-export type ShotTimes = { 
-/**
- * L'instant zéro de cet essai : l'arrivée du réticule sur la cible (`onTarget`) ; s'il n'y est jamais arrivé, le moment
- * où elle est devenue visible (`seen`) ; si elle ne l'a jamais été, le signal (`signal`).
- */
-since: TimeOrigin, 
-/**
- * Millisecondes écoulées depuis cet instant, une valeur par balle, dans l'ordre. Négative : la balle est partie avant.
- */
-at: Array<number>, };
+window: WindowPlace | null, };
 
 export type SituationTrial = { case: Case, variant: Variant, 
 /**
@@ -627,17 +683,13 @@ seenToHitMs: number | null,
  */
 onToHitMs: number | null, shots: number, 
 /**
- * Balles qui n'ont touché personne.
+ * Balles qui ne l'ont pas touchée.
  */
 missed: number, 
 /**
- * L'instant de chaque balle qui n'a touché personne.
+ * L'instant de chacune, compté depuis l'arrivée du réticule sur la cible. Négatif : elle est partie avant.
  */
-missedMs: ShotTimes, 
-/**
- * Balles qui ont touché quelqu'un d'autre.
- */
-wrongTarget: number, 
+missedMs: Array<number>, 
 /**
  * Quand le réticule traverse la cible : son passage sur l'axe du corps.
  */
@@ -663,9 +715,17 @@ export type Stage = "showcase" | "range" | "arena";
 export type Stats = { shots: number, hits: number, headshots: number, kills: number, };
 
 /**
- * L'instant à partir duquel on compte.
+ * Une épreuve arrêtée avant la fin.
  */
-export type TimeOrigin = "onTarget" | "seen" | "signal";
+export type StoppedBench = { 
+/**
+ * Secondes depuis 1970.
+ */
+at: number, bench: BenchConfig, player: BenchPlayer, why: Interruption, 
+/**
+ * Le résultat partiel qui en est gardé. Rien si elle n'avait encore rien mesuré.
+ */
+run: string | null, };
 
 /**
  * Le sens d'une couleur, pas la couleur : le jeu et l'interface choisissent la leur.
@@ -713,7 +773,24 @@ export type WeaponInfo = { slug: string, name: string,
 /**
  * Elle tire tant que le bouton est tenu.
  */
-automatic: boolean, shotsPerSecond: number, };
+automatic: boolean, shotsPerSecond: number, 
+/**
+ * Jusqu'où elle touche, en mètres, si ce n'est pas une arme à feu : une épreuve la refuse.
+ */
+reach: number | null, };
+
+/**
+ * La place d'une fenêtre sur le bureau, dans l'unité du système : des points sous macOS, des pixels ailleurs.
+ */
+export type WindowPlace = { 
+/**
+ * Son coin en haut à gauche. Absent quand le système ne le dit pas, comme Wayland.
+ */
+corner: [number, number] | null, 
+/**
+ * Largeur et hauteur de ce qu'elle montre, sans sa barre de titre.
+ */
+size: [number, number], };
 
 /**
  * Partie du corps.

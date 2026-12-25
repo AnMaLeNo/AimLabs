@@ -13,12 +13,12 @@ mod trial;
 
 pub use config::*;
 pub use results::*;
-pub(crate) use runner::Running;
+pub(crate) use runner::{Awaited, Running};
 
 use std::sync::Arc;
 
 use crate::chance::Chance;
-use crate::pilot::{Hand, Order, Pilot};
+use crate::pilot::Pilot;
 use crate::roster::{Roster, Weapon};
 use crate::shape::Shape;
 use crate::sim::Refused;
@@ -41,7 +41,7 @@ impl BenchConfig {
     pub fn plan_at(&self, shots_per_second: f32) -> Result<BenchPlan, Refused> {
         self.check()?;
         let rearming = self.rearming(Weapon { shots_per_second, ..Weapon::default() });
-        let seconds = SETTLING + self.program(&Shape::stand_in(), None).remaining(rearming);
+        let seconds = SETTLING + self.program(&Shape::stand_in(), false).remaining(rearming);
         Ok(BenchPlan { trials: self.trials(), seconds: seconds as f32 })
     }
 
@@ -55,12 +55,12 @@ impl BenchConfig {
         if self.unarmed() { 0.0 } else { weapon.rearming() }
     }
 
-    /// Ses essais, prêts à être joués. `gesture` : celui du jeu quand il passe l'épreuve lui-même.
-    fn program(&self, shape: &Arc<Shape>, gesture: Option<Order>) -> Box<dyn Program> {
+    /// Ses essais, prêts à être joués. `by_the_game` : le jeu passe l'épreuve lui-même.
+    fn program(&self, shape: &Arc<Shape>, by_the_game: bool) -> Box<dyn Program> {
         match self {
             Self::Crossing(config) => Box::new(crossing::Crossing::new(config.clone(), shape.clone())),
             Self::Situations(config) => Box::new(situations::Situations::new(config, shape)),
-            Self::Aim(config) => Box::new(aim::Aim::new(config, gesture)),
+            Self::Aim(config) => Box::new(aim::Aim::new(config, by_the_game)),
         }
     }
 }
@@ -70,19 +70,17 @@ impl Running {
     pub(crate) fn prepare(bench: BenchConfig, player: BenchPlayer, roster: &Roster) -> Self {
         let shape = roster.shape(bench.target());
         let mut cast = vec![(bench.target().to_owned(), shape.clone())];
-        let (hand, seed) = match &bench {
-            BenchConfig::Crossing(_) => (Hand::PERSON, 0),
-            BenchConfig::Situations(config) => {
-                let bystander = if config.target == BYSTANDERS[0] { BYSTANDERS[1] } else { BYSTANDERS[0] };
-                cast.push((bystander.to_owned(), roster.shape(bystander)));
-                (Hand::PERSON, u64::from(config.seed) + 1)
-            }
-            BenchConfig::Aim(config) => (Hand::FAST, u64::from(config.seed) + 1),
-        };
+        // La main du joueur simulé : elle ne bouge que dans les situations.
+        let mut hand = Chance::new(0);
+        if let BenchConfig::Situations(config) = &bench {
+            let bystander = if config.target == BYSTANDERS[0] { BYSTANDERS[1] } else { BYSTANDERS[0] };
+            cast.push((bystander.to_owned(), roster.shape(bystander)));
+            hand = Chance::new(u64::from(config.seed) + 1);
+        }
         let script = Script {
-            program: bench.program(&shape, (player == BenchPlayer::Oracle).then_some(Order::Flick)),
+            program: bench.program(&shape, player == BenchPlayer::Oracle),
             cast,
-            pilot: Pilot::new(hand, Chance::new(seed)),
+            pilot: Pilot::new(hand),
             unarmed: bench.unarmed(),
             rearming: bench.rearming(roster.weapon(bench.weapon())),
         };

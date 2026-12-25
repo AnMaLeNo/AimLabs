@@ -2,7 +2,7 @@
 
 use std::ffi::OsString;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -183,6 +183,11 @@ impl Lab {
         drop(self.shared.bots.order_stop());
     }
 
+    /// Où tout est gardé.
+    pub fn data_dir(&self) -> &Path {
+        self.shared.disk.root()
+    }
+
     /// Les réglages en vigueur : au lancement, ceux de la dernière fois.
     pub fn settings(&self) -> Settings {
         self.shared.settings.borrow().clone()
@@ -285,7 +290,7 @@ impl Shared {
     ) -> Result<T, ApiError> {
         let lab = self.clone();
         let done = spawn_blocking(move || work(&lab)).await;
-        done.map_err(|error| ApiError::internal(format!("Le labo a échoué, c'est un défaut du programme : {error}")))
+        done.map_err(|error| ApiError::internal(format!("Le labo a échoué, c'est un défaut du jeu : {error}")))
     }
 
     pub async fn refresh_folders(self: &Arc<Self>) {
@@ -300,8 +305,7 @@ impl Shared {
 
     pub async fn start_bot(self: &Arc<Self>, id: &str) -> Result<(), ApiError> {
         let game = self.game.get();
-        let game =
-            game.ok_or_else(|| ApiError::conflict("Aucun jeu n'est ouvert : le programme n'aurait rien à voir."))?;
+        let game = game.ok_or_else(|| ApiError::conflict("Aucun jeu n'est ouvert : le bot n'aurait rien à voir."))?;
         // Il vient peut-être d'être ajouté.
         let address = self.aside(move |lab| {
             lab.bots.refresh();

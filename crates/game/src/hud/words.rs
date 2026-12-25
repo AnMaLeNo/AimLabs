@@ -33,7 +33,8 @@ pub fn bench(bench: &BenchConfig) -> &'static str {
 
 pub fn step(step: &BenchStep) -> String {
     match step {
-        BenchStep::WaitingForBot => "En attente du programme".into(),
+        BenchStep::WaitingForBot => "En attente du bot".into(),
+        BenchStep::Loading => "Chargement des modèles".into(),
         BenchStep::Settling => "Mise en place".into(),
         BenchStep::Crossing { height, distance, speed } => {
             format!("{} m, réticule sur {}, {} m/s", plain(*distance), self::height(*height), decimal(*speed, 1))

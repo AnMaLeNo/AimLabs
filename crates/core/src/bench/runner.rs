@@ -9,8 +9,8 @@ use std::sync::Arc;
 
 use glam::Vec3;
 
-use super::trial::{Bullet, Look, Mark, Moment, Observation, Route, Struck, Trial};
-use super::{AimHeight, BenchConfig, BenchOutcome, BenchPlayer, BenchResult, Headline};
+use super::trial::{Bullet, Look, Mark, Moment, Observation, Route, Trial};
+use super::{AimHeight, BenchConfig, BenchOutcome, BenchPlayer, BenchResult, Headline, Interruption};
 use crate::arena::Arena;
 use crate::control::{BenchSnapshot, BenchStep};
 use crate::frames::Frame;
@@ -18,6 +18,7 @@ use crate::motion::Motion;
 use crate::pilot::{Order, Pilot, REPORT, offset};
 use crate::player::{Stance, counts_to_turn};
 use crate::scene::{Hit, Scene, Target};
+use crate::settings::DEGREES_PER_COUNT;
 use crate::shape::Shape;
 use crate::sim::Shot;
 use crate::world::World;
@@ -83,10 +84,18 @@ pub(crate) struct Running {
     axis_ahead: Option<f64>,
 }
 
+/// Ce qu'une épreuve attend pour commencer, ou pour reprendre.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Awaited {
+    /// Le bot n'est pas connecté, ou la personne a ouvert l'interface.
+    Player,
+    /// Ce qu'elle montre n'est pas encore dessiné.
+    Models,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Phase {
-    /// Le programme n'est pas connecté, ou la personne a ouvert l'interface.
-    Paused,
+    Paused(Awaited),
     Waiting,
     Watching,
     Resting,
@@ -100,7 +109,7 @@ impl Running {
             player,
             script,
             started_at: None,
-            phase: Phase::Paused,
+            phase: Phase::Paused(Awaited::Player),
             until: f64::INFINITY,
             settling: true,
             trial,
@@ -121,19 +130,30 @@ impl Running {
         self.script.unarmed
     }
 
-    /// Qui passe l'épreuve est là, ou n'y est plus. L'essai interrompu se rejoue en entier.
-    pub fn attend(&mut self, present: bool, world: &mut World) {
-        if present && self.phase == Phase::Paused {
-            self.started_at.get_or_insert(world.now);
-            self.place(SETTLING, world);
-        } else if !present && self.phase != Phase::Paused {
-            world.scene.targets.iter_mut().for_each(|target| target.shown = false);
-            world.look();
-            self.phase = Phase::Paused;
-            self.until = f64::INFINITY;
-            self.gesture_at = f64::INFINITY;
-            self.next_survey = f64::INFINITY;
-            self.script.pilot.obey(Order::Rest, world.now, world.player.view(), Vec3::ZERO);
+    /// La vue n'est pas à celui qui passe l'épreuve : elle est figée, ou un joueur simulé la bouge.
+    pub fn holds_view(&self) -> bool {
+        !matches!(self.bench, BenchConfig::Aim(_))
+    }
+
+    /// Rien ne manque, ou voilà ce qui manque. L'essai interrompu se rejoue en entier.
+    pub fn attend(&mut self, awaited: Option<Awaited>, world: &mut World) {
+        match (awaited, self.phase) {
+            (None, Phase::Paused(_)) => {
+                self.started_at.get_or_insert(world.now);
+                self.place(SETTLING, world);
+            }
+            (None, _) => {}
+            (Some(awaited), Phase::Paused(_)) => self.phase = Phase::Paused(awaited),
+            (Some(awaited), _) => {
+                world.scene.targets.iter_mut().for_each(|target| target.shown = false);
+                world.glued = None;
+                world.look();
+                self.phase = Phase::Paused(awaited);
+                self.until = f64::INFINITY;
+                self.gesture_at = f64::INFINITY;
+                self.next_survey = f64::INFINITY;
+                self.script.pilot.rest();
+            }
         }
     }
 
@@ -147,10 +167,10 @@ impl Running {
     }
 
     /// Fait ce qui était prévu pour cet instant. Rend vrai quand l'épreuve est finie.
-    pub fn run(&mut self, world: &mut World, degrees_per_count: f32) -> bool {
+    pub fn run(&mut self, world: &mut World) -> bool {
         let now = world.now;
         if self.report_at() <= now {
-            self.move_hand(world, degrees_per_count);
+            self.move_hand(world);
         } else if self.gesture_at <= now {
             self.gesture_at = f64::INFINITY;
             if let Some((_, order)) = self.trial.as_ref().and_then(|trial| trial.gesture) {
@@ -162,7 +182,7 @@ impl Running {
             self.seen.errors.push((now, error));
         } else {
             match self.phase {
-                Phase::Paused => {}
+                Phase::Paused(_) => {}
                 Phase::Waiting => self.signal(world),
                 Phase::Watching => self.stop_watching(world),
                 Phase::Resting if !world.gun.ready(now) => self.until = world.gun.ready_at,
@@ -174,20 +194,25 @@ impl Running {
 
     // ------------------------------------------------------------------------------------------ le déroulé d'un essai
 
+    /// Pose les murs de l'essai et ses personnages, cachés. À appeler dès le début : la scène charge leurs modèles pendant
+    /// que l'épreuve attend.
+    pub fn build_set(&mut self, world: &mut World) {
+        let Some(trial) = self.trial.as_ref().filter(|trial| self.set != Some(trial.arena)) else { return };
+        let targets = self.script.cast.iter().map(|(agent, shape)| Target {
+            shown: false,
+            mortal: false,
+            ..Target::new(agent, shape.clone(), Motion::Still(Vec3::ZERO))
+        });
+        let walls = trial.arena.map(|arena| arena.walls()).unwrap_or_default();
+        world.rebuild(Scene { walls, targets: targets.collect() });
+        self.set = Some(trial.arena);
+    }
+
     /// Met les personnages et la vue en place.
     fn place(&mut self, settling: f64, world: &mut World) {
+        self.build_set(world);
         let Some(trial) = &self.trial else { return };
         let now = world.now;
-        if self.set != Some(trial.arena) {
-            let targets = self.script.cast.iter().map(|(agent, shape)| Target {
-                shown: false,
-                mortal: false,
-                ..Target::new(agent, shape.clone(), Motion::Still(Vec3::ZERO))
-            });
-            let walls = trial.arena.map(|arena| arena.walls()).unwrap_or_default();
-            world.rebuild(Scene { walls, targets: targets.collect() });
-            self.set = Some(trial.arena);
-        }
         for (target, place) in world.scene.targets.iter_mut().zip([trial.before, trial.bystander]) {
             target.shown = place.is_some();
             target.motion = Motion::Still(place.unwrap_or(Vec3::ZERO));
@@ -207,7 +232,7 @@ impl Running {
         self.phase = Phase::Waiting;
         self.until = now + settling + trial.wait;
         self.settling = settling > 0.0;
-        self.seen = Observation { placed_at: now, ..Observation::default() };
+        self.seen = Observation::default();
         self.axis_ahead = None;
         self.script.pilot.settle();
         self.command_hand(hand, world);
@@ -245,8 +270,12 @@ impl Running {
             world.gun.planned = trial.perfect_shot.map(|after| now + after);
         }
         world.look();
-        self.seen.signal = now;
+        (self.seen.signal, self.seen.over) = (now, f64::INFINITY);
         self.seen.angle = offset(world.player.view(), aim_point(world)).length().to_degrees();
+        if trial.glued {
+            world.glued = Some(0);
+            world.look();
+        }
         self.sighted(world);
     }
 
@@ -254,6 +283,8 @@ impl Running {
         let Some(trial) = &self.trial else { return };
         self.phase = Phase::Resting;
         self.until = world.now + trial.rest;
+        self.seen.over = world.now;
+        world.glued = None;
         self.gesture_at = f64::INFINITY;
         self.next_survey = f64::INFINITY;
         if let Some(moment) = self.seen.on_target.last_mut() {
@@ -262,7 +293,7 @@ impl Running {
         // Une cible qui traverse reste au bout de son trajet, d'où elle repartira ; les autres disparaissent.
         if !matches!(trial.look, Look::Locked { .. }) {
             world.scene.targets[0].shown = false;
-            self.script.pilot.obey(Order::Rest, world.now, world.player.view(), Vec3::ZERO);
+            self.script.pilot.rest();
             world.look();
         }
     }
@@ -279,15 +310,17 @@ impl Running {
     // ------------------------------------------------------------------------------------------ la main
 
     fn command_hand(&mut self, order: Order, world: &World) {
-        self.script.pilot.obey(order, world.now, world.player.view(), aim_point(world));
+        let lands = |view| matches!(world.scene.under(view), Some((0, _)));
+        self.script.pilot.obey(order, world.now, world.player.view(), aim_point(world), lands);
         self.next_report = (world.now / REPORT).floor() as u64 + 1;
     }
 
-    fn move_hand(&mut self, world: &mut World, degrees_per_count: f32) {
+    fn move_hand(&mut self, world: &mut World) {
         self.next_report += 1;
         let target = aim_point(world);
-        let counts = self.script.pilot.report(world.now, world.player.view(), target, degrees_per_count);
-        world.player.turn(counts_to_turn(counts, degrees_per_count));
+        // La sensibilité d'origine, pas celle de la personne : l'épreuve est la même pour tout le monde.
+        let counts = self.script.pilot.report(world.now, world.player.view(), target, DEGREES_PER_COUNT);
+        world.player.turn(counts_to_turn(counts, DEGREES_PER_COUNT));
         world.look();
 
         if self.phase == Phase::Watching {
@@ -324,16 +357,12 @@ impl Running {
     }
 
     pub fn shot(&mut self, shot: &Shot, world: &mut World) {
-        if self.phase == Phase::Paused || (self.phase == Phase::Waiting && self.settling) {
+        if matches!(self.phase, Phase::Paused(_)) || (self.phase == Phase::Waiting && self.settling) {
             return;
         }
-        let hit = match shot.hit {
-            Hit::Target { index: 0, zone } => Struck::Target(zone),
-            Hit::Target { .. } => Struck::SomeoneElse,
-            Hit::Scenery { .. } | Hit::Nothing => Struck::Nobody,
-        };
+        let hit = if let Hit::Target { index: 0, zone } = shot.hit { Some(zone) } else { None };
         self.seen.shots.push(Bullet { at: shot.at, hit });
-        let over = self.trial.as_ref().is_some_and(|trial| trial.until_hit) && matches!(hit, Struck::Target(_));
+        let over = self.trial.as_ref().is_some_and(|trial| trial.until_hit) && hit.is_some();
         if over && self.phase == Phase::Watching {
             self.stop_watching(world);
         }
@@ -351,10 +380,10 @@ impl Running {
     }
 
     /// Le programme signale la cible sur cette image. C'est le registre qui dit s'il a raison, et de quel essai il parle :
-    /// une image d'avant celui-ci ne compte plus.
+    /// seules comptent les images de l'essai en cours, du signal à la fin de ce qu'on observe.
     pub fn marked(&mut self, frame: &Frame, now: f64) {
-        let known = self.seen.marks.iter().any(|mark| mark.shown_at == frame.at);
-        if self.phase != Phase::Paused && frame.at >= self.seen.placed_at && !known {
+        let observed = matches!(self.phase, Phase::Watching | Phase::Resting);
+        if observed && (self.seen.signal..=self.seen.over).contains(&frame.at) {
             let right = matches!(frame.on_target, Some((0, _)));
             self.seen.marks.push(Mark { shown_at: frame.at, right, received_at: now });
         }
@@ -365,8 +394,9 @@ impl Running {
     pub fn snapshot(&self) -> BenchSnapshot {
         let tally = self.script.program.tally();
         let step = match (self.phase, &self.trial) {
-            (Phase::Paused, _) if self.player == BenchPlayer::Bot => BenchStep::WaitingForBot,
-            (Phase::Paused, _) | (_, None) => BenchStep::Settling,
+            (Phase::Paused(Awaited::Models), _) => BenchStep::Loading,
+            (Phase::Paused(_), _) if self.player == BenchPlayer::Bot => BenchStep::WaitingForBot,
+            (Phase::Paused(_), _) | (_, None) => BenchStep::Settling,
             (Phase::Waiting, _) if self.settling => BenchStep::Settling,
             (_, Some(trial)) => trial.step.clone(),
         };
@@ -381,7 +411,7 @@ impl Running {
     }
 
     /// Ce que l'épreuve a mesuré. Rien si elle est arrêtée avant son premier essai.
-    pub fn outcome(&self, now: f64, interrupted: bool) -> Option<BenchOutcome> {
+    pub fn outcome(&self, now: f64, interrupted: Option<Interruption>) -> Option<BenchOutcome> {
         let (result, headline) = self.script.program.result();
         (self.script.program.tally().done > 0).then(|| BenchOutcome {
             bench: self.bench.clone(),
@@ -397,5 +427,5 @@ impl Running {
 /// Le milieu de la poitrine de la cible : ce que vise une main.
 fn aim_point(world: &World) -> Vec3 {
     let target = world.scene.targets.first();
-    target.map_or(Vec3::ZERO, |target| target.to_world()(target.shape.aim_point(AimHeight::Chest)))
+    target.map_or(Vec3::ZERO, |target| target.aim_point(AimHeight::Chest))
 }

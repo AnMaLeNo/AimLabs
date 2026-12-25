@@ -1,5 +1,7 @@
 //! Le téléchargement, sans réseau : les pages sont des extraits des vraies, les modèles ceux du dossier `assets/ka`.
 
+mod support;
+
 use std::fs;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
@@ -59,9 +61,10 @@ fn what_is_downloaded_is_what_the_catalog_cites() {
     assert_eq!((report.failures, report.remarks), (vec![], vec![]));
 
     let catalog = Catalog::open(dir.path()).unwrap();
-    assert!(catalog.files().iter().all(|file| catalog.path(file).is_file()));
-    assert_eq!(files_in(dir.path()).len(), catalog.files().len() + 1);
-    assert_eq!(catalog.files().len(), report.files);
+    let cited = support::files(&catalog);
+    assert!(cited.iter().all(|file| catalog.path(file).is_file()));
+    assert_eq!(files_in(dir.path()).len(), cited.len() + 1);
+    assert_eq!(cited.len(), report.files);
 
     // Le catalogue du dépôt vient bien de ces pages-là.
     let ours = Catalog::open(ASSETS).unwrap();

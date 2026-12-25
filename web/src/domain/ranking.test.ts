@@ -36,7 +36,7 @@ it("sépare les versions d'un bot, et met à part le plafond et ce qui ne compte
     run({ id: "1", player: bot("Tireur", "1") }),
     run({ id: "2", player: bot("Tireur", "2") }),
     run({ id: "3", player: { kind: "oracle" } }),
-    run({ id: "4", interrupted: true }),
+    run({ id: "4", interrupted: { kind: "stopped" } }),
     run({ id: "5", rules: { ...GAME.settings.rules, truth: true } }),
   ]);
   expect(group?.standings).toHaveLength(2);

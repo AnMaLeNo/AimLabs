@@ -1,11 +1,13 @@
 import type {
   BenchConfig,
   BenchPlan,
+  BenchPlayer,
   BehaviorReport,
   BotProgram,
   BotSnapshot,
   GameCommand,
   GameSnapshot,
+  Interruption,
   LabInfo,
   LiveMessage,
   LogLine,
@@ -65,6 +67,7 @@ const SETTINGS: Settings = {
   network: { remoteBots: false, remoteLab: true },
   recording: true,
   botParams: {},
+  window: null,
 };
 
 const REMOTE_URLS = ["http://192.168.1.10:4646/?code=k3m9x2c7tq4z"];
@@ -86,6 +89,7 @@ export class FakeLab {
   #recording: number | null = null;
   #log: LogLine[] = [];
   #bench: { bench: BenchConfig; author: Author; played: Played; done: number; clock: number; fromInterface: boolean } | null = null;
+  #stopped: GameSnapshot["stopped"] = null;
   #runs: Run[] = [];
   #sessions: BehaviorReport[] = [];
   #models: ModelInfo[] = [];
@@ -116,6 +120,7 @@ export class FakeLab {
     this.#recording = null;
     this.#log = [];
     this.#bench = null;
+    this.#stopped = null;
     this.#training = null;
     this.#remoteUrls = REMOTE_URLS;
     this.#ticks = 0;
@@ -128,7 +133,7 @@ export class FakeLab {
     else if (scenario === "en-panne") this.#begin("brouillon", 0);
     else if (!["vide", "a-l-arret", "sans-jeu"].includes(scenario)) this.#begin("tireur", 0);
     if (scenario === "epreuve") {
-      this.command({ do: "startBench", with: { bench: DEFAULTS.crossing, oracle: false } });
+      this.command({ do: "startBench", with: { bench: DEFAULTS.crossing, player: "bot" } });
       this.#skip(37);
     }
     if (scenario === "entrainement") {
@@ -194,12 +199,15 @@ export class FakeLab {
     return {
       settings: this.#inForce(),
       playing: this.#playing,
+      place: { x: 0, z: 0, yaw: 0 },
       view: [1920, 1080],
       gpu: "NVIDIA GeForce RTX 3080",
       fps: 412 + 5 * wave,
+      resting: false,
       stats: this.#stats,
       bot,
       bench: this.#benchSnapshot(),
+      stopped: this.#stopped,
       recording: this.#recording,
       botAddresses: this.#settings.network.remoteBots ? ["192.168.1.10:7777"] : [],
       verticalFov: VERTICAL_FOV,
@@ -294,14 +302,15 @@ export class FakeLab {
         this.#values = defaults(this.#running?.params ?? []);
         break;
       case "startBench": {
-        const { bench, oracle } = command.with;
-        const author = this.#author(bench, oracle);
+        const { bench, player } = command.with;
+        const author = this.#author(player);
+        this.#stopped = null;
         this.#bench = { bench, author, played: play(bench, author.skill, null, this.#random), done: 0, clock: 0, fromInterface: !this.#playing };
         this.#playing = true;
         break;
       }
       case "stopBench":
-        this.#finishBench(true);
+        this.#finishBench({ kind: "stopped" });
         break;
     }
   }
@@ -346,9 +355,8 @@ export class FakeLab {
     }
   }
 
-  /** Viser, une personne le fait aussi ; tirer sans viser est l'affaire d'un bot, on l'attend. */
-  #author(bench: BenchConfig, oracle: boolean): Author {
-    return oracle ? AUTHORS.oracle : bench.kind === "aim" && !this.#connected ? AUTHORS.human : this.#botAuthor();
+  #author(player: BenchPlayer): Author {
+    return player === "bot" ? this.#botAuthor() : AUTHORS[player];
   }
 
   /** Le bot connecté, avec les réglages du moment ; tous valent le meilleur Tireur. */
@@ -385,10 +393,10 @@ export class FakeLab {
     if (!running || this.#missing) return;
     running.clock++;
     if (this.scenario === "epreuve" ? running.clock % 20 === 0 : running.clock > 12 && running.clock % 2 === 0) running.done++;
-    if (running.done >= running.played.steps.length) this.#finishBench(false);
+    if (running.done >= running.played.steps.length) this.#finishBench(null);
   }
 
-  #finishBench(interrupted: boolean): void {
+  #finishBench(interrupted: Interruption | null): void {
     if (!this.#bench) return;
     const { bench, author, fromInterface } = this.#bench;
     this.#bench = null;
@@ -396,6 +404,7 @@ export class FakeLab {
     const player = author.player.kind === "bot" ? this.#botAuthor() : author;
     const run = record(player, bench, Math.round(Date.now() / 1000), 60, this.#random, { interrupted, rules: this.#settings.rules });
     this.#runs = [run, ...this.#runs];
+    this.#stopped = interrupted && { at: run.startedAt, bench, player: player.player.kind, why: interrupted, run: run.id };
     this.#send({ kind: "runSaved", run: summarize(run) });
   }
 

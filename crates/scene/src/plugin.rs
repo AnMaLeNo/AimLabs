@@ -104,7 +104,7 @@ impl Canvas {
 
 impl Scene {
     /// Où en sont les modèles que demande la dernière image, celle du dernier `App::update`. À lire avant de mesurer quoi que
-    /// ce soit sur elle : à la place d'un personnage qui manque, elle montre un mannequin.
+    /// ce soit : à la place d'un personnage qui manque, on ne voit qu'un mannequin.
     pub fn readiness(&self) -> Readiness {
         self.stage.readiness()
     }
@@ -113,16 +113,6 @@ impl Scene {
     /// fichier être réparé.
     pub fn retry(&mut self) {
         self.stage.retry();
-    }
-
-    /// Combien de modèles de la dernière image se chargent encore. À remplacer par [`Scene::readiness`].
-    pub fn loading(&self) -> usize {
-        if let Readiness::Loading(count) = self.readiness() { count } else { 0 }
-    }
-
-    /// Ce qui n'a pas pu être chargé depuis le dernier appel. À remplacer par [`Scene::readiness`].
-    pub fn take_troubles(&self) -> Vec<String> {
-        self.stage.take_troubles()
     }
 
     /// La forme du personnage `figure` de cette image, dans la pose où elle le dessine : ce qu'une balle doit y rencontrer.
