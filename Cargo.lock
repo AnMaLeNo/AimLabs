@@ -77,6 +77,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "aimlabs-scene"
+version = "0.1.0"
+dependencies = [
+ "aimlabs-core",
+ "glam",
+]
+
+[[package]]
 name = "anstream"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

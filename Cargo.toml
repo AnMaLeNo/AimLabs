@@ -13,6 +13,7 @@ aimlabs-assets = { path = "crates/assets" }
 aimlabs-core = { path = "crates/core" }
 aimlabs-bridge = { path = "crates/bridge" }
 aimlabs-lab = { path = "crates/lab" }
+aimlabs-scene = { path = "crates/scene" }
 
 glam = { version = "0.33.2", features = ["serde", "bytemuck"] }
 rand = { version = "0.10", default-features = false }
