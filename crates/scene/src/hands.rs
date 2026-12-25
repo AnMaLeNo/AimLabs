@@ -5,7 +5,7 @@ use std::sync::Arc;
 use aimlabs_assets::catalog::first_person::{CAMERA_ROTATION, FIELD_OF_VIEW};
 use glam::{Affine3A, Mat4, Vec3};
 
-use crate::library::{Arms, HeldWeapon, WeaponGesture};
+use crate::library::{Arms, HeldWeapon};
 use crate::model::Model;
 use crate::model::rig::Binding;
 use crate::picture::Gesture;
@@ -44,15 +44,15 @@ pub(crate) struct Pose {
 
 impl Grip {
     pub fn new(arms: Arc<Arms>, weapon: Arc<HeldWeapon>) -> Self {
-        let bindings = weapon.gestures().map(|gesture| arms.model.rig.bind(&gesture.arms)).collect();
+        let bindings = weapon.gestures.all().iter().map(|gesture| arms.model.rig.bind(&gesture.arms)).collect();
         Self { arms, weapon, bindings }
     }
 
     /// Les mains `since` secondes après le début de ce geste.
     pub fn pose(&self, gesture: Gesture, since: f32, strikes: usize, camera: &Camera) -> Pose {
         let Self { arms, weapon, bindings } = self;
-        let (index, seconds) = weapon.playing(gesture, since, strikes);
-        let gesture = weapon.gesture(index);
+        let (index, seconds) = weapon.gestures.playing(gesture, since, strikes);
+        let gesture = &weapon.gestures.all()[index];
 
         let rig = &arms.model.rig;
         let pose = rig.pose(&gesture.arms, &bindings[index], seconds * gesture.motion.arms.speed);
@@ -62,7 +62,7 @@ impl Grip {
         let arms_placement = eye * (pose.node(arms.eye) * Affine3A::from_quat(CAMERA_ROTATION)).inverse();
         let weapon_placement = arms_placement * pose.node(arms.grip) * Affine3A::from_quat(weapon.rotation);
 
-        let pose = gesture.weapon.pose(&weapon.model, seconds * gesture.motion.weapon.speed);
+        let pose = gesture.weapon.pose(&weapon.model.rig, seconds * gesture.motion.weapon.speed);
         let muzzle = weapon.muzzle.map(|muzzle| {
             let seen = eye.inverse().transform_point3((weapon_placement * pose.node(muzzle)).translation.into());
             let wide = widening(camera.half_field.y);
@@ -74,24 +74,6 @@ impl Grip {
             (weapon.model.clone(), weapon_joints, weapon_placement, gesture.motion.spares),
         ];
         Pose { models, muzzle }
-    }
-}
-
-impl HeldWeapon {
-    fn gesture(&self, index: usize) -> &WeaponGesture {
-        self.gestures().nth(index).unwrap_or(&self.idle)
-    }
-
-    /// Le numéro du geste en cours et depuis combien de secondes il l'est, `since` secondes après le début de `gesture`. Un
-    /// geste fini, ou que cette arme n'a pas, laisse place à l'attente.
-    fn playing(&self, gesture: Gesture, since: f32, strikes: usize) -> (usize, f32) {
-        let index = self.index(gesture, strikes);
-        let lasts = if index == 0 { 0.0 } else { self.gesture(index).motion.seconds };
-        if since < lasts {
-            return (index, since);
-        }
-        let lap = self.idle.motion.seconds;
-        (0, if lap > 0.0 { (since - lasts) % lap } else { 0.0 })
     }
 }
 

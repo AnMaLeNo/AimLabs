@@ -29,6 +29,7 @@
 
 mod cast;
 mod effects;
+mod gestures;
 mod gpu;
 mod hands;
 mod library;
