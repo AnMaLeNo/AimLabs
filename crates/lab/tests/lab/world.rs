@@ -217,6 +217,7 @@ fn snapshot(settings: Settings) -> GameSnapshot {
         settings,
         playing: false,
         view: [1920, 1080],
+        vertical_fov: 70.5,
         gpu: "Carte d'essai".into(),
         fps: 240.0,
         stats: Stats::default(),

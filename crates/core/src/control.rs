@@ -50,7 +50,10 @@ pub enum GameCommand {
 pub struct GameSnapshot {
     pub settings: Settings,
     pub playing: bool,
+    /// Taille de l'image du joueur, en pixels.
     pub view: [u32; 2],
+    /// Champ vertical de la vue, en degrés : [`crate::view::VERTICAL_FOV_DEGREES`].
+    pub vertical_fov: f32,
     pub gpu: String,
     pub fps: f32,
     pub stats: Stats,
@@ -127,9 +130,11 @@ pub enum BenchStep {
     },
     Situation {
         case: crate::bench::Case,
+        /// À partir de 1.
         trial: u32,
     },
     Acquisition {
+        /// À partir de 1.
         trial: u32,
     },
     Tracking {
