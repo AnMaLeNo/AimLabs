@@ -20,7 +20,7 @@ pub fn run(lab: &Lab, options: GameOptions, size: [u32; 2]) -> Result<Option<Run
     }
     let ending = loop {
         engine.wait_for_room()?;
-        if let Some(drawn) = next_image(&mut play, &mut engine) {
+        if let Some(drawn) = next_image(&mut play, &mut engine)? {
             engine.await_image(drawn, false);
         }
         let watched_enough =

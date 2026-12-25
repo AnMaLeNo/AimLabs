@@ -75,7 +75,7 @@ fn keep(name: &str, [width, height]: [u32; 2], rgba: &[u8]) {
 }
 
 mod tests {
-    use std::sync::Arc;
+    use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
     use aimlabs_assets::Catalog;
     use aimlabs_bridge::{Bot, Picture as Label, Server, View, Vision};
@@ -132,6 +132,14 @@ mod tests {
         }
     }
 
+    /// Un test à la fois : le chargeur Vulkan parcourt la liste de ses instances sans se protéger de celles qu'un autre fil
+    /// ouvre ou ferme, et plante. Le jeu n'en ouvre qu'une.
+    fn open_card() -> (MutexGuard<'static, ()>, Graphics) {
+        static ALONE: Mutex<()> = Mutex::new(());
+        let alone = ALONE.lock().unwrap_or_else(PoisonError::into_inner);
+        (alone, Graphics::open(None).unwrap().0)
+    }
+
     const MODELS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/ka");
 
     fn picture(stage: Stage) -> Picture {
@@ -158,7 +166,7 @@ mod tests {
     fn drawn(engine: &mut Engine, picture: &Picture) -> ScreenTexture {
         loop {
             engine.wait_for_room().unwrap();
-            if let Some(drawn) = engine.draw(Shown { picture: picture.clone(), cut: None }) {
+            if let Some(drawn) = engine.draw(Shown { picture: picture.clone(), cut: None }).unwrap() {
                 let screen = drawn.screen.clone();
                 engine.await_image(drawn, false);
                 if !engine.is_loading() {
@@ -172,7 +180,7 @@ mod tests {
     #[test]
     #[ignore = "carte graphique"]
     fn look_at_the_screen() {
-        let (graphics, _) = Graphics::open(None).unwrap();
+        let (_alone, graphics) = open_card();
         println!("{}", graphics.name());
         for (size, density) in [([1280, 720], 1.0), ([2560, 1440], 1.0), ([2560, 1600], 2.0)] {
             let (mut engine, _) = open(&graphics, size);
@@ -220,7 +228,7 @@ mod tests {
             truth: None,
         };
         engine.wait_for_room().unwrap();
-        let drawn = engine.draw(Shown { picture, cut: Some(Cut { cutting, label }) }).unwrap();
+        let drawn = engine.draw(Shown { picture, cut: Some(Cut { cutting, label }) }).unwrap().unwrap();
         engine.await_image(drawn, false);
         (bot.join().unwrap(), cutting, read(graphics, &screen.texture))
     }
@@ -228,7 +236,7 @@ mod tests {
     #[test]
     #[ignore = "carte graphique"]
     fn the_program_sees_the_very_pixels_of_the_screen() {
-        let (graphics, _) = Graphics::open(None).unwrap();
+        let (_alone, graphics) = open_card();
         // Une largeur dont les lignes ne sont pas alignées, et un écran de taille impaire.
         for (size, side) in [([1280, 720], 384), ([1281, 721], 251)] {
             let (pixels, View { origin, region, .. }, screen) = received(&graphics, size, Vision::square(side));
@@ -249,7 +257,7 @@ mod tests {
             let value = f64::from(byte) / 255.0;
             if value <= 0.04045 { value / 12.92 } else { ((value + 0.055) / 1.055).powf(2.4) }
         };
-        let (graphics, _) = Graphics::open(None).unwrap();
+        let (_alone, graphics) = open_card();
         // Réduite d'un facteur entier, puis d'un facteur qui coupe des pixels en deux.
         for (vision, expected) in [(Vision::whole(320, 180), [320, 180]), (Vision::whole(500, 500), [500, 281])] {
             let size = [1280, 720];
@@ -281,7 +289,7 @@ mod tests {
     #[test]
     #[ignore = "carte graphique"]
     fn the_player_sees_the_same_image_under_the_hud() {
-        let (graphics, _) = Graphics::open(None).unwrap();
+        let (_alone, graphics) = open_card();
         let size = [1280, 720];
         let (mut engine, _) = open(&graphics, size);
         let game = drawn(&mut engine, &picture(Stage::Range));
@@ -303,5 +311,26 @@ mod tests {
             }
         }
         assert!(changed > 5000, "le HUD ne se voit pas : {changed} pixels");
+    }
+
+    #[test]
+    #[ignore = "carte graphique"]
+    fn a_window_that_changes_size_is_drawn_whole_at_once() {
+        let (_alone, graphics) = open_card();
+        let (mut engine, _) = open(&graphics, [1280, 720]);
+        let picture = picture(Stage::Range);
+        drawn(&mut engine, &picture);
+        for size in [[1920, 1080], [641, 359], [1280, 1440]] {
+            engine.resize(size);
+            engine.wait_for_room().unwrap();
+            let resized = engine.draw(Shown { picture: picture.clone(), cut: None }).unwrap().unwrap();
+            assert_eq!(resized.screen.size(), size);
+            let pixels = read(&graphics, &resized.screen.texture);
+            engine.await_image(resized, false);
+            let (mut other, _) = open(&graphics, size);
+            let expected = read(&graphics, &drawn(&mut other, &picture).texture);
+            assert!(pixels == expected, "à {size:?}, l'image n'est pas celle d'une fenêtre née à cette taille");
+        }
+        assert!(engine.draw(Shown { picture, cut: None }).is_ok(), "la carte graphique a refusé une image");
     }
 }

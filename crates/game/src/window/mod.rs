@@ -210,7 +210,7 @@ impl<'lab> Table<'lab> {
         #[cfg(target_os = "macos")]
         self.hear_natives();
         self.follow_play();
-        if let Some(drawn) = next_image(&mut self.play, &mut self.engine) {
+        if let Some(drawn) = next_image(&mut self.play, &mut self.engine)? {
             let card = if self.play.is_playing() { None } else { self.page.card() };
             let shown = self.display.show(&self.engine.graphics, &drawn.screen, || self.play.hud(card));
             self.engine.await_image(drawn, shown);

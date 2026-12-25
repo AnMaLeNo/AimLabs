@@ -97,7 +97,7 @@ pub fn run(lab: &Lab, options: GameOptions) -> Result<Option<Run>, GameError> {
 
 /// Une image, de ce qui est arrivé depuis la précédente à ce que la carte graphique dessine. La fenêtre et le jeu hors
 /// écran ne diffèrent que par ce qui vient après.
-fn next_image(play: &mut Play, engine: &mut Engine) -> Option<Drawn> {
+fn next_image(play: &mut Play, engine: &mut Engine) -> Result<Option<Drawn>, GameError> {
     if let Some((figure, neutral)) = play.approached()
         && let Some(shape) = engine.posed_shape(figure, &neutral)
     {

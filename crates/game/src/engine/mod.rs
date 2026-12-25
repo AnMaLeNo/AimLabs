@@ -2,6 +2,7 @@
 
 mod capture;
 mod cutter;
+mod faults;
 mod graphics;
 mod screen;
 
@@ -21,6 +22,7 @@ use crate::GameError;
 use crate::clock::Clock;
 use crate::play::Shown;
 use capture::Capture;
+use faults::Faults;
 
 pub use capture::{FrameTimes, Sent};
 pub use graphics::Graphics;
@@ -38,6 +40,7 @@ pub struct Engine {
     pub graphics: Graphics,
     size: [u32; 2],
     app: App,
+    faults: Faults,
     capture: Capture,
     clock: Clock,
 }
@@ -61,10 +64,11 @@ impl Engine {
         // Où vont les messages du moteur est l'affaire de celui qui lance le jeu.
         let host = HostPlugins.set(render).disable::<LogPlugin>();
         app.add_plugins((host, ScenePlugin { catalog, size: size.into() }));
+        Faults::watch(&mut app);
         app.finish();
         app.cleanup();
         let capture = Capture::new(&graphics.device, server, clock)?;
-        Ok(Self { graphics, size, app, capture, clock })
+        Ok(Self { graphics, size, app, faults: Faults::default(), capture, clock })
     }
 
     pub fn size(&self) -> [u32; 2] {
@@ -82,11 +86,15 @@ impl Engine {
     }
 
     /// Dessine, et confie tout à la carte graphique. Rien au tout début : la scène n'a pas encore où dessiner.
-    pub fn draw(&mut self, shown: Shown) -> Option<Drawn> {
+    pub fn draw(&mut self, shown: Shown) -> Result<Option<Drawn>, GameError> {
         let started_at = shown.picture.now;
         self.app.insert_resource(shown.picture);
         self.app.update();
-        let screen = ScreenTexture::from(self.app.sub_app(RenderApp).world().get_resource::<CanvasTexture>()?);
+        self.faults.check(self.app.world_mut())?;
+        let Some(canvas) = self.app.sub_app(RenderApp).world().get_resource::<CanvasTexture>() else {
+            return Ok(None);
+        };
+        let screen = ScreenTexture::from(canvas);
         let Graphics { device, queue, .. } = &self.graphics;
         // La scène est déjà partie : la carte graphique commence pendant qu'on prépare la suite.
         let mut encoder = device.create_command_encoder(&CommandEncoderDescriptor { label: Some("découpe") });
@@ -95,7 +103,7 @@ impl Engine {
         let prepared = self.capture.prepare(device, queue, &mut encoder, &screen, cut);
         let index = queue.submit([encoder.finish()]);
         let sent = self.capture.sent(prepared, index, started_at, self.clock.now());
-        Some(Drawn { screen, sent })
+        Ok(Some(Drawn { screen, sent }))
     }
 
     /// Le programme de visée recevra sa part de cette image dès que la carte graphique aura fini. À appeler après l'avoir
