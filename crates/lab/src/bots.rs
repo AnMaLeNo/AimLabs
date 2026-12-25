@@ -95,7 +95,7 @@ impl Bots {
         let _ = self.orders.send(Order::Start { bot: Bot { id: id.to_owned(), manifest }, game, launched });
         match answer.await {
             Ok(answer) => answer.map_err(ApiError::conflict),
-            Err(_) => Err(ApiError::conflict("Un autre ordre est arrivé avant que ce programme soit lancé.")),
+            Err(_) => Err(ApiError::conflict("Le labo se ferme.")),
         }
     }
 

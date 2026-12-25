@@ -152,8 +152,8 @@ impl Lab {
             }
         });
         // La liste des résultats est prête avant qu'on la demande.
-        let runs = shared.clone();
-        runtime.spawn_blocking(move || _ = runs.runs.list());
+        let lab = shared.clone();
+        runtime.spawn_blocking(move || _ = lab.runs.list());
         let writer = Writer::start(shared.clone()).map_err(LabError::Start)?;
         Ok(Self { shared, port, door: Mutex::default(), log, writer: Some(writer), runtime: Some(runtime) })
     }
