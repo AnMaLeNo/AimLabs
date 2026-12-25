@@ -1,4 +1,4 @@
-// L'image du programme de visée : un rectangle de l'écran, réduit s'il le faut, en trois octets par pixel, sans trou.
+// L'image du bot : un rectangle de l'écran, réduit s'il le faut, en trois octets par pixel, sans trou.
 //
 // Rangés ainsi, les octets lus par le processeur sont déjà ceux que le pont envoie. Quatre pixels font douze octets, donc
 // trois mots : chaque appel s'en charge d'un groupe.

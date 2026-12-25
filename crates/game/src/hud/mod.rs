@@ -1,5 +1,5 @@
-//! Ce que le joueur voit par-dessus la partie : le réticule, ce qu'il a touché, où en sont le jeu, le programme de visée et
-//! l'épreuve. Rien de tout cela n'est dans l'image du programme.
+//! Ce que le joueur voit par-dessus la partie : le réticule, ce qu'il a touché, où en sont le jeu, le bot et l'épreuve.
+//! Rien de tout cela n'est dans l'image du bot.
 //!
 //! Les couleurs, les lettres et leur sens sont ceux de l'interface web (`web/src/styles.css`) : le bandeau est à la place
 //! de son ciel, l'épreuve en cours à la place de son filet.
@@ -165,10 +165,10 @@ fn mark(canvas: &mut Canvas, center: Vec2, strike: Strike, strength: f32) {
     }
 }
 
-// ---------------------------------------------------------------------------------------------- ce que voit le programme
+// ---------------------------------------------------------------------------------------------- ce que voit le bot
 
-/// La couleur et l'épaisseur de chaque sens, les mêmes que dans l'interface. Aucune n'est verte : le programme croit, il
-/// ne sait pas.
+/// La couleur et l'épaisseur de chaque sens, les mêmes que dans l'interface. Aucune n'est verte : le bot croit, il ne
+/// sait pas.
 fn tone(canvas: &Canvas, tone: Tone) -> Ink {
     let (color, width) = match tone {
         Tone::Seen => (INK_2, 1.0),
@@ -205,7 +205,7 @@ fn draw(canvas: &mut Canvas, placed: &Placed) {
     }
 }
 
-/// Un trait, en pointillé pour ce que le programme prévoit.
+/// Un trait, en pointillé pour ce que le bot prévoit.
 fn line(canvas: &mut Canvas, from: Vec2, to: Vec2, tone: Tone, ink: Ink) {
     if tone != Tone::Predicted {
         return canvas.stroke(from, to, ink);
@@ -263,7 +263,7 @@ const WORD_GAP: f32 = 5.0;
 const MARGIN: f32 = 10.0;
 const BANNER_HEIGHT: f32 = 24.0;
 
-/// Le jeu, le programme, la partie. Rend le bas du bandeau.
+/// Le jeu, le bot, la partie. Rend le bas du bandeau.
 fn banner(canvas: &mut Canvas, hud: &Hud) -> f32 {
     let mut cells = Vec::new();
     let mut game = Row::new();

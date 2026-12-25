@@ -60,7 +60,7 @@ pub struct FrameTimes {
     pub started_at: f64,
     /// Le processeur a tout confié à la carte graphique.
     pub submitted_at: f64,
-    /// Celle-ci a fini, et les octets du programme sont lisibles s'il en voulait.
+    /// Celle-ci a fini, et les octets du bot sont lisibles s'il en voulait.
     pub done_at: f64,
     /// L'écran l'a prise : le joueur la verra.
     pub shown: bool,
@@ -83,7 +83,7 @@ struct State {
 pub struct Prepared(Option<(Tray, Cut)>);
 
 /// Une image partie vers la carte graphique, que personne n'attend encore.
-#[must_use = "sans `Capture::await_image`, le programme de visée ne la recevra jamais"]
+#[must_use = "sans `Capture::await_image`, le bot ne la recevra jamais"]
 pub struct Sent(Job);
 
 impl Capture {
@@ -119,7 +119,7 @@ impl Capture {
         std::mem::take(&mut self.progress.state.lock().unwrap_or_else(PoisonError::into_inner).finished)
     }
 
-    /// La découpe que veut le programme, et le travail qu'elle demande à la carte graphique, à envoyer avec l'image.
+    /// La découpe que veut le bot, et le travail qu'elle demande à la carte graphique, à envoyer avec l'image.
     pub fn prepare(
         &mut self,
         device: &Device,
@@ -157,8 +157,8 @@ impl Capture {
 
     /// Fait attendre cette image par le fil de lecture.
     ///
-    /// wgpu ne présente rien à l'écran tant qu'un fil attend la carte graphique : une image à montrer se présente avant cet
-    /// appel. La carte graphique, elle, travaille déjà : le programme n'y perd rien.
+    /// wgpu ne présente rien à l'écran tant qu'un fil attend la carte graphique : une image à montrer se présente avant
+    /// cet appel. La carte graphique, elle, travaille déjà : le bot n'y perd rien.
     pub fn await_image(&self, Sent(mut job): Sent, shown: bool) {
         job.times.shown = shown;
         if let Some(jobs) = &self.jobs {

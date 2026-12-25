@@ -28,9 +28,8 @@ pub use capture::{FrameTimes, Sent};
 pub use graphics::Graphics;
 pub use screen::ScreenTexture;
 
-/// Images en route à la fois. Ce qui compte pour un programme de visée : ce qu'une image met à lui faire commander quelque
-/// chose, et ce qu'il l'attend avant, une demi-période en moyenne. Mesuré au stand à 1440p, avec un programme qui répond sans
-/// réfléchir :
+/// Images en route à la fois. Ce qui compte pour un bot : ce qu'une image met à lui faire commander quelque chose, et ce
+/// qu'il l'attend avant, une demi-période en moyenne. Au stand, à 1440p, avec un bot qui répond sans réfléchir :
 ///
 /// | | images/s | de l'image à la commande | avec l'attente |
 /// |---|---|---|---|
@@ -113,8 +112,8 @@ impl Engine {
         Ok(Some(Drawn { screen, sent }))
     }
 
-    /// Le programme de visée recevra sa part de cette image dès que la carte graphique aura fini. À appeler après l'avoir
-    /// montrée au joueur, s'il y a lieu : voir [`Capture::await_image`].
+    /// Le bot recevra sa part de cette image dès que la carte graphique aura fini. À appeler après l'avoir montrée au
+    /// joueur, s'il y a lieu : voir [`Capture::await_image`].
     pub fn await_image(&self, drawn: Drawn, shown: bool) {
         self.capture.await_image(drawn.sent, shown);
     }

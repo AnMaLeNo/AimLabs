@@ -1,4 +1,4 @@
-//! Découpe l'image du programme de visée sur la carte graphique, avant tout ce qu'on pose dessus pour le joueur.
+//! Découpe l'image du bot sur la carte graphique, avant tout ce qu'on pose dessus pour le joueur.
 
 use aimlabs_bridge::View as Cutting;
 use bytemuck::{Pod, Zeroable, bytes_of};
@@ -76,7 +76,7 @@ impl Cutter {
                 bytes_of(&Order { origin: cutting.origin, region: cutting.region, image }),
             );
             let packed = device.create_buffer(&BufferDescriptor {
-                label: Some("image du programme"),
+                label: Some("image du bot"),
                 size: packed_len(cutting),
                 usage: BufferUsages::STORAGE | BufferUsages::COPY_SRC,
                 mapped_at_creation: false,

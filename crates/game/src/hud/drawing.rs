@@ -1,4 +1,4 @@
-//! Ce que le programme de visée a dessiné sur une image, reposé sur la partie : la vue a pu tourner depuis.
+//! Ce que le bot a dessiné sur une image, reposé sur la partie : la vue a pu tourner depuis.
 
 use aimlabs_core::bot::{DrawnShape, ImageGeometry, Tone};
 use aimlabs_core::sim::{Frame, View};
@@ -13,7 +13,7 @@ pub enum Placed {
     Line { from: Vec2, to: Vec2, tone: Tone },
 }
 
-/// `frame` : l'image que le programme regardait. `view` : celle qu'on montre. Rien si la forme est passée derrière, ou si
+/// `frame` : l'image que le bot regardait. `view` : celle qu'on montre. Rien si la forme est passée derrière, ou si
 /// cette image ne lui a jamais été livrée.
 pub fn place(shape: &DrawnShape, frame: &Frame, view: View, screen: [u32; 2]) -> Option<Placed> {
     let shown = ImageGeometry { width: screen[0], height: screen[1], focal: focal(screen[1]) };
@@ -119,7 +119,7 @@ mod tests {
     fn what_went_behind_is_not_drawn() {
         let shape = DrawnShape::Point { x: 96.0, y: 96.0, tone: Tone::Seen };
         assert_eq!(place(&shape, &seen_from(turned(0.0, 0.0), half()), turned(170.0, 0.0), SCREEN), None);
-        // Une image que le programme n'a pas reçue ne veut rien dire.
+        // Une image que le bot n'a pas reçue ne veut rien dire.
         let mut sim = Sim::new(Roster::default(), Settings::default());
         let report = sim.step(Step {
             now: 1.0,
