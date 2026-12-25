@@ -254,6 +254,21 @@ fn a_silent_crowd_does_not_hold_the_door() {
     });
 }
 
+/// Le navigateur de macOS perd la demande qu'il envoie sur une connexion que l'on ferme au même instant : aucune ne sert deux
+/// fois.
+#[test]
+fn a_connection_serves_one_request() {
+    let world = World::new();
+    let mut stream = TcpStream::connect(world.client.address).unwrap();
+    stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    let start = Instant::now();
+    stream.write_all(b"GET /api/lab HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: keep-alive\r\n\r\n").unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    assert!(answer.to_ascii_lowercase().contains("connection: close"), "{answer}");
+    assert!(start.elapsed() < Duration::from_secs(3), "{:?}", start.elapsed());
+}
+
 #[test]
 fn a_request_that_does_not_come_is_not_awaited_for_long() {
     let world = World::new();

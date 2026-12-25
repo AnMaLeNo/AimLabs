@@ -344,8 +344,9 @@ fn a_cargo_too_old_or_missing_says_what_to_install() {
         let refused = world.client.post("/api/bots/rouille/start").refusal(409);
         assert!(refused.contains("Rust n'est pas installé") && refused.contains("https://rustup.rs"), "{refused}");
         // Avec rustup, c'est lui qu'il faut mettre à jour.
-        let rustup = std::env::var_os("CARGO_HOME").unwrap();
-        fake_cargo(&Path::new(&rustup).join("bin"), "celui de rustup", true);
+        let rustup = Path::new(&std::env::var_os("CARGO_HOME").unwrap()).join("bin");
+        fake_cargo(&rustup, "celui de rustup", true);
+        std::fs::write(rustup.join("rustup"), "").unwrap();
         start(&world, "rouille");
         page.until("il faut le mettre à jour", |page| page.text().contains("rustup update"));
     });

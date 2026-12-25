@@ -137,11 +137,13 @@ async fn accept(listener: &TcpListener) -> TcpStream {
     }
 }
 
-/// Répond à une connexion jusqu'à sa fin. Celle qui ne demande rien, ou traîne à le dire, est fermée.
+/// Répond à la demande d'une connexion, puis la ferme. Celle qui ne demande rien, ou traîne à le dire, est fermée aussi.
 async fn attend(stream: TcpStream, router: Router, mut leash: Leash) {
     let service = TowerToHyperService::new(router.layer(Extension(leash.clone())));
     let mut http = http1::Builder::new();
-    http.timer(TokioTimer::new()).header_read_timeout(REQUEST_TIME);
+    // Une connexion gardée pour la demande suivante finirait par se fermer au moment où celle-ci part : macOS la perd alors,
+    // et dit à la page que le labo ne répond pas.
+    http.keep_alive(false).timer(TokioTimer::new()).header_read_timeout(REQUEST_TIME);
     let mut connection = pin!(http.serve_connection(TokioIo::new(stream), service).with_upgrades());
     tokio::select! {
         _ = connection.as_mut() => {}

@@ -63,7 +63,8 @@ pub fn is_too_old(line: &str) -> bool {
 
 /// Quoi faire quand il est trop vieux.
 pub fn upgrade() -> &'static str {
-    if rustup().is_some() {
+    let rustup = format!("rustup{EXE_SUFFIX}");
+    if env::split_paths(&search_path()).any(|folder| folder.join(&rustup).is_file()) {
         "Ton Rust est trop vieux : lance `rustup update`, puis recommence."
     } else {
         "Le Rust de ce système est trop vieux : installe rustup depuis https://rustup.rs, puis recommence. Le labo se servira du sien."
