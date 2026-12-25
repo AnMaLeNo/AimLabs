@@ -6,7 +6,7 @@ use std::path::Path;
 use aimlabs_assets::Catalog;
 use aimlabs_detector::Model;
 use aimlabs_lab::api::{AgentInfo, ModelInfo, WeaponInfo};
-use aimlabs_lab::{DEFAULT_PORT, Lab, LabOptions, ModelHeader, Trainer};
+use aimlabs_lab::{DEFAULT_PORT, Lab, LabOptions, Trainer};
 use clap::Args;
 
 use crate::french::number;
@@ -45,13 +45,8 @@ pub fn open(home: &Home, catalog: &Catalog, port: u16) -> anyhow::Result<Lab> {
 }
 
 fn builtin_models() -> Vec<ModelInfo> {
-    let models = Model::BUILTIN.iter().filter_map(|name| Model::builtin(name).ok());
-    let info = |model: Model| {
-        let card = model.card();
-        let ModelHeader { created_at, parameters, steps, evaluation } = ModelHeader::from(card);
-        ModelInfo { id: card.name.clone(), created_at, builtin: true, parameters, steps, evaluation }
-    };
-    models.map(info).collect()
+    let info = |name: &str| Some(ModelInfo::new(name, true, Model::builtin(name).ok()?.card()));
+    Model::BUILTIN.into_iter().filter_map(info).collect()
 }
 
 /// L'entraînement est un programme à part, que cargo compile à la première demande, comme les bots : le jeu n'a pas à

@@ -12,6 +12,9 @@ pub(crate) const PLANES: usize = 40;
 /// Le côté de l'image doit en être un multiple : l'encodeur la réduit cinq fois de moitié.
 pub(crate) const COARSEST: usize = 32;
 
+/// Ce que veulent dire les plans de la réponse. À augmenter quand l'un d'eux change de sens : rien d'autre ne le montrerait.
+const MEANING: usize = 1;
+
 /// La taille d'un réseau.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -114,6 +117,23 @@ impl Plan {
         self.layers.iter().map(|layer| layer.kernel_len() + layer.outputs).sum()
     }
 
+    /// Elle change dès que les nombres appris par un autre réseau ne voudraient plus rien dire dans celui-ci.
+    pub fn fingerprint(&self) -> String {
+        let steps = self.steps.iter().flat_map(|step| match *step {
+            Step::Convolve { from } => [0, from, 0],
+            Step::Merge { deep, detail } => [1, deep, detail],
+        });
+        let layers = self.layers.iter().flat_map(|layer| {
+            let Layer { inputs, outputs, kernel, stride, border, activated } = *layer;
+            [inputs, outputs, kernel, stride, border, activated.into()]
+        });
+        // FNV-1a, sur les octets de tous ces nombres.
+        let bytes =
+            std::iter::once(MEANING).chain(steps).chain(layers).flat_map(|number| (number as u64).to_le_bytes());
+        let mix = |hash: u64, byte: u8| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+        format!("{:016x}", bytes.fold(0xcbf2_9ce4_8422_2325, mix))
+    }
+
     /// Fait passer une image dans le réseau et rend sa réponse.
     pub fn run<M: Machine>(&self, machine: &mut M, image: M::Value) -> M::Value {
         let mut values = vec![image];
@@ -183,5 +203,37 @@ impl Layer {
 
     pub fn kernel_len(&self) -> usize {
         self.kernel_shape().iter().product()
+    }
+
+    /// Combien de nombres elle apprend : son noyau, son biais, et son échelle si elle est normalisée.
+    #[cfg(feature = "train")]
+    pub fn learned_len(&self) -> usize {
+        self.kernel_len() + if self.activated { 2 * self.outputs } else { self.outputs }
+    }
+
+    /// Combien la normalisation en mesure : une moyenne et une variance par sortie.
+    #[cfg(feature = "train")]
+    pub fn measured_len(&self) -> usize {
+        if self.activated { 2 * self.outputs } else { 0 }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_fingerprint_tells_two_networks_apart() {
+        let print = |plan: &Plan| plan.fingerprint();
+        let small = Plan::new(Size::Small);
+        assert_eq!(print(&small), print(&Plan::new(Size::Small)));
+        assert_ne!(print(&small), print(&Plan::new(Size::Large)));
+        // Les mêmes tailles de tableaux, mais pas le même calcul.
+        let mut other = small.clone();
+        other.layers[3].stride = 3;
+        assert_ne!(print(&small), print(&other));
+        let mut other = small.clone();
+        other.steps.swap(0, 1);
+        assert_ne!(print(&small), print(&other));
     }
 }

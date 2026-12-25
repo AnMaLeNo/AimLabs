@@ -8,15 +8,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use aimlabs_detector::Card;
+use aimlabs_detector::{Card, Error, EvaluationRow, Model};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio::time::{MissedTickBehavior, interval};
 
-use crate::api::{
-    DetectorOverview, EvaluationRow, LogSource, ModelInfo, TrainingRequest, TrainingState, TrainingStatus,
-};
+use crate::api::{DetectorOverview, LogSource, ModelInfo, TrainingRequest, TrainingState, TrainingStatus};
 use crate::cargo::{self, Stage};
 use crate::disk::{Disk, Folder, files};
 use crate::error::{ApiError, reason};
@@ -26,44 +24,17 @@ use crate::live::publish;
 use crate::lock;
 use crate::process::{self, Launch, Tree};
 
-/// L'en-tête d'un modèle, `models/<nom>.json`, à côté de ses poids (`models/<nom>.<autre extension>`). Le détecteur peut
-/// y ajouter ce dont il a besoin pour les relire. L'entraînement l'écrit en dernier : c'est lui qui fait exister le
-/// modèle.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ModelHeader {
-    /// Secondes depuis 1970.
-    pub created_at: u64,
-    /// Millions de paramètres.
-    pub parameters: f32,
-    pub steps: u32,
-    pub evaluation: Vec<EvaluationRow>,
-}
-
-impl From<&Card> for ModelHeader {
-    fn from(card: &Card) -> Self {
+impl ModelInfo {
+    /// Ce que l'interface montre du modèle qui a ce nom et cette carte.
+    pub fn new(id: impl Into<String>, builtin: bool, card: &Card) -> Self {
         Self {
+            id: id.into(),
             created_at: card.created_at,
+            builtin,
             parameters: card.parameters(),
             steps: card.steps,
-            evaluation: card.evaluation.iter().map(EvaluationRow::from).collect(),
+            evaluation: card.evaluation.clone(),
         }
-    }
-}
-
-impl From<&aimlabs_detector::EvaluationRow> for EvaluationRow {
-    fn from(row: &aimlabs_detector::EvaluationRow) -> Self {
-        let &aimlabs_detector::EvaluationRow {
-            from_metres,
-            to_metres,
-            found,
-            head_error,
-            head_recall,
-            head_false,
-            body_recall,
-            body_false,
-        } = row;
-        Self { from_metres, to_metres, found, head_error, head_recall, head_false, body_recall, body_false }
     }
 }
 
@@ -82,8 +53,8 @@ pub enum TrainingProgress {
 #[derive(Debug, Clone)]
 pub struct Trainer {
     /// Sa commande, compilation comprise (`cargo run …`). Le labo y ajoute `--name <nom>`, `--steps <nombre>`,
-    /// `--from <modèle>` s'il faut partir d'un autre, et `--models <dossier>`, où écrire les poids puis l'en-tête
-    /// ([`ModelHeader`]). Elle dit où elle en est sur sa sortie, une ligne de [`TrainingProgress`] à la fois.
+    /// `--from <modèle>` s'il faut partir d'un autre, et `--models <dossier>`, où écrire `<nom>.safetensors` d'un coup
+    /// ([`Model::save`]). Elle dit où elle en est sur sa sortie, une ligne de [`TrainingProgress`] à la fois.
     pub command: Vec<OsString>,
     /// Pourquoi cette machine ne peut pas entraîner, en une phrase à montrer ; rien si elle le peut. Demandé souvent,
     /// puisqu'une carte graphique peut être prise puis rendue : il ne faut ni attendre ni rien lancer pour le savoir.
@@ -111,7 +82,7 @@ pub struct Detector {
 
 #[derive(Default)]
 struct State {
-    models: Folder<ModelHeader>,
+    models: Folder<Card>,
     training: Option<TrainingStatus>,
 }
 
@@ -130,7 +101,7 @@ impl Detector {
         self.shown.subscribe()
     }
 
-    /// Relit les en-têtes qui ont changé et rend l'ensemble. Lit le disque.
+    /// Relit les cartes des modèles qui ont changé et rend l'ensemble. Lit le disque.
     pub fn refresh(&self) -> DetectorOverview {
         self.change(|_| {})
     }
@@ -173,8 +144,7 @@ impl Detector {
         let unknown = || ApiError::not_found(format!("Aucun modèle ne s'appelle « {id} »."));
         let id = Id::parse(id).ok_or_else(unknown)?;
         let folder = self.disk.path(Disk::MODELS);
-        let header = folder.join(format!("{id}.json"));
-        if !header.is_file() {
+        if self.refresh().models.iter().all(|model| model.id != id.as_str()) {
             return Err(unknown());
         }
         let remove = |path: &Path| {
@@ -182,8 +152,7 @@ impl Detector {
                 ApiError::internal(format!("{} n'a pas pu être supprimé : {}.", path.display(), reason(&error)))
             })
         };
-        // L'en-tête d'abord : une coupure au milieu laisse des poids inutiles, pas un modèle sans poids.
-        remove(&header)?;
+        // Le modèle, et l'entraînement du même nom qui n'aurait pas fini.
         for entry in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
             // Un nom n'a pas de point : `tete.` ne commence que les fichiers de `tete`.
             if entry.file_name().to_string_lossy().starts_with(&format!("{id}.")) {
@@ -235,29 +204,35 @@ impl Detector {
         self.change(|state| state.training = training);
     }
 
-    /// Change l'état, relit les en-têtes et montre l'ensemble. D'un seul tenant : de deux changements faits en même temps,
-    /// le plus ancien ne doit pas être montré le dernier.
+    /// Change l'état, relit les cartes des modèles et montre l'ensemble. D'un seul tenant : de deux changements faits en même
+    /// temps, le plus ancien ne doit pas être montré le dernier.
     fn change(&self, change: impl FnOnce(&mut State)) -> DetectorOverview {
         let mut state = lock(&self.state);
         change(&mut state);
-        if let Ok(headers) = files(&self.disk.path(Disk::MODELS), "json") {
-            state.models.refresh(headers, |_, header| self.disk.read_json(header));
+        if let Ok(files) = files(&self.disk.path(Disk::MODELS), Model::EXTENSION) {
+            state.models.refresh(files, |name, path| self.card(name, path));
         }
         // Ceux du jeu, puis les plus récents d'abord.
         let mut models = self.builtin.clone();
-        models.extend(state.models.iter().map(|(id, header)| ModelInfo {
-            id: id.to_owned(),
-            created_at: header.created_at,
-            builtin: false,
-            parameters: header.parameters,
-            steps: header.steps,
-            evaluation: header.evaluation.clone(),
-        }));
+        models.extend(state.models.iter().map(|(id, card)| ModelInfo::new(id, false, card)));
         models[self.builtin.len()..].sort_by_key(|model| Reverse(model.created_at));
         let obstacle = (self.trainer.obstacle)().or_else(|| cargo::stray_folder(&self.bots));
         let overview = DetectorOverview { models, training: state.training.clone(), obstacle };
         publish(&self.shown, overview.clone());
         overview
+    }
+
+    /// La carte d'un modèle, si cette version du jeu sait s'en servir.
+    fn card(&self, name: &str, path: &Path) -> Option<Card> {
+        match Card::read(path) {
+            Ok(card) if card.is_readable() => return Some(card),
+            Ok(_) => self.journal.note(&format!(
+                "Le modèle « {name} » vient d'une autre version du réseau : il faut l'entraîner à nouveau, sous le même nom ou un autre."
+            )),
+            Err(Error::BadModel { reason, .. }) => self.disk.set_aside(path, &reason),
+            Err(error) => self.journal.note(&format!("{error}.")),
+        }
+        None
     }
 }
 

@@ -20,19 +20,19 @@ mod workshop;
 use std::fs;
 use std::io;
 use std::ops::ControlFlow;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, sync_channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use aimlabs_detector::train::{Batch, Recipe, Sample, Trainer, Tutor};
-use aimlabs_detector::{Engine, Model, Size};
-use aimlabs_lab::{ModelHeader, TrainingProgress};
+use aimlabs_detector::{Card, Engine, Model, Size};
+use aimlabs_lab::TrainingProgress;
 
 pub use scenes::Place;
 pub use workshop::Workshop;
 
-/// Combien de lots de 64 images ont appris les modèles livrés avec le jeu.
+/// Combien de lots de 64 images apprendre d'office.
 pub const STEPS: u32 = Recipe::STEPS;
 /// Le nombre de lignes de l'écran pour lequel la justesse d'un modèle est donnée.
 pub const LINES: u32 = 1440;
@@ -75,32 +75,41 @@ pub enum Error {
     Studio(#[from] aimlabs_scene::StudioError),
     #[error(transparent)]
     Detector(#[from] aimlabs_detector::Error),
-    #[error("{} : {source}", path.display())]
-    File { path: PathBuf, source: io::Error },
+    #[error("le nom d'un modèle n'a que des lettres sans accent, des chiffres, des tirets et des soulignés")]
+    BadName,
+    #[error("« {name} » est livré avec le jeu : donne un autre nom à celui-ci")]
+    Builtin { name: String },
+    #[error("un modèle s'appelle déjà « {name} » : supprime-le, ou donne un autre nom à celui-ci")]
+    Taken { name: String },
+    #[error(
+        "l'apprentissage a déraillé au lot {step} : son écart n'est plus un nombre. Demande un autre nombre de lots, ou pars d'un autre modèle"
+    )]
+    Derailed { step: u32 },
 }
 
 impl Options {
-    /// De zéro, le petit réseau, aussi longtemps que les modèles livrés avec le jeu.
+    /// De zéro, le petit réseau, pendant [`STEPS`] lots.
     pub fn new(name: impl Into<String>, models: impl Into<PathBuf>, assets: impl Into<PathBuf>) -> Self {
         let (name, models, assets) = (name.into(), models.into(), assets.into());
         Self { name, steps: STEPS, from: None, size: Size::Small, models, assets }
     }
 }
 
-/// Entraîne un modèle et l'écrit dans le dossier des modèles, sous la forme qu'attend le labo : l'en-tête en dernier.
+/// Entraîne un modèle et l'écrit dans le dossier des modèles.
 ///
 /// `progress` est appelée environ une fois par seconde. Dès qu'elle répond [`ControlFlow::Break`], l'entraînement garde où il
-/// en est et s'arrête ; tué, il perd au plus une minute. Le même, redemandé, reprend là.
+/// en est et s'arrête, à moins qu'il n'ait tout appris ; tué, il perd au plus une minute. Le même, redemandé, reprend là. Ce
+/// qui ne l'empêche pas de continuer se dit sur la sortie d'erreur.
 ///
-/// Rend l'en-tête du modèle, ou rien si on l'a arrêté avant la fin.
+/// Rend la carte du modèle, ou rien si on l'a arrêté avant la fin.
 ///
 /// Il faut une carte NVIDIA. La toute première fois, Burn y cherche les calculs les plus rapides : quelques minutes passent
 /// avant le premier progrès.
 pub fn train(
     options: &Options,
     mut progress: impl FnMut(TrainingProgress) -> ControlFlow<()>,
-) -> Result<Option<ModelHeader>, Error> {
-    let files = Files::new(options);
+) -> Result<Option<Card>, Error> {
+    let files = Files::new(options)?;
     let mut trainer = files.begin(options)?;
     let mut workshop = Workshop::open(&options.assets, trainer.recipe().side)?;
     let mut exam = workshop.exam(Place::Range, LINES, IN_THE_OPEN)?;
@@ -125,13 +134,13 @@ pub fn train(
         return Ok(None);
     }
 
+    // Le dernier examen, celui que dira sa carte. Il a tout appris : c'est trop tard pour l'arrêter.
+    let _ = progress(TrainingProgress::Evaluation { rows: trainer.evaluate(&exam).to_vec() });
     let model = trainer.model();
-    model.save(&files.weights)?;
-    let header = ModelHeader::from(model.card());
-    files.write_header(&header)?;
+    model.save(&files.model)?;
     // Il ne sert plus ; s'il reste, il ne gêne personne.
     let _ = fs::remove_file(&files.unfinished);
-    Ok(Some(header))
+    Ok(Some(model.card().clone()))
 }
 
 /// Dessine les images du lot numéro `step`, et prépare ce que le réseau devrait en dire.
@@ -155,24 +164,33 @@ fn follow(
         trainer.learn(lesson?);
         learned += 1;
         let step = trainer.next_step().unwrap_or(steps);
-        let judged = step == steps || step.is_multiple_of(steps.div_ceil(EXAMS));
-        if told.elapsed() < PACE && !judged {
+        let judged = step.is_multiple_of(steps.div_ceil(EXAMS));
+        if told.elapsed() < PACE && !judged && step < steps {
             continue;
         }
         let loss = trainer.loss();
+        if !loss.is_finite() {
+            // Le reprendre un peu plus tôt le mènerait au même endroit.
+            let _ = fs::remove_file(&files.unfinished);
+            return Err(Error::Derailed { step });
+        }
         let steps_per_second = learned as f32 / told.elapsed().as_secs_f32();
         let mut answer = progress(TrainingProgress::Step { step, loss, steps_per_second });
+        if step == steps {
+            break;
+        }
         if judged && answer.is_continue() {
-            answer = progress(TrainingProgress::Evaluation {
-                rows: trainer.evaluate(exam).iter().map(Into::into).collect(),
-            });
+            answer = progress(TrainingProgress::Evaluation { rows: trainer.evaluate(exam).to_vec() });
         }
-        if answer.is_break() || saved.elapsed() > SAVE_EVERY {
+        if answer.is_break() {
             trainer.save(&files.unfinished)?;
-            saved = Instant::now();
-        }
-        if answer.is_break() && step < steps {
             return Ok(answer);
+        }
+        if saved.elapsed() > SAVE_EVERY {
+            if let Err(error) = trainer.save(&files.unfinished) {
+                eprintln!("{error}. L'entraînement continue, mais ne pourrait pas être repris où il en est.");
+            }
+            saved = Instant::now();
         }
         (told, learned) = (Instant::now(), 0);
     }
@@ -181,43 +199,74 @@ fn follow(
 
 /// Les fichiers d'un modèle.
 struct Files {
-    weights: PathBuf,
-    /// C'est lui qui fait exister le modèle aux yeux du labo.
-    header: PathBuf,
+    model: PathBuf,
     /// Un entraînement qui n'est pas fini.
     unfinished: PathBuf,
 }
 
 impl Files {
-    fn new(options: &Options) -> Self {
-        let file = |extension: &str| options.models.join(format!("{}.{extension}", options.name));
-        Self { weights: file("safetensors"), header: file("json"), unfinished: file("apprentissage") }
+    /// Refuse un nom qui ne peut pas être celui d'un nouveau modèle.
+    fn new(options: &Options) -> Result<Self, Error> {
+        let name = &options.name;
+        let harmless = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_';
+        // Un tiret au début passerait pour une option sur une ligne de commande.
+        let named = name.starts_with(|first: char| first.is_ascii_alphanumeric()) && name.bytes().all(harmless);
+        if !named || name.len() > 64 {
+            return Err(Error::BadName);
+        }
+        if Model::BUILTIN.iter().any(|builtin| builtin.eq_ignore_ascii_case(name)) {
+            return Err(Error::Builtin { name: name.clone() });
+        }
+        let file = |extension: &str| options.models.join(name).with_added_extension(extension);
+        let files = Self { model: file(Model::EXTENSION), unfinished: file("apprentissage") };
+        // Un modèle que cette version du programme ne sait plus lire ne sert à personne : il laisse la place.
+        if Card::read(&files.model).is_ok_and(|card| card.is_readable()) {
+            return Err(Error::Taken { name: name.clone() });
+        }
+        Ok(files)
     }
 
     /// Reprend le même entraînement s'il a été interrompu, ou en commence un.
     fn begin(&self, options: &Options) -> Result<Trainer, Error> {
         let from = options.from.as_deref().map(|name| Model::find(name, &options.models)).transpose()?;
         let size = from.as_ref().map_or(options.size, |model| model.card().size);
-        let mut recipe = Recipe { steps: options.steps, ..Recipe::new(&options.name, size) };
+        let mut recipe = Recipe { steps: options.steps, ..Recipe::new(size) };
         if from.is_some() {
             recipe.rate = GENTLE_RATE;
         }
-        // Un fichier abîmé, ou d'une autre version du programme, ne se reprend pas : on recommence.
-        match Trainer::resume(&self.unfinished, Engine::Cuda) {
+        let refusal = match Trainer::resume(&self.unfinished, Engine::Cuda) {
             Ok(trainer) if *trainer.recipe() == recipe && trainer.from() == from.as_ref().map(Model::card) => {
-                Ok(trainer)
+                return Ok(trainer);
             }
-            _ => Ok(Trainer::new(recipe, from.as_ref(), Engine::Cuda)?),
-        }
-    }
-
-    /// Écrit à côté, puis renomme : le labo ne lit jamais un en-tête à moitié écrit.
-    fn write_header(&self, header: &ModelHeader) -> Result<(), Error> {
-        let write = |path: &Path| {
-            let beside = path.with_extension("json.part");
-            fs::write(&beside, serde_json::to_vec_pretty(header)?)?;
-            fs::rename(beside, path)
+            Ok(_) => format!("{} garde un entraînement demandé autrement", self.unfinished.display()),
+            Err(aimlabs_detector::Error::File { source, .. }) if source.kind() == io::ErrorKind::NotFound => {
+                return Ok(Trainer::new(recipe, from.as_ref(), Engine::Cuda)?);
+            }
+            Err(error @ aimlabs_detector::Error::Engine { .. }) => return Err(error.into()),
+            Err(error) => error.to_string(),
         };
-        write(&self.header).map_err(|source| Error::File { path: self.header.clone(), source })
+        eprintln!("{refusal}. Celui-ci recommence depuis le début.");
+        Ok(Trainer::new(recipe, from.as_ref(), Engine::Cuda)?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_that_cannot_be_a_new_model_is_refused() {
+        let folder = tempfile::tempdir().unwrap();
+        let ask = |name: &str| Files::new(&Options::new(name, folder.path(), "")).err();
+        for name in ["", "../evasion", "tête", "un nom", "--steps", "a.b", &"a".repeat(65)] {
+            assert!(matches!(ask(name), Some(Error::BadName)), "{name}");
+        }
+        for name in ["petit", "Grand"] {
+            assert!(matches!(ask(name), Some(Error::Builtin { .. })), "{name}");
+        }
+        Model::builtin("petit").unwrap().save(folder.path().join("tete.safetensors")).unwrap();
+        fs::write(folder.path().join("hier.safetensors"), "un modèle qu'on ne sait plus lire").unwrap();
+        assert!(matches!(ask("tete"), Some(Error::Taken { .. })));
+        assert!(ask("hier").is_none() && ask("tete-v2").is_none());
     }
 }

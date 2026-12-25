@@ -2,20 +2,24 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use aimlabs_lab::api::{DetectorOverview, LogSource, TrainingRequest, TrainingState, TrainingStatus};
+use aimlabs_detector::Model;
+use aimlabs_lab::api::{DetectorOverview, LogSource, ModelInfo, TrainingRequest, TrainingState, TrainingStatus};
 use aimlabs_lab::{LabOptions, Trainer};
 
 use crate::client::{Page, read};
 use crate::world::{World, eventually, options};
 
-const HEADER: &str = r#"{\"createdAt\":1798000000,\"parameters\":1.5,\"steps\":300,\"evaluation\":[]}"#;
 const ROW: &str = concat!(
     r#"{"fromMetres":5,"toMetres":10,"found":0.9,"headError":1.5,"headRecall":0.8,"#,
     r#""headFalse":0.1,"bodyRecall":0.9,"bodyFalse":0.05}"#
 );
 
+/// Un labo dont l'entraînement est ce script. Un vrai modèle attend à côté de lui.
 fn world(trainer: &str) -> World {
-    World::with(|scratch| std::fs::write(scratch.join("train.sh"), trainer).unwrap())
+    World::with(|scratch| {
+        std::fs::write(scratch.join("train.sh"), trainer).unwrap();
+        Model::builtin("petit").unwrap().save(scratch.join("appris")).unwrap();
+    })
 }
 
 fn request(name: &str) -> TrainingRequest {
@@ -43,8 +47,9 @@ fn a_training_is_followed_until_its_model_appears() {
            for step in 100 200 300; do echo "{{\"kind\":\"step\",\"step\":$step,\"loss\":0.5,\"stepsPerSecond\":20}}"; done
            echo '{{"kind":"evaluation","rows":[{ROW}]}}'
            while [ ! -e "$(dirname "$0")/go" ]; do sleep 0.05; done
+           appris="$(dirname "$0")/appris"
            while [ "$1" != --models ]; do shift; done
-           echo poids > "$2/tete-v2.bin"; echo élan > "$2/tete-v2.optimizer.bin"; echo "{HEADER}" > "$2/tete-v2.json""#
+           echo élan > "$2/tete-v2.apprentissage"; cp "$appris" "$2/tete-v2.safetensors""#
     ));
     let mut page = world.client.page();
     let ask = TrainingRequest { from: Some("livre-avec-le-jeu".into()), ..request("tete-v2") };
@@ -71,19 +76,18 @@ fn a_training_is_followed_until_its_model_appears() {
     assert!(!read(&late.training).contains("stepsPerSecond") && late.journal.is_empty());
     let done = page.detector;
     assert_eq!(done.training, None);
-    let model = &done.models[1];
-    assert_eq!(
-        (model.id.as_str(), model.builtin, model.steps, model.created_at),
-        ("tete-v2", false, 300, 1_798_000_000)
-    );
+    // Ce que dit sa carte.
+    let expected = ModelInfo::new("tete-v2", false, Model::builtin("petit").unwrap().card());
+    assert!(expected.steps > 0 && expected.evaluation.len() == 5);
+    assert_eq!(done.models[1], expected);
     assert_eq!(world.client.get("/api/detector").json::<DetectorOverview>(), done);
 
     // Le modèle s'en va avec tout ce qui est à lui ; le reste reste.
-    std::fs::write(world.data("models/tete-v20.bin"), "un autre").unwrap();
+    std::fs::write(world.data("models/tete-v20.apprentissage"), "un autre").unwrap();
     world.client.delete("/api/detector/models/tete-v2").done();
     let left: Vec<_> =
         std::fs::read_dir(world.data("models")).unwrap().flatten().map(|file| file.file_name()).collect();
-    assert_eq!(left, ["tete-v20.bin"]);
+    assert_eq!(left, ["tete-v20.apprentissage"]);
     world.client.delete("/api/detector/models/tete-v2").refusal(404);
     world.client.delete("/api/detector/models/livre-avec-le-jeu").refusal(409);
 }
@@ -190,4 +194,26 @@ fn a_training_that_makes_no_sense_is_refused() {
     ask(TrainingRequest { steps: 0, ..request("essai") }).refusal(422);
     ask(TrainingRequest { from: Some("inconnu".into()), ..request("essai") }).refusal(404);
     ask(request("Livre-Avec-Le-Jeu")).refusal(409);
+}
+
+/// Un modèle d'avant un changement du réseau ne servirait à aucun bot : il n'est pas proposé, et le journal dit pourquoi.
+#[test]
+fn a_model_this_version_cannot_read_is_not_offered() {
+    let world = world("exit 0");
+    let models = world.data("models");
+    std::fs::copy(world.scratch.path().join("appris"), models.join("aujourdhui.safetensors")).unwrap();
+    let bytes = std::fs::read(world.scratch.path().join("appris")).unwrap();
+    // Son empreinte est écrite en clair dans sa carte : une autre, de la même longueur, laisse le fichier entier.
+    let mark = br#"\"network\":\""#;
+    let place = bytes.windows(mark.len()).position(|window| window == mark).unwrap() + mark.len();
+    let mut other = bytes.clone();
+    other[place..place + 16].copy_from_slice(b"0123456789abcdef");
+    std::fs::write(models.join("hier.safetensors"), other).unwrap();
+
+    let overview = world.client.get("/api/detector").json::<DetectorOverview>();
+    assert_eq!(overview.models[1..].iter().map(|model| &*model.id).collect::<Vec<_>>(), ["aujourdhui"]);
+    let mut page = world.client.page();
+    page.until("pourquoi", |page| read(&page.training).contains("« hier » vient d'une autre version du réseau"));
+    // On peut l'entraîner à nouveau sous le même nom.
+    world.client.send("POST", "/api/detector/training", &request("hier")).done();
 }

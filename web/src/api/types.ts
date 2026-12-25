@@ -300,27 +300,29 @@ export type DrawnShape = { "kind": "box", x: number, y: number, width: number, h
 export type Estimate = { value: number, low: number, high: number, };
 
 /**
- * La justesse d'un modèle à une distance, sur des images qu'il n'a jamais vues.
+ * La justesse d'un modèle à une distance. Les distances valent pour un écran 1440p en pixels natifs : sur un écran deux
+ * fois moins haut, les mêmes chiffres valent pour des cibles deux fois plus proches.
  */
 export type EvaluationRow = { fromMetres: number, toMetres: number, 
 /**
- * Part des personnes trouvées.
+ * Part des personnes trouvées : là où le modèle dit de viser, il y a bien leur corps.
  */
 found: number, 
 /**
- * Écart médian sur le centre de la tête, en pixels.
+ * Écart médian sur le centre de la tête, en pixels. Une tête manquée compte pour tout le côté de l'image.
  */
 headError: number, 
 /**
- * Réticule sur la tête : part des images où le modèle le dit.
+ * Le réticule posé partout autour d'une tête, à moins de deux rayons et demi de son centre. Dessus : part des fois où
+ * le modèle le dit.
  */
 headRecall: number, 
 /**
- * Réticule hors de la tête : part des images où le modèle dit à tort qu'il est dessus.
+ * À côté : part des fois où le modèle dit à tort qu'il est dessus.
  */
 headFalse: number, 
 /**
- * Les deux mêmes parts, pour le corps entier.
+ * Les deux mêmes parts, pour le corps entier et ses abords.
  */
 bodyRecall: number, bodyFalse: number, };
 

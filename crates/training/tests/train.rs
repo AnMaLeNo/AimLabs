@@ -3,8 +3,8 @@
 use std::ops::ControlFlow;
 use std::path::Path;
 
-use aimlabs_detector::Model;
-use aimlabs_lab::{ModelHeader, TrainingProgress};
+use aimlabs_detector::{Card, Model};
+use aimlabs_lab::TrainingProgress;
 use aimlabs_training::{Options, train};
 
 const ASSETS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/ka");
@@ -42,16 +42,19 @@ fn a_training_can_be_stopped_resumed_and_continued() {
         .collect();
     assert!(steps[0] > 1 && steps.is_sorted() && steps.last() == Some(&60), "{steps:?}");
     assert!(matches!(seen.last(), Some(TrainingProgress::Evaluation { rows }) if rows.len() == 5));
-    assert_eq!(names(folder.path()), ["minuscule.json", "minuscule.safetensors"]);
+    assert_eq!(names(folder.path()), ["minuscule.safetensors"]);
+    assert_eq!(Card::read(folder.path().join("minuscule.safetensors")).unwrap(), finished);
+    assert_eq!((Model::find("minuscule", folder.path()).unwrap().card(), finished.steps), (&finished, 60));
+    assert_eq!(finished.evaluation.len(), 5, "sa carte dit son dernier examen");
 
-    let written: ModelHeader =
-        serde_json::from_slice(&std::fs::read(folder.path().join("minuscule.json")).unwrap()).unwrap();
-    assert_eq!(written, finished);
-    let model = Model::find("minuscule", folder.path()).unwrap();
-    assert_eq!((ModelHeader::from(model.card()), finished.steps), (written, 60));
-
-    // On peut repartir de lui.
+    // On peut repartir de lui. Une sauvegarde abîmée ne se reprend pas, et l'arrêter pendant son dernier lot n'arrête plus rien.
     let options = Options { from: Some("minuscule".into()), steps: 20, ..Options::new("suite", folder.path(), ASSETS) };
-    let finished = train(&options, |_| ControlFlow::Continue(())).unwrap().expect("il est allé au bout");
-    assert_eq!(finished.steps, 80);
+    std::fs::write(folder.path().join("suite.apprentissage"), "abîmé").unwrap();
+    let finished = train(&options, |progress| match progress {
+        TrainingProgress::Step { step: 20, .. } => ControlFlow::Break(()),
+        _ => ControlFlow::Continue(()),
+    });
+    let finished = finished.unwrap().expect("il est allé au bout");
+    assert_eq!((finished.steps, finished.evaluation.len()), (80, 5));
+    assert_eq!(names(folder.path()), ["minuscule.safetensors", "suite.safetensors"]);
 }

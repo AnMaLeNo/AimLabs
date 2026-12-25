@@ -16,27 +16,23 @@ use super::learner::{Learner, Numbers, State, values};
 use super::sample::Sample;
 use super::score::Score;
 use super::targets::{self, FIELDS, MASKS};
-use super::variation::{Look, cut, draw_view};
-use super::view::View;
+use super::variation::{Look, draw_view, paint};
+use crate::Error;
 use crate::decode::Decoder;
 use crate::engine::Engine;
 use crate::evaluation::EvaluationRow;
 use crate::maps::{CELL, Maps, PLANES};
 use crate::model::{Card, Model, Packed, floats, write_whole};
 use crate::net::Net;
-use crate::plan::{COARSEST, Plan, Size};
+use crate::plan::{COARSEST, Layer, Plan, Size};
 use crate::weights::Weights;
-use crate::{Detector, Error};
 
 /// Comment apprendre.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Recipe {
-    /// Le nom du modèle qui en sortira.
-    pub name: String,
     pub size: Size,
-    /// Côté du carré que le réseau voit en apprenant, en pixels : un multiple de 32. Des échantillons plus grands en montrent
-    /// chaque fois une autre partie.
+    /// Côté des échantillons, en pixels : un multiple de 32.
     pub side: u32,
     /// Images par lot.
     pub batch: usize,
@@ -48,12 +44,12 @@ pub struct Recipe {
 }
 
 impl Recipe {
-    /// Combien de lots ont appris les modèles livrés.
+    /// Assez de lots pour apprendre de zéro tout ce qu'un réseau peut apprendre : il ne progresse presque plus après 10 000.
     pub const STEPS: u32 = 25_000;
 
-    /// Celle des modèles livrés.
-    pub fn new(name: impl Into<String>, size: Size) -> Self {
-        Self { name: name.into(), size, side: 256, batch: 64, steps: Self::STEPS, rate: 3e-3, seed: 1 }
+    /// Celle qui a commencé les modèles livrés.
+    pub fn new(size: Size) -> Self {
+        Self { size, side: 256, batch: 64, steps: Self::STEPS, rate: 3e-3, seed: 1 }
     }
 
     /// Le pas d'apprentissage du lot numéro `step`.
@@ -74,13 +70,17 @@ pub struct Tutor {
 }
 
 impl Tutor {
-    /// Prépare le lot numéro `step`, sur tous les cœurs, et l'envoie à la carte : chaque image est vue autrement (un autre
-    /// carré, un miroir, plus ou moins de lumière et de netteté), et reçoit ce que le réseau devrait en dire.
+    /// Prépare le lot numéro `step`, sur tous les cœurs, et l'envoie à la carte : chaque image est vue autrement (un miroir,
+    /// plus ou moins de lumière et de netteté), et reçoit ce que le réseau devrait en dire.
     ///
     /// # Panics
-    /// Si un échantillon est plus petit que [`Recipe::side`].
+    /// Si un échantillon n'a pas la taille que dit [`Recipe::side`].
     pub fn prepare<S: AsRef<Sample> + Sync>(&self, step: u32, samples: &[S]) -> Batch {
         let (count, side) = (samples.len(), self.recipe.side as usize);
+        assert!(
+            samples.iter().all(|sample| sample.as_ref().side() == side),
+            "il faut des échantillons de {side} pixels"
+        );
         let grid = side / CELL;
         let area = grid * grid;
         let mut images = vec![0; count * side * side * 3];
@@ -93,8 +93,8 @@ impl Tutor {
             |(index, (((image, masks), fields), sample))| {
                 // Le même lot, repris après une interruption, donne les mêmes variations.
                 let mut rng = Pcg32::new(self.recipe.seed ^ u64::from(step) << 32, index as u64);
-                let view = draw_view(sample.as_ref(), side, &mut rng);
-                cut(view, image);
+                let view = draw_view(sample.as_ref(), &mut rng);
+                paint(view, image);
                 Look::draw(&mut rng).apply(image, side);
                 let mut answers = vec![0.0; fields.len()];
                 targets::write(view, masks, &mut answers);
@@ -140,7 +140,7 @@ fn colors(images: Tensor<4, Int>) -> Tensor<4> {
 /// ```no_run
 /// # use aimlabs_detector::{Engine, Size, train::{Recipe, Sample, Trainer}};
 /// # fn samples(step: u32) -> Vec<Sample> { vec![] }
-/// let mut trainer = Trainer::new(Recipe::new("essai", Size::Small), None, Engine::Auto)?;
+/// let mut trainer = Trainer::new(Recipe::new(Size::Small), None, Engine::Auto)?;
 /// let tutor = trainer.tutor();
 /// while let Some(step) = trainer.next_step() {
 ///     trainer.learn(tutor.prepare(step, &samples(step)));
@@ -167,6 +167,8 @@ pub struct Trainer {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Saved {
+    /// L'empreinte du réseau : ces nombres ne vont dans aucun autre.
+    network: String,
     recipe: Recipe,
     step: u32,
     from: Option<Card>,
@@ -180,8 +182,8 @@ impl Trainer {
         if recipe.side == 0 || !(recipe.side as usize).is_multiple_of(COARSEST) {
             return Err(Error::Side(recipe.side));
         }
-        if let Some(model) = from.filter(|model| model.card().size != recipe.size) {
-            return Err(Error::OtherSize { name: model.card().name.clone() });
+        if from.is_some_and(|model| model.card().size != recipe.size) {
+            return Err(Error::OtherSize);
         }
         let device = engine.device()?;
         let plan = Plan::new(recipe.size);
@@ -226,7 +228,10 @@ impl Trainer {
         losses.mean().into_scalar()
     }
 
-    /// Juge le modèle sur le milieu de ces images, qu'il ne doit jamais avoir apprises. Sa carte le dira.
+    /// Juge le modèle sur ces images, qu'il ne doit jamais avoir apprises. Sa carte le dira.
+    ///
+    /// # Panics
+    /// Si un échantillon n'a pas la taille que dit [`Recipe::side`].
     pub fn evaluate(&mut self, samples: &[Sample]) -> &[EvaluationRow] {
         let side = self.recipe.side as usize;
         let folded: Vec<Weights> = self.learner.weights().iter().map(Weights::folded).collect();
@@ -234,10 +239,7 @@ impl Trainer {
         let grid = side / CELL;
         let (mut score, mut decoder) = (Score::default(), Decoder::default());
         for samples in samples.chunks(16) {
-            let mut images = vec![0; samples.len() * side * side * 3];
-            images.par_chunks_exact_mut(side * side * 3).zip(samples).for_each(|(image, sample)| {
-                cut(View::centered(sample, side), image);
-            });
+            let images = samples.iter().flat_map(Sample::rgb).copied().collect();
             let images = bytes(images, [samples.len(), side, side, 3], &self.device);
             let answers = net.forward(colors(images));
             let answers = answers.into_data().try_into_vec::<f32>().expect("des f32");
@@ -252,7 +254,7 @@ impl Trainer {
     /// Le modèle tel qu'il est à présent.
     pub fn model(&self) -> Model {
         let card = Card {
-            name: self.recipe.name.clone(),
+            network: self.learner.plan.fingerprint(),
             size: self.recipe.size,
             side: self.recipe.side,
             steps: self.from.as_ref().map_or(0, |from| from.steps) + self.learner.state.step,
@@ -265,6 +267,10 @@ impl Trainer {
     /// Garde l'apprentissage dans un fichier, pour le reprendre plus tard exactement où il en est.
     pub fn save(&self, path: impl AsRef<Path>) -> Result<(), Error> {
         let path = path.as_ref();
+        write_whole(path, &self.to_bytes()).map_err(|source| Error::File { path: path.into(), source })
+    }
+
+    fn to_bytes(&self) -> Vec<u8> {
         let State { step, numbers, average, first, second } = &self.learner.state;
         let tensors = [
             ("learned", &numbers.learned),
@@ -275,12 +281,12 @@ impl Trainer {
             ("second", second),
         ];
         let tensors = tensors.map(|(name, numbers)| (name, Packed::floats(&values(numbers))));
-        let saved = Saved { recipe: self.recipe.clone(), step: *step, from: self.from.clone() };
+        let network = self.learner.plan.fingerprint();
+        let saved = Saved { network, recipe: self.recipe.clone(), step: *step, from: self.from.clone() };
         let header = serde_json::to_string(&saved).expect("une recette s'écrit en JSON");
         let header = HashMap::from([(SAVED.to_owned(), header)]);
-        let bytes = safetensors::serialize(tensors.iter().map(|(name, numbers)| (name, numbers)), Some(header));
-        let bytes = bytes.expect("des tableaux bien formés");
-        write_whole(path, &bytes).map_err(|source| Error::File { path: path.into(), source })
+        safetensors::serialize(tensors.iter().map(|(name, numbers)| (name, numbers)), Some(header))
+            .expect("des tableaux bien formés")
     }
 
     /// Reprend un apprentissage gardé par [`Trainer::save`].
@@ -295,34 +301,51 @@ impl Trainer {
         let (_, header) = SafeTensors::read_metadata(bytes).map_err(|error| error.to_string())?;
         let header = header.metadata().as_ref().and_then(|metadata| metadata.get(SAVED));
         let header = header.ok_or("ce n'est pas un apprentissage")?;
-        let Saved { recipe, step, from } = serde_json::from_str(header).map_err(|error| error.to_string())?;
+        let Saved { network, recipe, step, from } = serde_json::from_str(header).map_err(|error| error.to_string())?;
+        let plan = Plan::new(recipe.size);
+        if network != plan.fingerprint() {
+            return Err("il vient d'une autre version du réseau".into());
+        }
         let tensors = SafeTensors::deserialize(bytes).map_err(|error| error.to_string())?;
-        let read = |name: &str| -> Result<Tensor<1>, String> {
+        let read = |name: &str, count: usize| -> Result<Tensor<1>, String> {
             let numbers = floats(&tensors.tensor(name).map_err(|error| error.to_string())?)?;
-            let count = numbers.len();
+            if numbers.len() != count {
+                return Err(format!("« {name} » n'a pas la taille attendue"));
+            }
             Ok(Tensor::from_data(TensorData::new(numbers, [count]), &device))
+        };
+        let learned: usize = plan.layers.iter().map(Layer::learned_len).sum();
+        let measured: usize = plan.layers.iter().map(Layer::measured_len).sum();
+        let numbers = |learned_name: &str, measured_name: &str| {
+            Ok::<_, String>(Numbers { learned: read(learned_name, learned)?, measured: read(measured_name, measured)? })
         };
         let state = State {
             step,
-            numbers: Numbers { learned: read("learned")?, measured: read("measured")? },
-            average: Numbers { learned: read("average.learned")?, measured: read("average.measured")? },
-            first: read("first")?,
-            second: read("second")?,
+            numbers: numbers("learned", "measured")?,
+            average: numbers("average.learned", "average.measured")?,
+            first: read("first", learned)?,
+            second: read("second", learned)?,
         };
-        let learner = Learner::resume(Plan::new(recipe.size), state, &device);
+        let learner = Learner::resume(plan, state, &device);
         Ok(Self { recipe, learner, device, from, losses: Vec::new(), evaluation: Vec::new() })
     }
 }
 
-/// Juge un modèle tel qu'un programme de visée s'en sert, image par image, sur le milieu d'images qu'il n'a jamais
-/// apprises.
-pub fn evaluate(detector: &mut Detector, samples: &[Sample]) -> Result<Vec<EvaluationRow>, Error> {
-    let side = detector.card().side;
-    let mut image = vec![0; 3 * (side * side) as usize];
-    let mut score = Score::default();
-    for sample in samples {
-        cut(View::centered(sample, side as usize), &mut image);
-        score.add(sample, &detector.look(&image, side)?);
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_training_of_another_network_is_refused() {
+        let trainer = || Trainer::new(Recipe { side: 64, ..Recipe::new(Size::Small) }, None, Engine::Cpu).unwrap();
+        let refusal = |trainer: Trainer| Trainer::parse(&trainer.to_bytes(), Device::flex()).err();
+        assert_eq!(refusal(trainer()), None);
+        let mut other = trainer();
+        other.learner.plan = Plan::new(Size::Large);
+        assert!(refusal(other).unwrap().contains("autre version"));
+        let mut cut = trainer();
+        let first = &cut.learner.state.first;
+        cut.learner.state.first = first.clone().narrow(0, 0, first.dims()[0] - 5000);
+        assert!(refusal(cut).unwrap().contains("« first »"));
     }
-    Ok(score.rows())
 }

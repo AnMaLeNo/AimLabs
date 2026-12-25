@@ -41,7 +41,7 @@ struct TrainArgs {
     #[arg(long)]
     name: String,
     /// Combien de lots de 64 images apprendre
-    #[arg(long, default_value_t = aimlabs_training::STEPS)]
+    #[arg(long, default_value_t = aimlabs_training::STEPS, value_parser = lots)]
     steps: u32,
     /// Le modèle dont partir : livré avec le jeu, ou du dossier des modèles [par défaut : de zéro]
     #[arg(long, value_name = "MODÈLE")]
@@ -60,6 +60,10 @@ enum Network {
     Small,
     #[value(name = "grand")]
     Large,
+}
+
+fn lots(text: &str) -> Result<u32, &'static str> {
+    text.parse().ok().filter(|lots| *lots > 0).ok_or("il faut un nombre entier, d'au moins 1")
 }
 
 fn main() -> ExitCode {

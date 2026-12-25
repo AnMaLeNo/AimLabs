@@ -85,7 +85,7 @@ impl Learner {
             .layers
             .iter()
             .flat_map(|layer| {
-                let others = if layer.activated { 2 * layer.outputs } else { layer.outputs };
+                let others = layer.learned_len() - layer.kernel_len();
                 std::iter::repeat_n(1.0, layer.kernel_len()).chain(std::iter::repeat_n(0.0, others))
             })
             .collect();

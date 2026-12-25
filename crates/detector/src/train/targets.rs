@@ -117,7 +117,7 @@ pub(super) fn visible(view: View) -> Vec<Visible> {
     let density = view.density() as f64;
     let mut whole: Vec<Tally> = Vec::new();
     let mut heads: Vec<Tally> = Vec::new();
-    for y in 0..view.density() * view.side {
+    for y in 0..view.density() * view.side() {
         for run in view.row(y) {
             let Some(person) = run.mark.person() else { continue };
             if whole.len() <= person {
@@ -148,7 +148,7 @@ pub(super) fn visible(view: View) -> Vec<Visible> {
 fn nearest_of(view: View, person: usize, middle: [f32; 2]) -> [f32; 2] {
     let density = view.density() as f32;
     let [x, y] = middle.map(|value| value * density);
-    let runs = (0..view.density() * view.side).flat_map(|row| view.row(row).map(move |run| (row as f32, run)));
+    let runs = (0..view.density() * view.side()).flat_map(|row| view.row(row).map(move |run| (row as f32, run)));
     let points = runs
         .filter(|(_, run)| run.mark.person() == Some(person))
         .map(|(row, run)| [x.clamp(f32::from(run.from), f32::from(run.to - 1)), row]);
@@ -159,7 +159,7 @@ fn nearest_of(view: View, person: usize, middle: [f32; 2]) -> [f32; 2] {
 
 /// Écrit les réponses attendues dans `masks` ([`MASKS`] plans) et `fields` ([`FIELDS`] plans), tous deux à zéro.
 pub(super) fn write(view: View, masks: &mut [u8], fields: &mut [f32]) {
-    let grid = view.side / CELL;
+    let grid = view.side() / CELL;
     let people = visible(view);
     write_masks(view, grid, masks);
     write_focus(&people, grid, fields);
@@ -295,7 +295,7 @@ fn write_votes(view: View, people: &[Visible], grid: usize, fields: &mut [f32]) 
     // Pour chaque personne, combien de pixels elle occupe dans chaque case.
     let mut held = vec![0_u8; people.len() * area];
     let density = view.density();
-    for y in 0..view.side {
+    for y in 0..view.side() {
         for run in view.row(y * density) {
             let Some(slot) = people.iter().position(|visible| Some(visible.person) == run.mark.person()) else {
                 continue;
@@ -354,7 +354,7 @@ mod tests {
     }
 
     fn answers(view: View) -> (Vec<u8>, Vec<f32>) {
-        let area = (view.side / CELL).pow(2);
+        let area = (view.side() / CELL).pow(2);
         let (mut masks, mut fields) = (vec![0; MASKS * area], vec![0.0; FIELDS * area]);
         write(view, &mut masks, &mut fields);
         (masks, fields)
@@ -362,7 +362,7 @@ mod tests {
 
     /// Ce que répondrait un réseau qui a tout appris.
     fn perfect(view: View) -> Vec<f32> {
-        let area = (view.side / CELL).pow(2);
+        let area = (view.side() / CELL).pow(2);
         let (masks, fields) = answers(view);
         let sure = |yes: bool| if yes { 6.0 } else { -6.0 };
         let mut maps: Vec<f32> = masks.iter().map(|mask| sure(*mask == 1)).collect();
@@ -384,7 +384,7 @@ mod tests {
     #[test]
     fn what_shows_is_measured_to_a_fraction_of_a_pixel() {
         let sample = sample(&[([30.0, 30.0, 50.0, 80.0], Some([35.5, 20.0, 43.5, 30.0]))]);
-        let [person] = visible(View::centered(&sample, SIDE))[..] else { panic!("une personne") };
+        let [person] = visible(View::of(&sample))[..] else { panic!("une personne") };
         assert_close(person.body, [30.0, 20.0, 50.0, 80.0], 0.13);
         assert_eq!(person.area, 20.0 * 50.0 + 8.0 * 10.0);
         // Un rectangle s'étale comme l'ellipse dont les demi-axes valent 1 / √3 de ses côtés.
@@ -395,13 +395,13 @@ mod tests {
     #[test]
     fn a_mirrored_view_shows_the_mirror_image() {
         let sample = sample(&[([30.0, 30.0, 50.0, 80.0], Some([35.5, 20.0, 43.5, 30.0]))]);
-        let view = View { sample: &sample, left: 8, top: 4, side: 64, mirrored: true };
+        let view = View { sample: &sample, mirrored: true };
         let [person] = visible(view)[..] else { panic!("une personne") };
-        // L'abscisse x devient 64 - (x - 8).
-        assert_close(person.body, [22.0, 16.0, 42.0, 64.0], 0.26);
-        assert_close(person.anchor, [32.5, 21.0], 0.13);
-        assert!(view.at(32.0, 20.0).is_head());
-        assert_eq!(view.at(43.0, 40.0), Mark::NOTHING);
+        // L'abscisse x devient 96 - x.
+        assert_close(person.body, [46.0, 20.0, 66.0, 80.0], 0.26);
+        assert_close(person.anchor, [56.5, 25.0], 0.13);
+        assert!(view.at(56.0, 24.0).is_head());
+        assert_eq!(view.at(67.0, 44.0), Mark::NOTHING);
     }
 
     #[test]
@@ -410,7 +410,7 @@ mod tests {
         let legs = [([30.0, 20.0, 34.0, 70.0], None), ([44.0, 20.0, 50.0, 70.0], None)];
         let sample = sample(&legs);
         let one_body = Sample { surface: merged(&sample), ..sample };
-        let view = View::centered(&one_body, SIDE);
+        let view = View::of(&one_body);
         let [person] = visible(view)[..] else { panic!("une personne") };
         assert_eq!(person.head, None);
         let [x, y] = person.anchor;
@@ -433,7 +433,7 @@ mod tests {
     #[test]
     fn a_sliver_of_head_counts_as_hidden() {
         let sample = sample(&[([30.0, 30.0, 50.0, 80.0], Some([40.0, 29.0, 40.5, 30.0]))]);
-        assert_eq!(visible(View::centered(&sample, SIDE))[0].head, None);
+        assert_eq!(visible(View::of(&sample))[0].head, None);
     }
 
     #[test]
@@ -441,7 +441,7 @@ mod tests {
         // La tête s'arrête juste à droite du milieu de l'image, puis juste à gauche.
         for (right, expected) in [(48.25, 1), (48.0, 0)] {
             let sample = sample(&[([40.0, 50.0, 60.0, 90.0], Some([44.0, 40.0, right, 50.0]))]);
-            let (masks, _) = answers(View::centered(&sample, SIDE));
+            let (masks, _) = answers(View::of(&sample));
             let grid = SIDE / CELL;
             let middle = grid * POINTS / 2;
             let plane = POINTS * POINTS + middle % POINTS * POINTS + middle % POINTS;
@@ -457,7 +457,7 @@ mod tests {
         let mark = |index: usize| if on_hands(index) { Mark::HANDS } else { Mark::NOTHING };
         let marks: Vec<Mark> = (0..points * points).map(mark).collect();
         let sample = Sample::new(SIDE, vec![0; 3 * SIDE * SIDE], &marks, vec![]);
-        let view = View::centered(&sample, SIDE);
+        let view = View::of(&sample);
         assert!(visible(view).is_empty());
         let (masks, fields) = answers(view);
         assert!(masks.iter().all(|mask| *mask == 0));
@@ -476,7 +476,7 @@ mod tests {
             ([36.0, 40.0, 60.0, 90.0], Some([44.0, 22.0, 53.0, 40.0])),
             ([70.0, 50.0, 90.0, 90.0], None),
         ]);
-        let view = View::centered(&sample, SIDE);
+        let view = View::of(&sample);
         let maps = perfect(view);
         let mut decoder = Decoder::default();
         let seen = decoder.decode(Maps::packed(&maps, SIDE / CELL));

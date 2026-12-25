@@ -247,7 +247,7 @@ fn a_damaged_file_is_set_aside_and_told() {
     };
     half(&format!("runs/{cut}.json"));
     std::fs::write(data.join("sessions/illisible.recording"), "autre chose").unwrap();
-    for name in ["settings.json", "reference.json", "models/brisé.json"] {
+    for name in ["settings.json", "reference.json", "models/brisé.safetensors"] {
         half(name);
     }
 
@@ -272,7 +272,7 @@ fn a_damaged_file_is_set_aside_and_told() {
     for damaged in [
         &*format!("runs/{cut}.json"),
         "sessions/illisible.recording",
-        "models/brisé.json",
+        "models/brisé.safetensors",
         "settings.json",
         "reference.json",
     ] {

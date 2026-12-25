@@ -7,11 +7,11 @@ use aimlabs_detector::{Engine, Size};
 use support::someone;
 
 fn recipe(steps: u32) -> Recipe {
-    Recipe { side: 64, batch: 4, steps, ..Recipe::new("minuscule", Size::Small) }
+    Recipe { side: 64, batch: 4, steps, ..Recipe::new(Size::Small) }
 }
 
 fn lesson(recipe: &Recipe, step: u32) -> Vec<Sample> {
-    (0..recipe.batch as u32).map(|index| someone(72, step * recipe.batch as u32 + index)).collect()
+    (0..recipe.batch as u32).map(|index| someone(64, step * recipe.batch as u32 + index)).collect()
 }
 
 fn learn(trainer: &mut Trainer, steps: u32) {

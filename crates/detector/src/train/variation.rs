@@ -8,16 +8,9 @@ use rand_pcg::Pcg32;
 use super::sample::Sample;
 use super::view::View;
 
-/// Un carré pris au hasard dans un échantillon.
-pub(super) fn draw_view<'a>(sample: &'a Sample, side: usize, rng: &mut Pcg32) -> View<'a> {
-    let slack = sample.side - side;
-    View {
-        sample,
-        left: rng.random_range(0..=slack),
-        top: rng.random_range(0..=slack),
-        side,
-        mirrored: rng.random_bool(0.5),
-    }
+/// Un échantillon, retourné une fois sur deux.
+pub(super) fn draw_view<'a>(sample: &'a Sample, rng: &mut Pcg32) -> View<'a> {
+    View { sample, mirrored: rng.random_bool(0.5) }
 }
 
 /// Ce qu'une autre carte graphique, ou un autre jour, font à une image.
@@ -33,18 +26,16 @@ pub(super) struct Look {
     grain: u64,
 }
 
-/// Écrit dans `image` les pixels de ce carré.
-pub(super) fn cut(view: View, image: &mut [u8]) {
-    let View { sample, left, top, side, mirrored } = view;
-    for (y, row) in image.chunks_exact_mut(3 * side).enumerate() {
-        let start = 3 * ((top + y) * sample.side + left);
-        let source = &sample.rgb[start..start + 3 * side];
-        if mirrored {
-            let pixels = row.as_chunks_mut::<3>().0.iter_mut();
-            pixels.zip(source.as_chunks::<3>().0.iter().rev()).for_each(|(to, from)| *to = *from);
-        } else {
-            row.copy_from_slice(source);
-        }
+/// Écrit dans `image` les pixels de cette vue.
+pub(super) fn paint(view: View, image: &mut [u8]) {
+    let rgb = view.sample.rgb();
+    if !view.mirrored {
+        return image.copy_from_slice(rgb);
+    }
+    let row = 3 * view.side();
+    for (to, from) in image.chunks_exact_mut(row).zip(rgb.chunks_exact(row)) {
+        let pixels = to.as_chunks_mut::<3>().0.iter_mut();
+        pixels.zip(from.as_chunks::<3>().0.iter().rev()).for_each(|(to, from)| *to = *from);
     }
 }
 

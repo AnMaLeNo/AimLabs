@@ -58,7 +58,7 @@ pub fn run(args: &ReviewArgs, assets: &Path) -> anyhow::Result<()> {
     let side = args.side.unwrap_or(model.card().side);
     let mut workshop = Workshop::open(assets, side)?;
     let mut detector = Detector::open(model, args.engine)?;
-    println!("« {} » sur {}, carré de {side}", detector.card().name, detector.engine());
+    println!("« {} » sur {}, carré de {side}", args.model, detector.engine());
     let mut rows = Vec::new();
     let mut shots = Shots::default();
     for (place, title) in [(Place::Range, "À découvert"), (Place::Arena, "Derrière un mur")] {

@@ -23,11 +23,12 @@ pub struct Model {
     weights: Vec<Weights>,
 }
 
-/// Ce qu'on sait d'un modèle. Se lit dans son fichier sans le charger : [`Card::read`].
+/// Ce qu'on sait d'un modèle. Se lit dans son fichier sans le charger : [`Card::read`]. Son nom est celui du fichier.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Card {
-    pub name: String,
+    /// L'empreinte du réseau qui l'a appris : voir [`Card::is_readable`].
+    pub(crate) network: String,
     pub size: Size,
     /// Côté des images dont il a appris, en pixels. Il en regarde de plus grandes aussi bien.
     pub side: u32,
@@ -49,6 +50,27 @@ const FOLDER: &str = "AIMLABS_MODELS";
 impl Model {
     /// Les modèles livrés avec le programme.
     pub const BUILTIN: [&str; 2] = ["petit", "grand"];
+    /// L'extension du fichier d'un modèle.
+    pub const EXTENSION: &str = "safetensors";
+
+    /// Tous les noms que comprend [`Model::named`] : les modèles livrés, puis ceux du labo que cette version du programme sait
+    /// lire.
+    pub fn names() -> Vec<String> {
+        let trained = std::env::var_os(FOLDER).map(|folder| Self::trained(Path::new(&folder))).unwrap_or_default();
+        Self::BUILTIN.map(str::to_owned).into_iter().chain(trained).collect()
+    }
+
+    /// Les noms des modèles de ce dossier que cette version du programme sait lire, à part ceux des modèles livrés, qui
+    /// passent devant.
+    fn trained(folder: &Path) -> Vec<String> {
+        let files = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path());
+        let models = files.filter(|path| path.extension().is_some_and(|extension| extension == Self::EXTENSION));
+        let readable = models.filter(|path| Card::read(path).is_ok_and(|card| card.is_readable()));
+        let names = readable.filter_map(|path| Some(path.file_stem()?.to_str()?.to_owned()));
+        let mut names: Vec<String> = names.filter(|name| !Self::BUILTIN.contains(&name.as_str())).collect();
+        names.sort();
+        names
+    }
 
     /// Un modèle livré avec le programme.
     pub fn builtin(name: &str) -> Result<Self, Error> {
@@ -71,7 +93,7 @@ impl Model {
 
     /// Le modèle de ce nom : livré avec le programme, ou rangé dans ce dossier.
     pub fn find(name: &str, folder: impl AsRef<Path>) -> Result<Self, Error> {
-        let path = folder.as_ref().join(format!("{name}.safetensors"));
+        let path = folder.as_ref().join(name).with_added_extension(Self::EXTENSION);
         if Self::BUILTIN.contains(&name) || !path.is_file() { Self::builtin(name) } else { Self::open(path) }
     }
 
@@ -123,6 +145,9 @@ impl Model {
     fn parse(bytes: &[u8]) -> Result<Self, String> {
         let (_, header) = SafeTensors::read_metadata(bytes).map_err(|error| error.to_string())?;
         let card = Card::find(header.metadata().as_ref())?;
+        if !card.is_readable() {
+            return Err("il vient d'une autre version du réseau, il faut l'entraîner à nouveau".into());
+        }
         let tensors = SafeTensors::deserialize(bytes).map_err(|error| error.to_string())?;
         let plan = Plan::new(card.size);
         let read = |index: usize, name: &str, count: usize| {
@@ -155,8 +180,17 @@ impl Card {
     /// Lit la carte d'un modèle dans son fichier, et rien d'autre.
     pub fn read(path: impl AsRef<Path>) -> Result<Self, Error> {
         let path = path.as_ref();
-        let header = read_header(path).map_err(|source| Error::File { path: path.into(), source })?;
+        let header = read_header(path).map_err(|source| match source.kind() {
+            io::ErrorKind::UnexpectedEof => Error::BadModel { path: path.into(), reason: "il est trop court".into() },
+            _ => Error::File { path: path.into(), source },
+        })?;
         Self::parse(&header).map_err(|reason| Error::BadModel { path: path.into(), reason })
+    }
+
+    /// Cette version du programme sait se servir de ce modèle. Un autre réseau que le sien n'aurait pas les mêmes nombres, ou
+    /// n'en ferait pas la même chose.
+    pub fn is_readable(&self) -> bool {
+        self.network == Plan::new(self.size).fingerprint()
     }
 
     /// Millions de nombres que le réseau a appris.
@@ -248,5 +282,30 @@ pub(crate) fn floats(view: &TensorView) -> Result<Vec<f32>, String> {
             Ok(halves.to_f32_vec())
         }
         other => Err(format!("des nombres d'un type inattendu ({other:?})")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_model_of_another_network_is_refused_and_not_offered() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = |name: &str| folder.path().join(name).with_added_extension(Model::EXTENSION);
+        let mut model = Model::builtin("petit").unwrap();
+        for name in ["tete-v2", "tete-v1", "petit"] {
+            model.save(file(name)).unwrap();
+        }
+        model.card.network = "0123456789abcdef".into();
+        model.save(file("hier")).unwrap();
+        std::fs::write(file("abime"), "rien d'un modèle").unwrap();
+        std::fs::write(folder.path().join("notes.txt"), "").unwrap();
+
+        let Err(Error::BadModel { reason, .. }) = Model::open(file("hier")) else { panic!("il ne va pas ici") };
+        assert!(reason.contains("autre version"), "{reason}");
+        assert!(!Card::read(file("hier")).unwrap().is_readable());
+        assert_eq!(Model::trained(folder.path()), ["tete-v1", "tete-v2"]);
+        assert_eq!(Model::trained(&folder.path().join("absent")), Vec::<String>::new());
     }
 }

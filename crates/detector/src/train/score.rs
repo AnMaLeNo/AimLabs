@@ -58,10 +58,14 @@ impl Mean {
 }
 
 impl Score {
-    /// Compte une image : `seen` est ce que le modèle a vu du milieu de `sample`.
+    /// Compte une image : `seen` est ce que le modèle a vu de `sample`.
+    ///
+    /// # Panics
+    /// S'il a regardé une image d'une autre taille.
     pub fn add(&mut self, sample: &Sample, seen: &Seen) {
         let grid = seen.maps.grid;
-        let view = View::centered(sample, grid * CELL);
+        assert_eq!(sample.side(), grid * CELL, "ce que le modèle a vu n'est pas cet échantillon");
+        let view = View::of(sample);
         let mut masks = vec![0; MASKS * grid * grid];
         targets::write_masks(view, grid, &mut masks);
         for person in &targets::visible(view) {
@@ -100,7 +104,7 @@ impl Tally {
         self.found += usize::from(nearest.is_some());
         if person.head.is_some() {
             let head = nearest.and_then(|other| other.head);
-            self.head_errors.push(head.map_or(view.side as f32, |head| away([head.x, head.y], person.anchor)));
+            self.head_errors.push(head.map_or(view.side() as f32, |head| away([head.x, head.y], person.anchor)));
         }
         if let Some([x, y, half_width, half_height]) = person.head {
             let reach = AROUND_HEAD * (half_width + half_height) / 2.0;

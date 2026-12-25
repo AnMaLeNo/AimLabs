@@ -35,13 +35,7 @@ pub struct Glance {
 impl Eye {
     /// Les modèles qu'on peut lui donner : ceux du détecteur, puis ceux qu'on a entraînés dans le labo.
     pub fn models() -> Vec<String> {
-        let folder = std::env::var_os("AIMLABS_MODELS").and_then(|folder| std::fs::read_dir(folder).ok());
-        let files = folder.into_iter().flatten().flatten().map(|entry| entry.path());
-        let trained = files.filter(|path| path.extension().is_some_and(|extension| extension == "safetensors"));
-        let trained = trained.filter_map(|path| Some(path.file_stem()?.to_str()?.to_owned()));
-        let mut trained: Vec<String> = trained.filter(|name| !Model::BUILTIN.contains(&name.as_str())).collect();
-        trained.sort();
-        Model::BUILTIN.map(str::to_owned).into_iter().chain(trained).collect()
+        Model::names()
     }
 
     /// Prêt à regarder des images de `side` pixels de côté : la première n'attendra pas.

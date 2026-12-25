@@ -5,7 +5,7 @@
 //! runs/<nom>.json             un résultat d'épreuve
 //! sessions/<nom>.recording    une partie enregistrée (`.ongoing` tant qu'elle ne l'est pas en entier)
 //! reference.json              la référence humaine, et les parties qui la font
-//! models/<nom>.json           l'en-tête d'un modèle, à côté de ses poids
+//! models/<nom>.safetensors    un modèle du détecteur, sa carte comprise
 //! remote-code                 le code qui ouvre l'interface aux autres machines
 //! in-use                      vide ; le jeu qui se sert de ce dossier le tient verrouillé
 //! damaged/                    ce qui n'a pas pu être lu

@@ -28,6 +28,7 @@ use aimlabs_core::behavior::SessionSummary;
 use aimlabs_core::bot::DrawnShape;
 use aimlabs_core::control::GameSnapshot;
 use aimlabs_core::run::RunSummary;
+use aimlabs_detector::EvaluationRow;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -210,26 +211,6 @@ pub struct ModelInfo {
     pub parameters: f32,
     pub steps: u32,
     pub evaluation: Vec<EvaluationRow>,
-}
-
-/// La justesse d'un modèle à une distance, sur des images qu'il n'a jamais vues.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export_to = "types.ts")]
-pub struct EvaluationRow {
-    pub from_metres: f32,
-    pub to_metres: f32,
-    /// Part des personnes trouvées.
-    pub found: f32,
-    /// Écart médian sur le centre de la tête, en pixels.
-    pub head_error: f32,
-    /// Réticule sur la tête : part des images où le modèle le dit.
-    pub head_recall: f32,
-    /// Réticule hors de la tête : part des images où le modèle dit à tort qu'il est dessus.
-    pub head_false: f32,
-    /// Les deux mêmes parts, pour le corps entier.
-    pub body_recall: f32,
-    pub body_false: f32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
