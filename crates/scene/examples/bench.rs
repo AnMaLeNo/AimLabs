@@ -95,9 +95,10 @@ fn main() {
         }
         let sweep = 3.0 * (image as f32 * 0.004).cos();
         let picture = play.step(0.002, Vec2::new(sweep, 0.0), image % 60 == 0);
+        let fired = !picture.shots.is_empty();
         let (prepared, total, _) = shoot(picture);
         if image >= warm_up {
-            spans.push((prepared, total));
+            spans.push((prepared, total, fired));
         }
     }
     let elapsed = start.elapsed();
@@ -117,6 +118,7 @@ fn main() {
     show("processeur", spans.iter().map(|span| span.0).collect());
     show("carte graphique", spans.iter().map(|span| span.1 - span.0).collect());
     show("début → octets", spans.iter().map(|span| span.1).collect());
+    show("… quand un tir part", spans.iter().filter(|span| span.2).map(|span| span.1).collect());
 }
 
 /// Dessine une image et attend les octets de son carré. Rend le temps jusqu'à l'envoi à la carte graphique, le temps
