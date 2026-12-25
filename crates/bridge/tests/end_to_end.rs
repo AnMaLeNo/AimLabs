@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use aimlabs_bridge::wire::{self, FrameHeader, Goodbye, Hello, Kind, PROTOCOL, Thought, Welcome};
+use aimlabs_bridge::wire::{self, FrameHeader, Goodbye, Hello, Kind, PROTOCOL, Side, Thought, Welcome};
 use aimlabs_bridge::{
     Bot, BotCommand, DrawnShape, Encoding, Error, Game, ImageGeometry, Picture, Rules, Server, Tone, Truth, Vision,
     Zone,
@@ -99,7 +99,7 @@ impl Raw {
 
     fn next(&mut self) -> (Kind, Vec<u8>) {
         let mut body = Vec::new();
-        let kind = wire::read_message(&mut self.0, &mut body).unwrap();
+        let kind = wire::read_message(&mut self.0, Side::Game, &mut body).unwrap();
         (kind, body)
     }
 
@@ -547,6 +547,64 @@ fn the_interface_sees_what_the_program_sees() {
         log.len() == 2
     });
     assert_eq!(log, ["une ligne", "et une autre"]);
+}
+
+#[test]
+fn a_slow_program_is_shown_on_the_image_it_looked_at() {
+    let (server, _) = server();
+    let mut game = bot(&server).connect().unwrap();
+    let mut pairs = Vec::new();
+    thread::scope(|scope| {
+        // Il dessine un point qui dit le numéro de l'image.
+        let program = scope.spawn(|| {
+            while let Some(frame) = game.next_frame().unwrap() {
+                thread::sleep(Duration::from_millis(20));
+                let point = DrawnShape::Point { x: frame.id() as f32, y: 0.0, tone: Tone::Seen };
+                game.draw(&frame, [point]).unwrap();
+            }
+        });
+        // Le jeu va bien plus vite que lui : une centaine d'images partent pendant qu'il en regarde une.
+        for id in 1..=4000 {
+            show(&server, id);
+            thread::sleep(Duration::from_micros(100));
+            if id > 1000 && id % 100 == 0 {
+                let seen = server.seen().unwrap();
+                pairs.push((seen.picture().id, seen.shapes));
+            }
+        }
+        server.dismiss();
+        program.join().unwrap();
+    });
+    // L'interface vient de s'ouvrir : le premier dessin a pu être fait sur une image que personne ne gardait.
+    for (id, shapes) in &pairs[5..] {
+        assert!(matches!(shapes[..], [DrawnShape::Point { x, .. }] if x == *id as f32), "{shapes:?} sur l'image {id}");
+    }
+}
+
+#[test]
+fn nothing_a_program_says_can_drive_a_terminal() {
+    let (server, _) = server();
+    let mut raw = Raw::connect(&server);
+    wire::write_json(&mut raw.0, Kind::Hello, &Raw::hello("Essai\u{1b}]52;c;cm0gLXJm\u{7}")).unwrap();
+    let refusal = raw.refusal();
+    assert!(refusal.contains("contrôle") && !refusal.contains('\u{1b}'), "{refusal:?}");
+
+    let mut raw = Raw::enter(&server, "Essai");
+    wire::write_message(&mut raw.0, Kind::Log, "rouge \u{1b}[31m\nfin".as_bytes()).unwrap();
+    let mut log = Vec::new();
+    until("le journal", || {
+        log.extend(server.take_log());
+        log.len() == 2
+    });
+    assert_eq!(log, ["rouge [31m", "fin"]);
+}
+
+#[test]
+fn a_program_that_speaks_for_the_game_is_cut_off_at_once() {
+    let (server, _) = server();
+    let mut raw = Raw::enter(&server, "Essai");
+    raw.0.write_all(&wire::header(Kind::Frame, 64 << 20)).unwrap();
+    assert!(raw.refusal().contains("Frame"));
 }
 
 #[test]

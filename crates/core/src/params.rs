@@ -1,6 +1,8 @@
 //! Les paramètres d'un programme de visée : il les déclare, l'interface les montre, le jeu lui transmet chaque
 //! changement pendant qu'il tourne.
 
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -42,6 +44,17 @@ pub enum ParamValue {
     Toggle(bool),
     Number(f64),
     Choice(String),
+}
+
+/// Comme on l'écrit au terminal, après le nom du réglage et un signe égal.
+impl fmt::Display for ParamValue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Toggle(on) => on.fmt(f),
+            Self::Number(number) => number.fmt(f),
+            Self::Choice(choice) => choice.fmt(f),
+        }
+    }
 }
 
 impl ParamSpec {

@@ -83,12 +83,13 @@ pub(crate) struct ViewUniform {
     pub clip_from_hands: Mat4,
     pub shadow_from_world: Mat4,
     shadow_bounds: Vec4,
-    forward: Vec3,
+    first_ray: Vec3,
     shadow_cell: f32,
-    right: Vec3,
+    across: Vec3,
     fog: f32,
-    up: Vec3,
+    down: Vec3,
     exposure: f32,
+    ground_depth: Vec4,
     eye: Vec4,
     toward_sun: Vec4,
     sun: Vec4,
@@ -141,6 +142,23 @@ impl Camera {
         -center.z > -ball.radius && center.truncate().abs().cmple(edge).all()
     }
 
+    /// Le rayon qui va de l'œil au milieu de l'image, un mètre devant lui, et de là à son bord droit et à son bord haut.
+    fn axes(&self) -> [Vec3; 3] {
+        let Vec2 { x, y } = self.half_field;
+        [self.rotation * Vec3::NEG_Z, self.rotation * Vec3::X * x, self.rotation * Vec3::Y * y]
+    }
+
+    /// La profondeur du sol dans l'image, qui y varie comme un plan : ce qu'elle gagne du milieu au bord droit, puis au bord
+    /// haut, et ce qu'elle vaut au milieu.
+    fn depth_of_ground(&self) -> Vec3 {
+        // L'œil posé par terre le voit par la tranche.
+        if self.eye.y == 0.0 {
+            return Vec3::NEG_Z;
+        }
+        let [forward, right, up] = self.axes();
+        Vec3::new(right.y, up.y, forward.y) * (-NEAR / self.eye.y)
+    }
+
     pub fn clip_from_view(&self) -> Mat4 {
         let Vec2 { x, y } = self.half_field.recip();
         Mat4::from_cols(x * Vec4::X, y * Vec4::Y, -Vec4::W, NEAR * Vec4::Z)
@@ -148,11 +166,13 @@ impl Camera {
 }
 
 impl ViewUniform {
-    /// `stretch` : ce que subissent les bras dans le repère de la vue. `shadows` : la part de la carte des ombres qui revient
-    /// à cette vue, une fois le soleil placé.
-    pub fn new(camera: &Camera, look: &Look, stretch: Mat4, shadows: Shadows) -> Self {
+    /// `tile` : où la vue se dessine. `stretch` : ce que subissent les bras dans son repère. `shadows` : la part de la carte
+    /// des ombres qui lui revient, une fois le soleil placé.
+    pub fn new(camera: &Camera, tile: Tile, look: &Look, stretch: Mat4, shadows: Shadows) -> Self {
         let clip_from_view = camera.clip_from_view();
         let view_from_world = camera.view_from_world();
+        let [forward, right, up] = camera.axes();
+        let (across, down) = (right * 2.0 / tile.width as f32, up * -2.0 / tile.height as f32);
         let toward_sun = look.toward_sun.normalize_or(Vec3::Y);
         // Du dessous vient ce que le sol renvoie du soleil et du ciel, et un peu de ce que renvoient les alentours.
         let ground = (look.ground.light + look.ground.dark) / 2.0;
@@ -162,12 +182,13 @@ impl ViewUniform {
             clip_from_hands: clip_from_view * stretch * view_from_world,
             shadow_from_world: shadows.from_world,
             shadow_bounds: shadows.bounds,
-            forward: camera.rotation * Vec3::NEG_Z,
+            first_ray: forward - right + up - across * tile.x as f32 - down * tile.y as f32,
             shadow_cell: shadows.cell,
-            right: camera.rotation * Vec3::X * camera.half_field.x,
+            across,
             fog: look.fog,
-            up: camera.rotation * Vec3::Y * camera.half_field.y,
+            down,
             exposure: look.exposure,
+            ground_depth: camera.depth_of_ground().extend(0.0),
             eye: camera.eye.extend(0.0),
             toward_sun: toward_sun.extend(0.0),
             sun: look.sun.extend(0.0),

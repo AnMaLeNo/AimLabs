@@ -38,20 +38,22 @@ impl Catalog {
 
         let mut shape = AgentShape::default();
         for part in &agent.body.parts {
-            let geometry = glb.geometry(&pose, part)?;
-            let vertices = geometry.positions.iter().zip(&geometry.carriers);
-            let zones: Vec<Zone> = vertices.map(|(&position, carriers)| anatomy.zone(position, carriers)).collect();
+            let piece = glb.piece(part)?;
+            let positions = pose.place(&piece);
+            let vertices = positions.iter().enumerate();
+            let zones: Vec<Zone> =
+                vertices.map(|(vertex, &position)| anatomy.zone(position, piece.held_by(vertex))).collect();
             if !self.materials.get(&part.material).is_some_and(Material::is_overlay) {
                 let first = shape.positions.len() as u32;
-                for triangle in geometry.triangles {
-                    let [a, b, c] = triangle.map(|index| geometry.positions[index as usize]);
+                for triangle in piece.triangles {
+                    let [a, b, c] = triangle.map(|index| positions[index as usize]);
                     // Une pièce cachée est réduite à un point : ses triangles n'ont pas de surface.
                     if (b - a).cross(c - a) != Vec3::ZERO {
                         shape.triangles.push(triangle.map(|index| first + index));
                         shape.zones.push(majority(triangle.map(|index| zones[index as usize])));
                     }
                 }
-                shape.positions.extend(geometry.positions);
+                shape.positions.extend(positions);
             }
             shape.parts.push(PartZones { mesh: part.mesh, primitive: part.primitive, zones });
         }
@@ -94,7 +96,7 @@ impl Anatomy {
     }
 
     /// La zone d'un sommet : celle des os qui le portent le plus.
-    fn zone(&self, position: Vec3, carriers: &[(usize, f32); 4]) -> Zone {
+    fn zone(&self, position: Vec3, carriers: [(usize, f32); 4]) -> Zone {
         let weight = |zone| -> f32 {
             carriers.iter().filter(|(node, _)| self.zones[*node] == zone).map(|(_, weight)| weight).sum()
         };

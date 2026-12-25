@@ -2,7 +2,7 @@ import { Link } from "react-router";
 
 import { useBenchPlan, useCommand, useLive, useRuns, useSection } from "../../api/hooks";
 import { sections } from "../../api/sections";
-import type { BenchConfig, RunSummary } from "../../api/types";
+import type { BenchConfig, BenchPlayer, RunSummary } from "../../api/types";
 import { benchKey, headlineText, objections, playerName, playerOf } from "../../domain/bench";
 import { duration, plain, plural, roughDuration, when } from "../../domain/format";
 import { type BenchGroup, rankRuns } from "../../domain/ranking";
@@ -30,9 +30,9 @@ function Start({ bench, same, onStarted }: { bench: BenchConfig; same: readonly 
   const { value: rules, set: setRules } = useSection(sections.rules);
   const command = useCommand();
   /** Dans la fenêtre du jeu, lancer une épreuve cache la page aussitôt : c'est le jeu qui en montre le déroulement. */
-  const start = (oracle: boolean) => {
+  const start = (player: BenchPlayer) => {
     onStarted();
-    command.mutate({ do: "startBench", with: { bench, oracle } });
+    command.mutate({ do: "startBench", with: { bench, player } });
   };
 
   const player = playerOf(bench, bot !== null);
@@ -83,11 +83,11 @@ function Start({ bench, same, onStarted }: { bench: BenchConfig; same: readonly 
         icon="play"
         className="mt-4 min-h-[2.75rem] w-full text-lg"
         disabled={!game || refusal !== null || command.isPending || issues.some(({ blocking }) => blocking)}
-        onClick={() => start(false)}
+        onClick={() => start(player)}
       >
         Lancer l’épreuve
       </Button>
-      <Button className="mt-2 w-full" disabled={!game || refusal !== null || command.isPending} onClick={() => start(true)}>
+      <Button className="mt-2 w-full" disabled={!game || refusal !== null || command.isPending} onClick={() => start("oracle")}>
         Mesurer le plafond
       </Button>
       <p className="mt-1.5 text-xs text-ink-3">Le plafond : le jeu passe l’épreuve lui-même, en sachant tout. On ne peut pas faire mieux avec ces réglages.</p>

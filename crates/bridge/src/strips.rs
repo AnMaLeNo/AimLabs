@@ -5,7 +5,7 @@
 
 use std::io::{self, Read, Write};
 
-use crate::wire::{self, FrameHeader, Kind, invalid};
+use crate::wire::{self, FrameHeader, Kind, Side, invalid};
 
 /// Hauteur d'une bande, en lignes. De 16 à 64, la latence mesurée est la même ; au-dessus, elle remonte.
 const ROWS: usize = 64;
@@ -41,7 +41,7 @@ pub(crate) fn write(
 /// Lit les bandes d'une image de cette largeur jusqu'à remplir `pixels`.
 pub(crate) fn read(input: &mut impl Read, width: u16, mut pixels: &mut [u8], scratch: &mut Vec<u8>) -> io::Result<()> {
     while !pixels.is_empty() {
-        let kind = wire::read_message(input, scratch)?;
+        let kind = wire::read_message(input, Side::Game, scratch)?;
         if kind != Kind::Strip {
             return Err(invalid(format!("message {kind:?} au milieu d'une image")));
         }

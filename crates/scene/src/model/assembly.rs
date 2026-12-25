@@ -3,14 +3,14 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-use aimlabs_assets::catalog::{self, Attachment, Catalog, Material, Part};
+use aimlabs_assets::catalog::{self, Catalog, Material, Part};
+use aimlabs_assets::glb::{Glb, Piece, carried};
 use aimlabs_assets::{Error, PartZones};
-use glam::{Affine3A, Vec3, Vec3A};
+use glam::{Affine3A, Vec3};
 
 use super::Nature;
-use super::glb::{Glb, Piece};
 use super::mesh::Mesh;
-use super::rig::{Local, Node, Rig};
+use super::rig::Rig;
 
 pub(crate) struct Assembly<'a> {
     pub rig: Rig,
@@ -65,8 +65,7 @@ pub(crate) fn assemble<'a>(
     }
 
     let wanted = wanted.iter().map(|name| glb.bone(&model.skeleton, name).or_else(|_| glb.node_named(name)));
-    let nodes = hang(glb, model)?;
-    let rig = Rig::new(&nodes, &bones.carriers, &wanted.collect::<Result<Vec<_>, _>>()?);
+    let rig = Rig::new(&glb.joints(model)?, &bones.carriers, &wanted.collect::<Result<Vec<_>, _>>()?);
     Ok(Assembly { rig, mesh, parts, skin })
 }
 
@@ -77,33 +76,6 @@ fn nature(catalog: &Catalog, part: &Part) -> Nature {
         Some(material) if material.is_overlay() => Nature::Layer,
         _ => Nature::Solid,
     }
-}
-
-/// Les nœuds du fichier, chaque pièce accrochée à son os.
-fn hang<'a>(glb: &'a Glb, model: &catalog::Model) -> Result<Vec<Node<'a>>, Error> {
-    let mut children = Vec::new();
-    let mut nodes: Vec<Node> = glb
-        .nodes()
-        .map(|(name, below, local)| {
-            children.push(below);
-            Node { name, above: None, local, animated: false }
-        })
-        .collect();
-    for (node, below) in children.iter().enumerate() {
-        below.iter().for_each(|&child| nodes[child].above = Some(node));
-    }
-    let mut waiting = vec![glb.node_named(&model.skeleton)?];
-    while let Some(node) = waiting.pop() {
-        nodes[node].animated = true;
-        waiting.extend(&children[node]);
-    }
-    for Attachment { node, bone, placement } in &model.attachments {
-        let node = glb.node_named(node)?;
-        nodes[node].above = Some(glb.bone(&model.skeleton, bone)?);
-        let (translation, rotation, scale) = (placement.translation, placement.rotation, placement.scale);
-        nodes[node].local = Local { translation, rotation, scale };
-    }
-    Ok(nodes)
 }
 
 /// Les os qui portent au moins un sommet : une part seulement de ceux du fichier. Les morceaux d'un même squelette se les
@@ -142,17 +114,9 @@ impl Skin {
         self.weights.extend(&piece.weights);
     }
 
-    /// Où sont ses sommets quand ses os sont là : le même calcul que le shader.
+    /// Où sont ses sommets quand ses os sont là.
     pub fn posed(&self, joints: &[Affine3A]) -> Vec<Vec3> {
-        let vertices = self.positions.iter().zip(&self.bones).zip(&self.weights);
-        let posed = vertices.map(|((&position, bones), weights)| {
-            let position = Vec3A::from(position);
-            let carried = bones.iter().zip(weights);
-            carried
-                .map(|(&bone, &weight)| joints[usize::from(bone)].transform_point3a(position) * weight)
-                .sum::<Vec3A>()
-        });
-        posed.map(Vec3::from).collect()
+        carried(&self.positions, &self.bones, &self.weights, joints)
     }
 }
 
@@ -161,6 +125,7 @@ mod tests {
     use aimlabs_assets::Catalog;
 
     use super::*;
+    use crate::model::clip::Clip;
 
     const ASSETS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/ka");
 
@@ -172,7 +137,7 @@ mod tests {
             let shape = catalog.shape(id).unwrap();
             let glb = Glb::open(catalog.path(&agent.body.file)).unwrap();
             let assembly = assemble(&catalog, &glb, &agent.body, &shape.parts, &[]).unwrap();
-            let clip = glb.clip(&agent.neutral).unwrap();
+            let clip = Clip::new(glb.keys(&agent.neutral).unwrap());
             let pose = assembly.rig.pose(&clip, &assembly.rig.bind(&clip), 0.0);
             let posed = assembly.skin.posed(&assembly.rig.carry(&pose));
             assert_eq!(posed.len(), shape.positions.len(), "{id}");

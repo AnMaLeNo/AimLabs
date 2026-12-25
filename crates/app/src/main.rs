@@ -3,6 +3,7 @@
 mod assets;
 mod bench;
 mod bots;
+mod french;
 mod home;
 mod lab;
 mod play;
@@ -11,25 +12,33 @@ mod runs;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use clap::{Args, Parser, Subcommand};
+use clap::{ArgAction, Args, Parser, Subcommand};
 
 use crate::home::Home;
 
 #[derive(Parser)]
 #[command(version, about = "Un FPS dont le vrai jeu est d'écrire sa propre aide à la visée.")]
+#[command(disable_help_flag = true, disable_help_subcommand = true, disable_version_flag = true)]
 struct Cli {
     #[command(flatten)]
     place: Place,
+    /// Montre la version
+    #[arg(short = 'V', long, action = ArgAction::Version)]
+    version: Option<bool>,
     #[command(subcommand)]
     command: Option<Command>,
 }
 
-/// Où sont les choses.
+/// Ce que toute commande accepte, montré après ce qui lui est propre.
 #[derive(Args)]
+#[command(next_display_order = 200)]
 struct Place {
     /// Où garder réglages, résultats, parties et modèles [par défaut : le dossier de données de ta session]
     #[arg(long, global = true, value_name = "DOSSIER")]
     data: Option<PathBuf>,
+    /// Montre cette aide
+    #[arg(short, long, global = true, action = ArgAction::Help)]
+    help: Option<bool>,
 }
 
 #[derive(Subcommand)]
@@ -42,7 +51,7 @@ enum Command {
     Lab(lab::LabArgs),
     /// Liste les résultats gardés, ou montre celui qu'on nomme
     Runs(runs::RunsArgs),
-    /// Crée un programme de visée à partir de l'exemple
+    /// Crée un bot à partir de l'exemple
     NewBot(bots::NewBotArgs),
     /// Télécharge les personnages et les armes qui manquent
     FetchAssets(assets::FetchArgs),
@@ -58,8 +67,7 @@ fn main() -> ExitCode {
         .with_target(false)
         .with_writer(std::io::stderr)
         .init();
-    let cli = Cli::parse();
-    match run(cli) {
+    match run(french::parse()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("aimlabs : {}", explain(&error));

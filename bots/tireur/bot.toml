@@ -1,0 +1,3 @@
+name = "Tireur"
+description = "Ne touche jamais la vue : il tire à l'instant où le réticule passe au milieu de la cible, que ce soit ta main ou elle qui bouge."
+run = ["cargo", "run", "--release", "--quiet", "-p", "tireur"]

@@ -1,8 +1,8 @@
 //! Ce que la carte graphique refuse.
 //!
 //! Bevy arrête de dessiner à la première erreur, pour de bon et sans le dire : l'image se figerait. Une erreur isolée ne
-//! coûte pourtant que son image ; elle est dans le journal. Seules celles qui se répètent, ou qui disent que la carte est
-//! perdue, arrêtent le jeu.
+//! coûte pourtant que son image ; elle est dans le journal. Seules arrêtent le jeu celles qui se répètent, et celles qui
+//! disent que la carte est pleine ou perdue : ce n'est pas la même chose, et on n'y remédie pas de la même façon.
 
 use bevy::app::App;
 use bevy::ecs::resource::Resource;
@@ -19,18 +19,23 @@ const PATIENCE: u32 = 60;
 pub struct Faults(u32);
 
 /// L'erreur de l'image qu'on vient de dessiner.
-#[derive(Resource)]
-struct Fault {
-    lost: bool,
-    description: String,
+#[derive(Debug, Resource)]
+enum Fault {
+    Refused(String),
+    Full,
+    Lost,
 }
 
 impl Faults {
     pub fn watch(app: &mut App) {
         app.insert_resource(RenderErrorHandler(|error, world, _| {
-            let lost = matches!(error.ty, ErrorType::DeviceLost | ErrorType::OutOfMemory);
-            world.insert_resource(Fault { lost, description: error.description.clone() });
-            if lost { RenderErrorPolicy::StopRendering } else { RenderErrorPolicy::Ignore }
+            let (fault, policy) = match error.ty {
+                ErrorType::DeviceLost => (Fault::Lost, RenderErrorPolicy::StopRendering),
+                ErrorType::OutOfMemory => (Fault::Full, RenderErrorPolicy::StopRendering),
+                _ => (Fault::Refused(error.description.clone()), RenderErrorPolicy::Ignore),
+            };
+            world.insert_resource(fault);
+            policy
         }));
     }
 
@@ -41,14 +46,11 @@ impl Faults {
     }
 
     fn count(&mut self, fault: Option<Fault>) -> Result<(), GameError> {
-        let Some(Fault { lost, description }) = fault else {
-            self.0 = 0;
-            return Ok(());
-        };
-        self.0 += 1;
-        match self.0 {
-            _ if lost => Err(GameError::GraphicsLost),
-            PATIENCE.. => Err(GameError::Refused(description)),
+        self.0 = if fault.is_some() { self.0 + 1 } else { 0 };
+        match fault {
+            Some(Fault::Lost) => Err(GameError::GraphicsLost),
+            Some(Fault::Full) => Err(GameError::GraphicsFull),
+            Some(Fault::Refused(why)) if self.0 >= PATIENCE => Err(GameError::Refused(why)),
             _ => Ok(()),
         }
     }
@@ -59,7 +61,7 @@ mod tests {
     use super::*;
 
     fn refused() -> Option<Fault> {
-        Some(Fault { lost: false, description: "un rectangle qui dépasse".into() })
+        Some(Fault::Refused("un rectangle qui dépasse".into()))
     }
 
     #[test]
@@ -78,8 +80,8 @@ mod tests {
     }
 
     #[test]
-    fn a_lost_card_stops_it_at_once() {
-        let fault = Fault { lost: true, description: String::new() };
-        assert!(matches!(Faults::default().count(Some(fault)), Err(GameError::GraphicsLost)));
+    fn a_full_card_is_not_a_lost_one_and_both_stop_it_at_once() {
+        assert!(matches!(Faults::default().count(Some(Fault::Lost)), Err(GameError::GraphicsLost)));
+        assert!(matches!(Faults::default().count(Some(Fault::Full)), Err(GameError::GraphicsFull)));
     }
 }

@@ -111,8 +111,7 @@ impl Bots {
     /// compilation a commencé.
     pub async fn start(&self, id: &str, game: String) -> Result<(), ApiError> {
         let manifest = lock(&self.state).programs.get(id).cloned();
-        let manifest =
-            manifest.ok_or_else(|| ApiError::not_found(format!("Aucun programme ne s'appelle « {id} ».")))?;
+        let manifest = manifest.ok_or_else(|| ApiError::not_found(format!("Aucun bot ne s'appelle « {id} ».")))?;
         let (launched, answer) = oneshot::channel();
         let _ = self.orders.send(Order::Start { bot: Bot { id: id.to_owned(), manifest }, game, launched });
         match answer.await {

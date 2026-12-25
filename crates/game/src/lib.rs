@@ -1,4 +1,4 @@
-//! Le jeu : la boucle, la fenêtre, les entrées, l'image donnée au programme de visée, ce que le joueur voit par-dessus.
+//! Le jeu : la boucle, la fenêtre, les entrées, l'image donnée au bot, ce que le joueur voit par-dessus.
 //! Ce qui décide est dans `aimlabs-core`, ce qui dessine la partie dans `aimlabs-scene`.
 //!
 //! Une image, dans l'ordre : les entrées et les commandes du programme, un pas de simulation, le rendu dans une texture à
@@ -16,11 +16,13 @@ mod window;
 #[cfg(test)]
 mod witness;
 
+use std::collections::BTreeMap;
 use std::io;
 use std::ops::ControlFlow;
 
 use aimlabs_assets::Catalog;
-use aimlabs_core::bench::BenchConfig;
+use aimlabs_core::bench::{BenchConfig, BenchPlayer, Interruption};
+use aimlabs_core::params::ParamValue;
 use aimlabs_core::run::Run;
 use aimlabs_core::settings::Settings;
 use aimlabs_lab::{Lab, Served};
@@ -37,14 +39,13 @@ pub struct GameOptions {
     pub settings: Settings,
     /// Les personnages et les armes.
     pub catalog: Catalog,
-    /// Où les programmes de visée se connectent. Zéro : un port libre.
+    /// Où les bots se connectent. Zéro : un port libre.
     pub bot_port: u16,
     /// Où répond l'interface. Absent : le jeu ne la montre pas.
     pub interface: Option<Served>,
-    /// Un programme de visée à lancer avec le jeu : le nom de son dossier. Le labo l'arrête quand le jeu se ferme.
+    /// Un bot à lancer avec le jeu : le nom de son dossier. Le labo l'arrête quand le jeu se ferme.
     pub bot: Option<String>,
-    /// Une épreuve à passer tout de suite ; le jeu se ferme ensuite. Celle d'un programme de visée l'attend aussi longtemps
-    /// qu'il le faut.
+    /// Une épreuve à passer tout de suite ; le jeu se ferme ensuite.
     pub trial: Option<Trial>,
     /// Apprend les instants de chaque image finie, et ferme le jeu quand il en a vu assez : de quoi le mesurer.
     pub watch: Option<Watch>,
@@ -62,11 +63,15 @@ pub enum Surface {
     },
 }
 
+/// Une épreuve demandée au lancement.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Trial {
     pub bench: BenchConfig,
-    /// Le jeu la passe lui-même : c'est le plafond de l'épreuve.
-    pub oracle: bool,
+    /// Qui la passe. Un bot se fait attendre aussi longtemps qu'il le faut.
+    pub player: BenchPlayer,
+    /// Des réglages imposés au bot qui la passe, quel que soit son nom et où qu'il tourne. Ils ne se gardent pas ; ceux
+    /// qu'on ne cite pas sont ceux que la personne lui a choisis. Un réglage qu'il n'a pas arrête tout.
+    pub params: BTreeMap<String, ParamValue>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -79,20 +84,24 @@ pub enum GameError {
     Graphics(String),
     #[error("la carte graphique refuse les images du jeu : {0}")]
     Refused(String),
+    #[error("la carte graphique est pleine : ferme ce qui l'occupe, ou joue dans une fenêtre plus petite")]
+    GraphicsFull,
     #[error("la carte graphique ne répond plus : relance le jeu, et mets son pilote à jour si cela recommence")]
     GraphicsLost,
     #[error("la fenêtre du jeu n'a pas pu s'ouvrir : {0}")]
     Window(String),
     #[error("le système refuse un fil de plus au jeu : {0}")]
     Thread(io::Error),
-    #[error("le programme de visée ne démarre pas : {0}")]
+    #[error("le bot ne démarre pas : {0}")]
     Bot(String),
     #[error("l'épreuve ne peut pas commencer : {0}")]
     Trial(String),
+    #[error("l'épreuve s'est arrêtée avant d'avoir rien mesuré : {0}")]
+    Unmeasured(Interruption),
 }
 
-/// Joue, jusqu'à ce que la personne quitte ou que l'épreuve demandée soit finie. Rend le résultat de celle-ci, si elle a
-/// mesuré quelque chose.
+/// Joue, jusqu'à ce que la personne quitte ou que l'épreuve demandée soit finie. Rend le résultat de celle-ci ; rien si la
+/// personne y a mis fin avant qu'elle ait rien mesuré.
 ///
 /// À appeler du fil principal : macOS n'ouvre pas de fenêtre ailleurs.
 pub fn run(lab: &Lab, options: GameOptions) -> Result<Option<Run>, GameError> {
@@ -110,7 +119,10 @@ fn next_image(play: &mut Play, engine: &mut Engine) -> Result<Option<Drawn>, Gam
     {
         play.set_shape(figure, shape);
     }
-    play.hear_scene(engine.is_loading(), engine.take_troubles());
+    play.hear_scene(engine.readiness());
     let shown = play.step(engine.size());
+    if play.take_retry() {
+        engine.retry();
+    }
     engine.draw(shown)
 }

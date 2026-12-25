@@ -47,6 +47,7 @@ mod upload;
 // Rien ici ne s'en sert : voir `Cargo.toml`.
 use blake3 as _;
 
+pub use loader::Readiness;
 pub use look::{Ground, Look};
 pub use picture::*;
 pub use plugin::{Canvas, CanvasTexture, HostPlugins, Scene, ScenePlugin, SceneSystems};

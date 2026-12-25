@@ -368,6 +368,8 @@ export function describeStep(step: BenchStep): string {
   switch (step.kind) {
     case "waitingForBot":
       return "En attente du bot";
+    case "loading":
+      return "Chargement des modèles";
     case "settling":
       return "Mise en place";
     case "crossing":

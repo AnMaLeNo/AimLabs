@@ -1,7 +1,7 @@
-// L'écran du joueur : l'image de la partie, telle quelle, puis ce qu'on pose dessus.
+// L'écran du joueur : l'image de la partie, sans les bandes de ses dégradés, puis ce qu'on pose dessus.
 //
-// Tout se fait sur les octets sRGB, sans les convertir : l'image reste intacte au bit près, et les transparences se
-// mélangent comme dans un navigateur.
+// Tout se fait sur les octets sRGB, sans les convertir : ce qui ne change pas reste intact au bit près, et les transparences
+// se mélangent comme dans un navigateur.
 
 @group(0) @binding(0) var game: texture_2d<f32>;
 @group(0) @binding(1) var letters: texture_2d<f32>;
@@ -14,7 +14,56 @@ fn whole_screen(@builtin(vertex_index) corner: u32) -> @builtin(position) vec4<f
 
 @fragment
 fn game_pixel(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
-    return vec4(textureLoad(game, vec2<u32>(at.xy), 0).rgb, 1.0);
+    // Entre deux niveaux, la trame allume le plus haut sur la part des pixels qu'il faut (Jimenez, « interleaved gradient
+    // noise »). Une couleur qui tombe juste ne bouge pas.
+    let screen = fract(52.9829189 * fract(dot(at.xy, vec2(0.06711056, 0.00583715))));
+    let color = unbanded(vec2<i32>(at.xy));
+    let below = floor(color);
+    return vec4((below + select(vec3(0.0), vec3(1.0), color - below > vec3(screen))) / 255.0, 1.0);
+}
+
+// La couleur de ce pixel, en niveaux de 0 à 255 : entre deux niveaux, si c'est là que l'aurait mise un dégradé trop lent pour
+// huit bits, dont on ne voit que les marches. C'est la moyenne de deux voisins opposés, pris de plus en plus loin tant
+// qu'ils ne s'écartent de lui que d'un niveau. Un bord ou un détail arrête tout au premier pas.
+fn unbanded(pixel: vec2<i32>) -> vec3<f32> {
+    let here = levels(pixel);
+    var color = here;
+    var gradual = vec3(true);
+    let size = vec2<i32>(textureDimensions(game));
+    // Au bord de l'image, les deux voisins se rapprochent ensemble : un seul des deux donnerait une autre couleur.
+    let room = min(pixel, size - 1 - pixel);
+    // Les marches sont d'autant plus larges que l'image est grande.
+    var reach = f32(size.y) / 160.0;
+    for (var step = 0u; step < 3u && any(gradual); step++) {
+        // Au hasard d'un pixel à l'autre : à la même distance pour tous, on verrait des marches plus petites.
+        let dice = random(vec3(vec2<u32>(pixel), step));
+        let way = clamp(vec2<i32>(round(vec2(cos(TURN * dice.x), sin(TURN * dice.x)) * reach * dice.y)), -room, room);
+        let one = levels(pixel + way);
+        let other = levels(pixel - way);
+        gradual = gradual & (max(abs(one - here), abs(other - here)) <= vec3(1.0));
+        color = select(color, (one + other) / 2.0, gradual);
+        reach *= 4.0;
+    }
+    return color;
+}
+
+const TURN = 6.2831853;
+
+fn levels(pixel: vec2<i32>) -> vec3<f32> {
+    return round(textureLoad(game, pixel, 0).rgb * 255.0);
+}
+
+// Trois nombres de 0 à 1, toujours les mêmes pour la même graine (Jarzynski et Olano, « Hash Functions for GPU Rendering »).
+fn random(seed: vec3<u32>) -> vec3<f32> {
+    var mixed = seed * 1664525u + 1013904223u;
+    mixed.x += mixed.y * mixed.z;
+    mixed.y += mixed.z * mixed.x;
+    mixed.z += mixed.x * mixed.y;
+    mixed ^= mixed >> vec3(16u);
+    mixed.x += mixed.y * mixed.z;
+    mixed.y += mixed.z * mixed.x;
+    mixed.z += mixed.x * mixed.y;
+    return vec3<f32>(mixed) / 4294967296.0;
 }
 
 struct Shape {

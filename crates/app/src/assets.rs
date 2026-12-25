@@ -9,6 +9,7 @@ use crate::home::Home;
 #[derive(Args)]
 pub struct FetchArgs {
     /// Seulement ceux-là (jett, vandal…) [par défaut : tous]
+    #[arg(value_name = "NOM")]
     names: Vec<String>,
 }
 
