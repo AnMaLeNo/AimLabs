@@ -95,7 +95,8 @@ function DelayTable({ cases }: { cases: readonly CaseSummary[] }) {
   const x = linear(domain, [6, Math.max(7, width - 18)]);
   return (
     <div className="mb-5 overflow-x-auto">
-      <table className="tabular w-full min-w-[46rem] text-sm">
+      {/* Trop étroit pour tout montrer, le dessin garde sa place et ce sont les comptes qui se cherchent en faisant défiler. */}
+      <table className="tabular w-full min-w-[50.5rem] text-sm">
         <thead>
           <tr className="border-b border-line-strong align-bottom text-ink-2">
             <th scope="col" className="w-[14rem] py-1 text-left font-[520]">
