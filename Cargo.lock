@@ -61,14 +61,18 @@ name = "aimlabs"
 version = "0.1.0"
 dependencies = [
  "aimlabs-assets",
+ "aimlabs-bridge",
  "aimlabs-core",
+ "aimlabs-game",
  "aimlabs-lab",
  "anyhow",
  "clap",
  "ctrlc",
  "directories",
+ "serde",
  "serde_json",
  "tempfile",
+ "toml",
  "tracing",
  "tracing-subscriber",
 ]
