@@ -35,6 +35,9 @@ pub(crate) struct Shot<'a> {
     pub figures: &'a [Figure],
     pub walls: &'a [Wall],
     pub hands: Option<&'a Hands>,
+    /// La tangente du demi-champ vertical de l'écran entier, dont dépend la place des bras : le studio n'en montre que le
+    /// milieu.
+    pub screen: f32,
     /// Combien de coups ont précédé celui en cours : un couteau en enchaîne plusieurs différents.
     pub strikes: usize,
     /// Où poser quelles armes.
@@ -138,7 +141,7 @@ impl Cast {
         }
 
         let shadow_map = Shadows::fit(shot.look.toward_sun, &casters, shadows, map);
-        let stretch = hands::stretch(shot.camera.half_field.y);
+        let stretch = hands::stretch(shot.screen);
         frame.views.push(View {
             uniform: ViewUniform::new(&shot.camera, shot.look, stretch, shadow_map),
             tile,
@@ -158,7 +161,8 @@ impl Cast {
         let (arms, weapon) = arms.zip(weapon)?;
         let names = (hands.agent.clone(), hands.weapon.clone());
         let grip = self.grips.entry(names).or_insert_with(|| Grip::new(arms, weapon));
-        Some(grip.pose(hands.gesture, (shot.now - hands.since).max(0.0) as f32, shot.strikes, &shot.camera))
+        let since = (shot.now - hands.since).max(0.0) as f32;
+        Some(grip.pose(hands.gesture, since, shot.strikes, &shot.camera, shot.screen))
     }
 }
 

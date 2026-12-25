@@ -67,6 +67,7 @@ impl Stage {
             figures: &picture.figures,
             walls: &picture.walls,
             hands: picture.hands.as_ref(),
+            screen: half_height,
             strikes: self.strikes.follow(picture.hands.as_ref()),
             props: if picture.stage == Terrain::Showcase { self.laid_weapons() } else { Vec::new() },
             look: &self.look,

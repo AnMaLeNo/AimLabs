@@ -16,12 +16,12 @@ use crate::render::frame::Camera;
 const SHRINK: f32 = 0.1;
 
 /// Ce que subissent les bras dans le repère de la vue pour paraître filmés avec leur propre champ. `half_height` : la
-/// tangente du demi-champ vertical de la vue.
+/// tangente du demi-champ vertical de l'écran.
 pub(crate) fn stretch(half_height: f32) -> Mat4 {
     Mat4::from_scale(Vec3::new(widening(half_height), widening(half_height), 1.0) * SHRINK)
 }
 
-/// De combien un point des bras s'écarte du milieu de l'image en passant de leur champ à celui de la vue.
+/// De combien un point des bras s'écarte du milieu de l'image en passant de leur champ à celui de l'écran.
 fn widening(half_height: f32) -> f32 {
     half_height / (FIELD_OF_VIEW.to_radians() / 2.0).tan()
 }
@@ -48,8 +48,8 @@ impl Grip {
         Self { arms, weapon, bindings }
     }
 
-    /// Les mains `since` secondes après le début de ce geste.
-    pub fn pose(&self, gesture: Gesture, since: f32, strikes: usize, camera: &Camera) -> Pose {
+    /// Les mains `since` secondes après le début de ce geste. `half_height` : voir [`stretch`].
+    pub fn pose(&self, gesture: Gesture, since: f32, strikes: usize, camera: &Camera, half_height: f32) -> Pose {
         let Self { arms, weapon, bindings } = self;
         let (index, seconds) = weapon.gestures.playing(gesture, since, strikes);
         let gesture = &weapon.gestures.all()[index];
@@ -65,7 +65,7 @@ impl Grip {
         let pose = gesture.weapon.pose(&weapon.model.rig, seconds * gesture.motion.weapon.speed);
         let muzzle = weapon.muzzle.map(|muzzle| {
             let seen = eye.inverse().transform_point3((weapon_placement * pose.node(muzzle)).translation.into());
-            let wide = widening(camera.half_field.y);
+            let wide = widening(half_height);
             eye.transform_point3(seen * Vec3::new(wide, wide, 1.0))
         });
         let weapon_joints = weapon.model.rig.carry(&pose);

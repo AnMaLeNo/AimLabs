@@ -8,6 +8,7 @@ use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use aimlabs_assets::Catalog;
 use aimlabs_core::hit::Zone;
 use aimlabs_core::sim::Wall;
+use aimlabs_core::view::VERTICAL_FOV_DEGREES;
 use glam::{EulerRot, Quat, Vec2, Vec3};
 use rayon::prelude::*;
 use wgpu::{BufferUsages, TextureUsages};
@@ -23,8 +24,8 @@ use crate::render::{COLOR, Layouts, OUTPUT, Renderer, ZONES};
 /// Combien de scènes se dessinent d'un coup, au plus, et le côté de l'image qui les réunit, au plus.
 const MOST_SCENES: u32 = 64;
 const LARGEST: u32 = 4096;
-/// La part de la carte des ombres qui revient à chaque scène.
-const SHADOWS: u32 = 512;
+/// Le côté de la part de la carte des ombres qui revient à chaque scène : aussi fine que celle du jeu.
+const SHADOWS: u32 = 1024;
 /// Pendant que la carte graphique dessine un lot, le processeur range le précédent.
 const IN_FLIGHT: usize = 2;
 
@@ -41,7 +42,7 @@ pub struct StudioScene {
     pub focal: f32,
     pub figures: Vec<Figure>,
     pub walls: Vec<Wall>,
-    /// Les bras et l'arme du joueur, s'ils doivent se voir comme en jeu.
+    /// Les bras et l'arme du joueur, là où ils passent dans le milieu de l'écran.
     pub hands: Option<Hands>,
     pub look: Look,
 }
@@ -177,6 +178,7 @@ impl Studio {
                 figures: &scene.figures,
                 walls: &scene.walls,
                 hands: scene.hands.as_ref(),
+                screen: (VERTICAL_FOV_DEGREES.to_radians() / 2.0).tan(),
                 strikes: 0,
                 props: Vec::new(),
                 look: &scene.look,
