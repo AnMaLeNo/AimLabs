@@ -109,7 +109,11 @@ pub fn run(home: &Home, args: BenchArgs) -> anyhow::Result<()> {
     let catalog = Catalog::open(home.assets())?;
     for (kind, name, known) in [
         ("personnage", &target, catalog.agents.keys().collect::<Vec<_>>()),
-        ("arme", &weapon, catalog.weapons.iter().filter(|(_, weapon)| weapon.held.is_some()).map(|(slug, _)| slug).collect()),
+        (
+            "arme",
+            &weapon,
+            catalog.weapons.iter().filter(|(_, weapon)| weapon.held.is_some()).map(|(slug, _)| slug).collect(),
+        ),
     ] {
         if let Some(name) = name.as_ref().filter(|name| !known.contains(name)) {
             bail!("aucun {kind} ne s'appelle {name} ; il y a {}", join(&known));
@@ -135,7 +139,7 @@ pub fn run(home: &Home, args: BenchArgs) -> anyhow::Result<()> {
             surface,
             settings,
             catalog,
-            bot_port: if remote || bot.is_none() { aimlabs_bridge::DEFAULT_PORT } else { 0 },
+            bot_port: if remote || bot.is_none() { aimlabs_bridge::wire::DEFAULT_PORT } else { 0 },
             interface: None,
             bot,
             trial: Some(Trial { bench, oracle: ceiling }),
@@ -277,7 +281,8 @@ mod tests {
 
     #[test]
     fn a_fixed_speed_replaces_the_search_for_the_limit() {
-        let args = CrossingArgs { success: None, speed: Some(12.0), passes: None, distances: vec![10.0], heights: vec![] };
+        let args =
+            CrossingArgs { success: None, speed: Some(12.0), passes: None, distances: vec![10.0], heights: vec![] };
         let BenchConfig::Crossing(config) = config(Bench::Crossing(args), None, Some("vandal".into())) else {
             panic!("ce n'est pas une traversée");
         };

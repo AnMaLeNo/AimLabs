@@ -17,13 +17,13 @@ pub struct PlayArgs {
     #[arg(long, default_value_t = DEFAULT_PORT)]
     port: u16,
     /// Port où les programmes de visée se connectent
-    #[arg(long, default_value_t = aimlabs_bridge::DEFAULT_PORT)]
+    #[arg(long, default_value_t = aimlabs_bridge::wire::DEFAULT_PORT)]
     bot_port: u16,
 }
 
 impl Default for PlayArgs {
     fn default() -> Self {
-        Self { bot: None, port: DEFAULT_PORT, bot_port: aimlabs_bridge::DEFAULT_PORT }
+        Self { bot: None, port: DEFAULT_PORT, bot_port: aimlabs_bridge::wire::DEFAULT_PORT }
     }
 }
 

@@ -159,7 +159,7 @@ pub enum CrossingSpeeds {
 
 impl CrossingSpeeds {
     /// Passages par distance et par hauteur.
-    pub(crate) fn passes(&self) -> u32 {
+    pub fn passes(&self) -> u32 {
         match self {
             Self::Limit { passes, .. } | Self::Fixed { passes, .. } => *passes,
         }

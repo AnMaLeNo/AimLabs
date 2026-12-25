@@ -1,6 +1,8 @@
 //! Les résultats, au terminal.
 
-use aimlabs_core::bench::{BenchConfig, BenchResult, CrossingSeries, CrossingSpeeds, Headline, HeadlineUnit};
+use aimlabs_core::bench::{
+    AimHeight, BenchConfig, BenchResult, Case, CrossingSeries, CrossingSpeeds, Headline, HeadlineUnit,
+};
 use aimlabs_core::run::{PlayerSummary, Run, RunSummary};
 use anyhow::Context;
 use clap::Args;
@@ -67,7 +69,7 @@ pub fn print(run: &Run) {
                 let succeeded = trials.iter().filter(|trial| trial.success).count();
                 let delay = median(trials.iter().filter_map(|trial| trial.on_to_hit_ms));
                 let delay = delay.map_or(String::new(), |ms| format!(", {ms:.1} ms après que le réticule est dessus"));
-                println!("  {case:?} : {succeeded} sur {}{delay}", trials.len());
+                println!("  {} : {succeeded} sur {}{delay}", case_name(case), trials.len());
             }
         }
         BenchResult::Aim(result) => {
@@ -93,7 +95,7 @@ fn print_series(series: &CrossingSeries) {
     let limit = limit.map_or(String::new(), |limit| {
         format!("limite {:.1} m/s (entre {:.1} et {:.1}), ", limit.value, limit.low, limit.high)
     });
-    println!("  {distance} m, {height:?} : {limit}{succeeded} réussis sur {}", passes.len());
+    println!("  {distance} m, {} : {limit}{succeeded} réussis sur {}", height_name(*height), passes.len());
 }
 
 fn figure(headline: &Headline) -> String {
@@ -119,6 +121,32 @@ fn player_name(player: &PlayerSummary) -> &str {
         PlayerSummary::Human => "à la souris",
         PlayerSummary::Bot { name, .. } => name,
         PlayerSummary::Oracle => "le plafond",
+    }
+}
+
+fn height_name(height: AimHeight) -> &'static str {
+    match height {
+        AimHeight::Head => "tête",
+        AimHeight::Chest => "poitrine",
+        AimHeight::Pelvis => "bassin",
+        AimHeight::Knees => "genoux",
+        AimHeight::Feet => "pieds",
+    }
+}
+
+/// Les noms de l'interface (`CASE_TEXTS`, dans `web/src/domain/bench.ts`).
+fn case_name(case: Case) -> &'static str {
+    match case {
+        Case::FlickSide => "Apparition de côté",
+        Case::PeekHeld => "Sortie de mur attendue",
+        Case::CrossHeld => "Passage gardé",
+        Case::PeekOtherFar => "Sortie de mur, quelqu'un au loin",
+        Case::PeekOtherNear => "Sortie de mur, quelqu'un à côté",
+        Case::Sweep => "Balayage régulier",
+        Case::SweepRamp => "Balayage qui change d'allure",
+        Case::FlickThrough => "Coup de souris qui traverse",
+        Case::PeekFar => "Sortie de mur à 30 m",
+        Case::FlickFar => "Apparition de côté à 30 m",
     }
 }
 

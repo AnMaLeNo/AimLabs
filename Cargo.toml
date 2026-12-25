@@ -45,5 +45,5 @@ debug = "line-tables-only"
 opt-level = 3
 
 [profile.release]
-debug = "line-tables-only"
 lto = "thin"
+strip = true
