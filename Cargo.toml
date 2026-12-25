@@ -9,6 +9,7 @@ rust-version = "1.93"
 publish = false
 
 [workspace.dependencies]
+aimlabs-assets = { path = "crates/assets" }
 aimlabs-core = { path = "crates/core" }
 aimlabs-bridge = { path = "crates/bridge" }
 aimlabs-lab = { path = "crates/lab" }
