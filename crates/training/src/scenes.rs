@@ -118,7 +118,7 @@ impl World {
         for person in &mut set.people {
             dice.hurt(person);
         }
-        let [from, to] = if dice.chance(0.4) { REDUCED } else { SCREENS };
+        let [from, to] = if dice.chance(0.5) { REDUCED } else { SCREENS };
         let lines = dice.spread(from, to) as u32;
         let focal = focal(lines);
         // Un programme de visée peut demander tout l'écran, et pas seulement les abords du réticule.
@@ -139,9 +139,8 @@ impl World {
             None => [dice.between(-PI, PI), dice.between(-0.6, 0.4)],
         };
         let look = if dice.chance(0.4) { Look::default() } else { dice.look() };
-        // Les gestes qui amènent les bras du joueur au milieu de l'écran : il ne faut pas les prendre pour quelqu'un.
-        let gestures =
-            [Gesture::Idle, Gesture::Fire, Gesture::Reload, Gesture::Reload, Gesture::Equip, Gesture::Inspect];
+        // Les mains au repos sont ce qu'on voit le plus ; leurs gestes les amènent au milieu de l'écran.
+        let gestures = [Gesture::Idle, Gesture::Idle, Gesture::Fire, Gesture::Reload, Gesture::Equip, Gesture::Inspect];
         let gestures = if dice.chance(0.8) { &gestures[..] } else { &[] };
         StudioScene { center, ..self.shoot(dice, set, focal, [yaw, pitch], gestures, look) }
     }
@@ -280,7 +279,9 @@ impl World {
         let weapon = dice.pick(&self.weapons);
         let hands = (!gestures.is_empty()).then(|| self.hands(dice, now, weapon, gestures));
         let Set { eye, walls, people: figures, .. } = set;
-        StudioScene { now, eye, yaw, pitch, focal, center: Vec2::ZERO, figures, walls, hands, look }
+        // Un couteau en enchaîne trois différents.
+        let strikes = dice.below(3) as usize;
+        StudioScene { now, eye, yaw, pitch, focal, center: Vec2::ZERO, figures, walls, hands, strikes, look }
     }
 
     /// Les bras d'un des personnages, à un instant quelconque d'un de ces gestes.
@@ -367,11 +368,11 @@ impl Dice {
     }
 
     /// Où mettre une image de `side` pixels dans le plus grand carré d'un écran de `lines` lignes : le milieu de l'une, en
-    /// pixels depuis celui de l'autre. Une fois sur deux en bas à droite, là où sont les mains.
+    /// pixels depuis celui de l'autre. Le plus souvent en bas, et plutôt à droite : là où sont les mains.
     fn place_on_screen(&mut self, lines: u32, side: u32) -> Vec2 {
         let reach = lines.saturating_sub(side) as f32 / 2.0;
-        let first = if self.chance(0.5) { 0.0 } else { -1.0 };
-        Vec2::new(self.between(first, 1.0), self.between(first, 1.0)) * reach
+        let [left, top] = [0.4, 0.7].map(|share| if self.chance(share) { 0.0 } else { -1.0 });
+        Vec2::new(self.between(left, 1.0), self.between(top, 1.0)) * reach
     }
 
     /// Ce qui arrive à une cible sur laquelle on tire : elle rougit un instant, ou elle tombe.

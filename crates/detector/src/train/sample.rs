@@ -11,7 +11,7 @@ pub struct Sample {
     pub(super) distances: Vec<f32>,
 }
 
-/// Ce que montre un point de l'image : rien (le décor), le corps de quelqu'un, ou sa tête.
+/// Ce que montre un point de l'image : rien (le décor), le corps de quelqu'un, sa tête, ou les mains du joueur.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[repr(transparent)]
 pub struct Mark(u8);
@@ -81,6 +81,8 @@ impl AsRef<Sample> for Sample {
 
 impl Mark {
     pub const NOTHING: Self = Self(0);
+    /// Les mains du joueur, ou l'arme qu'elles tiennent. Ce n'est personne, mais cela y ressemble : l'apprentissage y insiste.
+    pub const HANDS: Self = Self(u8::MAX);
 
     /// Le corps de la personne numéro `person`, bras compris.
     pub const fn body(person: u8) -> Self {
@@ -92,7 +94,7 @@ impl Mark {
     }
 
     pub fn person(self) -> Option<usize> {
-        self.0.checked_sub(1).map(|code| usize::from(code / 2))
+        self.0.checked_sub(1).filter(|_| self != Self::HANDS).map(|code| usize::from(code / 2))
     }
 
     pub fn is_head(self) -> bool {

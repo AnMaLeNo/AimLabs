@@ -45,6 +45,7 @@ fn main() {
             figures: figures.collect(),
             walls: vec![wall; index % 2],
             hands: None,
+            strikes: 0,
             look: Look::default(),
         }
     };

@@ -42,8 +42,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     for (name, figures, walls) in scenes {
         // Le réticule à hauteur de poitrine, un peu à côté.
         let (yaw, pitch) = angles_of(figures[0].position + Vec3::new(0.15, 1.4, 0.0) - eye);
-        let (now, focal, look) = (0.0, focal(1440), Look::default());
-        let scene = StudioScene { now, eye, yaw, pitch, focal, center: Vec2::ZERO, figures, walls, hands: None, look };
+        let (now, focal, center, look) = (0.0, focal(1440), Vec2::ZERO, Look::default());
+        let scene = StudioScene { now, eye, yaw, pitch, focal, center, figures, walls, hands: None, strikes: 0, look };
         let image = studio.render(std::slice::from_ref(&scene))?.remove(0);
         for (number, figure) in scene.figures.iter().enumerate() {
             let pixels = (0..image.zones.len()).filter(|pixel| image.at(*pixel) == Some((Zone::Head, number)));

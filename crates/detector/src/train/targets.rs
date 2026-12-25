@@ -3,6 +3,7 @@
 //! Chaque personne compte autant qu'une autre, qu'elle couvre dix pixels ou dix mille : sans cela, l'apprentissage ne
 //! verrait pas les têtes de trois pixels, qui sont les plus difficiles.
 
+use super::sample::Mark;
 use super::view::View;
 use crate::maps::{CELL, PITCH, POINTS, VOTE_UNIT};
 
@@ -29,6 +30,11 @@ pub(super) const FIELDS: usize = 15;
 /// L'importance de tout ce qui n'est pas quelqu'un, à côté de celle d'une personne, qui vaut 1. Trop faible, le réseau voit
 /// quelqu'un dès qu'il hésite, sur les bras du joueur par exemple ; trop forte, il ne voit plus ceux qui sont loin.
 const SCENERY_SHARE: f32 = 4.0;
+/// En plus de leur part du décor, celle des mains du joueur et de son arme. Noyés dans le décor, les gants passaient pour
+/// quelqu'un.
+const HANDS_SHARE: f32 = 2.0;
+/// Un bout de doigt au bord de l'image ne pèse pas autant que des mains entières : les cases qu'il faut pour cela.
+const WHOLE_HANDS: f32 = 32.0;
 
 /// Quelqu'un dont on voit moins que cela, en pixels, n'a pas à être trouvé.
 pub(super) const LEAST_BODY: f32 = 4.0;
@@ -157,6 +163,7 @@ pub(super) fn write(view: View, masks: &mut [u8], fields: &mut [f32]) {
     let people = visible(view);
     write_masks(view, grid, masks);
     write_focus(&people, grid, fields);
+    write_hands(view, grid, fields);
     write_anchors(&people, grid, fields);
     write_votes(view, &people, grid, fields);
 }
@@ -165,7 +172,7 @@ pub(super) fn write(view: View, masks: &mut [u8], fields: &mut [f32]) {
 pub(super) fn write_masks(view: View, grid: usize, masks: &mut [u8]) {
     let step = PITCH * view.density();
     for y in 0..grid * POINTS {
-        for run in view.row(y * step) {
+        for run in view.row(y * step).filter(|run| run.mark.person().is_some()) {
             for x in usize::from(run.from).div_ceil(step)..usize::from(run.to).div_ceil(step) {
                 let plane = y % POINTS * POINTS + x % POINTS;
                 let cell = y / POINTS * grid + x / POINTS;
@@ -202,6 +209,23 @@ fn write_focus(people: &[Visible], grid: usize, fields: &mut [f32]) {
             let head = [x - half_width, y - half_height, x + half_width, y + half_height];
             focus(1, head, [half_width + CELL as f32, half_height + CELL as f32], 1.0);
         }
+    }
+}
+
+/// Insiste sur les cases où l'on voit les mains du joueur.
+fn write_hands(view: View, grid: usize, fields: &mut [f32]) {
+    let area = grid * grid;
+    let side = CELL * view.density();
+    let mut covered = vec![false; area];
+    for y in 0..grid * side {
+        for run in view.row(y).filter(|run| run.mark == Mark::HANDS) {
+            covered[y / side * grid..][usize::from(run.from) / side..usize::from(run.to).div_ceil(side)].fill(true);
+        }
+    }
+    let count = covered.iter().filter(|covered| **covered).count() as f32;
+    for plane in fields[FOCUS * area..(FOCUS + 2) * area].chunks_exact_mut(area) {
+        let covered = plane.iter_mut().zip(&covered).filter(|(_, covered)| **covered);
+        covered.for_each(|(focus, _)| *focus += HANDS_SHARE / count.max(WHOLE_HANDS));
     }
 }
 
@@ -306,7 +330,7 @@ mod tests {
     use crate::decode::Decoder;
     use crate::maps::{self, Maps, PLANES};
     use crate::seen::Person;
-    use crate::train::{Mark, Sample, Score};
+    use crate::train::{Sample, Score};
 
     const SIDE: usize = 96;
     const DENSITY: usize = 4;
@@ -422,6 +446,25 @@ mod tests {
             let middle = grid * POINTS / 2;
             let plane = POINTS * POINTS + middle % POINTS * POINTS + middle % POINTS;
             assert_eq!(masks[(plane * grid + middle / POINTS) * grid + middle / POINTS], expected);
+        }
+    }
+
+    #[test]
+    fn the_hands_are_nobody_and_weigh_more_than_the_scenery() {
+        // Les mains couvrent douze cases sur huit.
+        let points = SIDE * DENSITY;
+        let on_hands = |index: usize| index % points >= 48 * DENSITY && index / points >= 64 * DENSITY;
+        let mark = |index: usize| if on_hands(index) { Mark::HANDS } else { Mark::NOTHING };
+        let marks: Vec<Mark> = (0..points * points).map(mark).collect();
+        let sample = Sample::new(SIDE, vec![0; 3 * SIDE * SIDE], &marks, vec![]);
+        let view = View::centered(&sample, SIDE);
+        assert!(visible(view).is_empty());
+        let (masks, fields) = answers(view);
+        assert!(masks.iter().all(|mask| *mask == 0));
+        let area = (SIDE / CELL).pow(2);
+        for plane in fields[FOCUS * area..(FOCUS + 2) * area].chunks_exact(area) {
+            assert!((plane.iter().sum::<f32>() - SCENERY_SHARE - HANDS_SHARE).abs() < 1e-3);
+            assert!(plane[area - 1] > 2.0 * plane[0]);
         }
     }
 

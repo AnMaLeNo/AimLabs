@@ -101,6 +101,7 @@ fn mark(scene: &StudioScene, image: &StudioImage, pixel: usize) -> Mark {
         Some((_, figure)) if is_down(&scene.figures[figure]) => Mark::NOTHING,
         Some((Zone::Head, figure)) => Mark::head(figure as u8),
         Some((_, figure)) => Mark::body(figure as u8),
+        None if image.shows_hands(pixel) => Mark::HANDS,
         None => Mark::NOTHING,
     }
 }
