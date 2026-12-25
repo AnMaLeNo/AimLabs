@@ -8,7 +8,7 @@ Un programme de visée (un *bot*) reçoit les images du jeu et lui répond par d
 
 ## En écrire un
 
-Copie `debutant/` sous un autre nom, change ce nom dans son `Cargo.toml` et son `bot.toml`, puis réécris `src/main.rs`. Le squelette :
+`cargo run --release -- new-bot mon-bot` copie `debutant/` sous ce nom. Il ne reste qu'à réécrire `src/main.rs`, et la phrase de `bot.toml` qui le décrit. Le squelette :
 
 ```rust
 use aimlabs_bridge::{Bot, Result, Vision};

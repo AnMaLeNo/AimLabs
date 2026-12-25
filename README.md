@@ -8,14 +8,16 @@ Tout est en Rust, sauf l'interface, en React et TypeScript.
 
 ## Lancer
 
-Il faut [Rust](https://rustup.rs) et [Node 22](https://nodejs.org) (pour construire l'interface une fois).
+Il faut [Rust](https://rustup.rs) et [Node 22](https://nodejs.org), qui sert à construire l'interface (à refaire quand `web/` change).
 
 ```sh
 npm --prefix web ci && npm --prefix web run build
 cargo run --release
 ```
 
-**En jeu** : `ZQSD` (les touches se choisissent par leur place, pas leur lettre) pour marcher, `Maj` pour courir, `Espace` pour sauter, clic gauche pour tirer, `R` recharger, `F` inspecter l'arme, `T` remettre les cibles. `Verr. Maj` arme le bot, `Alt` l'arme tant qu'on la tient. **`Échap` ouvre l'interface** : dans la fenêtre du jeu sur macOS et Windows, dans le navigateur sous Linux.
+Le jeu s'ouvre sur son interface : c'est là qu'on choisit le terrain, l'arme, le personnage et le bot. « Reprendre » lance la partie.
+
+**En jeu** : `ZQSD` (les touches se choisissent par leur place, pas leur lettre) pour marcher, `Maj` pour courir, `Espace` pour sauter, clic gauche pour tirer, `R` recharger, `F` inspecter l'arme, `T` revenir au départ et relever les cibles. `Verr. Maj` arme le bot, `Alt` l'arme tant qu'on la tient. **`Échap` ouvre l'interface** : dans la fenêtre du jeu sur macOS et Windows, dans le navigateur sous Linux.
 
 L'interface est aussi sur <http://127.0.0.1:4646>, pour la garder ouverte sur un second écran. Pour l'ouvrir d'une autre machine ou d'un téléphone : Réglages, « Depuis une autre machine ».
 
@@ -25,7 +27,15 @@ L'interface est aussi sur <http://127.0.0.1:4646>, pour la garder ouverte sur un
 cargo run --release -- new-bot mon-bot
 ```
 
-copie l'exemple `bots/debutant` sous ce nom : 40 lignes à lire, puis à réécrire. Il apparaît dans l'interface, qui le compile et le lance. Le guide est dans [`bots/README.md`](bots/README.md).
+copie l'exemple `bots/debutant` sous ce nom : 40 lignes à lire, puis à réécrire. Il apparaît dans l'interface, qui le compile et le lance. Le guide est dans [`bots/README.md`](bots/README.md), avec la marche à suivre pour un autre langage que Rust.
+
+| Bot livré | Ce qu'il fait |
+|---|---|
+| `debutant` | Trouve les têtes sans réseau de neurones. L'exemple à lire. Il vise, et ne tire que si on allume « Tirer » |
+| `tireur` | Ne touche pas à la vue : tire à l'instant exact où le réticule sera sur la cible |
+| `viseur` | Amène le réticule sur la cible la plus proche et l'y garde |
+
+Les deux derniers se servent du détecteur, le réseau de neurones du jeu. Sous Linux et Windows, il lui faut une carte NVIDIA pour aller vite, et sa première compilation prend une dizaine de minutes ; sur un Mac, il tourne sur le Neural Engine.
 
 ## Le mesurer
 
@@ -53,7 +63,7 @@ Dans les Réglages, autorise les programmes d'une autre machine ; l'interface do
 cargo run --release -p debutant -- --game 192.168.1.10
 ```
 
-Le même programme marche des deux façons, sans rien y changer. Les images voyagent sans perte.
+Le même programme marche des deux façons, sans rien y changer. Les images voyagent sans perte. Un câble vaut mieux que le Wi-Fi. La première fois, macOS demande s'il peut accéder au réseau local : sans cela, le bot ne trouve pas le jeu.
 
 ## Où est quoi
 
@@ -70,4 +80,4 @@ Réglages, résultats, parties enregistrées et modèles entraînés sont dans l
 
 ## Les modèles 3D
 
-Personnages et armes viennent de [Kingdom Archives](https://kingdomarchives.com/models) et appartiennent à Riot Games ; projet non commercial. `cargo run --release -- fetch-assets` télécharge ceux qui manquent. Voir [`assets/README.md`](assets/README.md).
+Personnages et armes viennent de [Kingdom Archives](https://kingdomarchives.com/models) et appartiennent à Riot Games ; projet non commercial. `cargo run --release -- fetch-assets` télécharge ceux qui manquent, personnages sortis depuis compris. Voir [`assets/README.md`](assets/README.md).

@@ -114,15 +114,15 @@ pub fn run(home: &Home, args: BenchArgs) -> anyhow::Result<()> {
     let How { bot, ceiling, param, view, window, target, weapon, remote, json } = args.how;
     let catalog = Catalog::open(home.assets())?;
     for (kind, name, known) in [
-        ("personnage", &target, catalog.agents.keys().collect::<Vec<_>>()),
+        ("un personnage", &target, catalog.agents.keys().collect::<Vec<_>>()),
         (
-            "arme",
+            "une arme",
             &weapon,
             catalog.weapons.iter().filter(|(_, weapon)| weapon.held.is_some()).map(|(slug, _)| slug).collect(),
         ),
     ] {
         if let Some(name) = name.as_ref().filter(|name| !known.contains(name)) {
-            bail!("aucun {kind} ne s'appelle {name} ; il y a {}", join(&known));
+            bail!("« {name} » n'est pas {kind} du jeu ; il y a {}", join(&known));
         }
     }
     let bench = config(args.bench, target, weapon);
