@@ -233,6 +233,7 @@ fn the_studio_draws_any_part_of_what_the_player_sees() {
         figures: picture.figures.clone(),
         walls: picture.walls.clone(),
         hands: picture.hands.clone(),
+        strikes: 0,
         look: Look::default(),
     });
     let images = Studio::open(catalog, SIDE).unwrap().render(&scenes).unwrap();
@@ -285,6 +286,7 @@ fn who_moves_is_touched_where_he_is_drawn() {
             figures,
             walls: Vec::new(),
             hands: None,
+            strikes: 0,
             look: Look::default(),
         };
         let image = &studio.render(&[scene]).unwrap()[0];

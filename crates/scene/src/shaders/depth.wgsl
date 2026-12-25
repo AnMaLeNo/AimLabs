@@ -53,7 +53,13 @@ fn hands_zone_vertex(shape: Shape) -> @builtin(position) vec4f {
     return view.clip_from_hands * standing(shape, instances[shape.instance]);
 }
 
-// Le décor et les mains ne sont à personne.
+// Ils ne sont à aucun personnage, mais le détecteur doit apprendre à ne pas les prendre pour quelqu'un : `HANDS` dans `mesh.rs`.
+@fragment
+fn hands_zone_fragment() -> @location(0) vec2u {
+    return vec2u(4u, 0u);
+}
+
+// Le décor n'est à personne.
 @fragment
 fn nobody_fragment() -> @location(0) vec2u {
     return vec2u(0u, 0u);

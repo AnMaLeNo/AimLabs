@@ -27,6 +27,9 @@ pub(crate) struct SurfaceVertex {
     pub color_uv: Vec2,
 }
 
+/// Le numéro des mains du joueur et de son arme dans les images du studio, à la suite de ceux de [`zone_code`].
+pub(crate) const HANDS: u8 = 4;
+
 /// Le numéro d'une zone dans les images du studio ; zéro, c'est le décor.
 pub(crate) fn zone_code(zone: Zone) -> u8 {
     match zone {

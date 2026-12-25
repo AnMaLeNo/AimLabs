@@ -8,7 +8,7 @@
 use std::error::Error;
 use std::time::Instant;
 
-use aimlabs_detector::train::Sample;
+use aimlabs_detector::train::{Mark, Sample};
 use aimlabs_training::{LINES, Place, Workshop};
 use image::{Rgb, RgbImage};
 
@@ -54,12 +54,14 @@ fn main() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// Chaque pixel de l'image, et la couleur de ce qu'il montre : une tête en rouge, un corps en vert, le décor assombri.
+/// Chaque pixel de l'image, et la couleur de ce qu'il montre : une tête en rouge, un corps en vert, les mains du joueur en
+/// bleu, le décor assombri.
 fn draw(sample: &Sample, mut put: impl FnMut(u32, u32, Rgb<u8>, Rgb<u8>)) {
     for (index, pixel) in (0..).zip(sample.rgb().as_chunks::<3>().0) {
         let (x, y) = (index % SIDE, index / SIDE);
         let mark = sample.mark(x as usize, y as usize);
         let truth = match mark.person() {
+            None if mark == Mark::HANDS => [40, 90, 220],
             None => pixel.map(|channel| channel / 3),
             Some(person) if mark.is_head() => [255, 60 * (person % 4) as u8, 0],
             Some(person) => [40, 255 - 50 * (person % 4) as u8, 80 * (person % 4) as u8],

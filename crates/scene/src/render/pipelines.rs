@@ -157,7 +157,7 @@ impl Pipelines {
             figure_shadow: bare("shadow_vertex", true, None),
             wall_shadow: bare("wall_shadow_vertex", false, None),
             zone: bare("zone_vertex", true, Some("zone_fragment")),
-            hands_zone: bare("hands_zone_vertex", true, Some("nobody_fragment")),
+            hands_zone: bare("hands_zone_vertex", true, Some("hands_zone_fragment")),
             wall_zone: bare("wall_vertex", false, Some("nobody_fragment")),
             ground_zone: bare("ground_vertex", false, Some("nobody_fragment")),
             sky: image(made("sky_vertex", "sky_fragment")),

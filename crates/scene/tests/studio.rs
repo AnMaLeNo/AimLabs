@@ -7,7 +7,7 @@ use aimlabs_assets::Catalog;
 use aimlabs_core::hit::Zone;
 use aimlabs_core::shape::Shape;
 use aimlabs_core::sim::Wall;
-use aimlabs_scene::{Figure, Look, Pose, Studio, StudioImage, StudioScene};
+use aimlabs_scene::{Figure, Gesture, Hands, Look, Pose, Studio, StudioImage, StudioScene};
 use glam::{EulerRot, Quat, Vec2, Vec3};
 
 const ASSETS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/ka");
@@ -97,6 +97,7 @@ fn every_pixel_shows_what_a_bullet_would_hit() {
                 ],
                 walls: vec![Wall { center: near + Vec3::new(1.2, 0.8, 0.8), size: Vec3::new(1.6, 1.6, 0.3) }],
                 hands: None,
+                strikes: 0,
                 look: Look::default(),
             }
         })
@@ -108,4 +109,59 @@ fn every_pixel_shows_what_a_bullet_would_hit() {
         assert!(seen > 2000, "{} : le test ne prouve rien", scene.figures[1].agent);
         assert!(wrong * 1000 < seen, "{} : {wrong} pixels sur {seen}", scene.figures[1].agent);
     }
+}
+
+/// Là où il dit qu'on voit les mains, elles changent l'image ; ailleurs, elles n'y changent rien.
+#[test]
+#[ignore = "carte graphique"]
+fn the_studio_knows_where_the_hands_are() {
+    let hands = |weapon: &str, gesture| Hands { agent: "vyse".into(), weapon: weapon.into(), gesture, since: -0.6 };
+    let scene = |hands, center| StudioScene {
+        now: 0.0,
+        eye: Vec3::new(0.0, 1.65, 0.0),
+        yaw: 0.0,
+        pitch: -0.1,
+        focal: 312.7,
+        center,
+        figures: vec![figure("sage", Vec3::new(0.9, 0.0, -3.0), 0.3)],
+        walls: vec![Wall { center: Vec3::new(-1.0, 1.0, -6.0), size: Vec3::new(1.6, 2.0, 0.3) }],
+        hands,
+        strikes: 0,
+        look: Look::default(),
+    };
+    let held = [("vandal", Gesture::Idle), ("melee", Gesture::Inspect), ("operator", Gesture::Reload)];
+    // Un écran de 480 lignes : son milieu, et son coin en bas à droite.
+    let views = held.iter().flat_map(|held| [(held, Vec2::ZERO), (held, Vec2::splat(112.0))]);
+    let scenes: Vec<StudioScene> = views
+        .flat_map(|((weapon, gesture), center)| [scene(Some(hands(weapon, *gesture)), center), scene(None, center)])
+        .collect();
+    let images = Studio::open(Catalog::open(ASSETS).unwrap(), SIDE).unwrap().render(&scenes).unwrap();
+    let mut seen = 0;
+    for (scene, [with, without]) in scenes.as_chunks::<2>().0.iter().zip(images.as_chunks::<2>().0) {
+        let (side, weapon) = (SIDE as i32, &scene[0].hands.as_ref().unwrap().weapon);
+        let (mut on_hands, mut unchanged, mut elsewhere, mut changed) = (0, 0, 0, 0);
+        for (x, y) in (0..side * side).map(|pixel| (pixel % side, pixel / side)) {
+            let around = (-1..=1).flat_map(|dy| (-1..=1).map(move |dx| (x + dx, y + dy)));
+            let inside = around.filter(|(x, y)| (0..side).contains(x) && (0..side).contains(y));
+            let hands = inside.map(|(x, y)| with.shows_hands((y * side + x) as usize));
+            let (count, all) = hands.fold((0, 0), |(count, all), hands| (count + usize::from(hands), all + 1));
+            let colors = [with, without].map(|image| image.rgb.as_chunks::<3>().0[(y * side + x) as usize]);
+            // Au bord, un pixel mélange les deux.
+            if count == all {
+                on_hands += 1;
+                unchanged += usize::from(colors[0] == colors[1]);
+            } else if count == 0 {
+                elsewhere += 1;
+                changed += usize::from(colors[0] != colors[1]);
+            }
+        }
+        println!(
+            "{weapon} en {} : {unchanged} pixels inchangés sur {on_hands}, {changed} changés ailleurs",
+            scene[0].center
+        );
+        assert!(unchanged * 100 <= on_hands && changed * 1000 <= elsewhere, "{weapon} : {unchanged}, {changed}");
+        assert!((0..without.zones.len()).all(|pixel| !without.shows_hands(pixel)), "des mains sans personne");
+        seen += on_hands;
+    }
+    assert!(seen > 50_000, "le test ne prouve rien");
 }

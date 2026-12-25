@@ -17,7 +17,7 @@ use crate::cast::{Cast, Shot};
 use crate::gpu::Gpu;
 use crate::loader::Readiness;
 use crate::look::Look;
-use crate::model::mesh::zone_code;
+use crate::model::mesh::{HANDS, zone_code};
 use crate::picture::{Figure, Hands};
 use crate::render::frame::{Camera, Frame, Tile};
 use crate::render::{COLOR, Layouts, OUTPUT, Renderer, ZONES};
@@ -48,6 +48,8 @@ pub struct StudioScene {
     pub walls: Vec<Wall>,
     /// Les bras et l'arme du joueur, là où ils passent dans l'image.
     pub hands: Option<Hands>,
+    /// Combien de coups ont précédé celui en cours : un couteau en enchaîne plusieurs différents.
+    pub strikes: usize,
     pub look: Look,
 }
 
@@ -56,9 +58,10 @@ pub struct StudioScene {
 pub struct StudioImage {
     /// Rouge, vert, bleu : les octets mêmes que verrait un programme de visée.
     pub rgb: Vec<u8>,
-    /// Ce que montre le milieu de chaque pixel : 0 pour le décor et les mains, 1 pour le corps, 2 la tête, 3 un bras.
+    /// Ce que montre le milieu de chaque pixel : 0 pour le décor ; d'un personnage, 1 pour le corps, 2 la tête, 3 un bras ; et 4
+    /// pour les mains du joueur et son arme.
     pub zones: Vec<u8>,
-    /// À quel personnage de la scène appartient ce pixel, là où la zone n'est pas nulle.
+    /// À quel personnage de la scène appartient ce pixel, là où la zone est celle d'un personnage.
     pub figures: Vec<u8>,
 }
 
@@ -111,6 +114,11 @@ impl StudioImage {
         let zone =
             [Zone::Body, Zone::Head, Zone::Arm].into_iter().find(|&zone| zone_code(zone) == self.zones[pixel])?;
         Some((zone, self.figures[pixel].into()))
+    }
+
+    /// Ce pixel montre les mains du joueur, ou l'arme qu'elles tiennent.
+    pub fn shows_hands(&self, pixel: usize) -> bool {
+        self.zones[pixel] == HANDS
     }
 }
 
@@ -184,7 +192,7 @@ impl Studio {
                 walls: &scene.walls,
                 hands: scene.hands.as_ref(),
                 screen: (VERTICAL_FOV_DEGREES.to_radians() / 2.0).tan(),
-                strikes: 0,
+                strikes: scene.strikes,
                 props: Vec::new(),
                 look: &scene.look,
             };

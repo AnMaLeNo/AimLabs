@@ -180,6 +180,7 @@ fn studio(catalog: Catalog) -> RgbaImage {
                 figures,
                 walls,
                 hands: (index % 4 == 3).then_some(hands),
+                strikes: 0,
                 look,
             }
         })
