@@ -8,7 +8,7 @@ import { Sheet, SheetLegend } from "../../charts/Sheet";
 import { acquisitionDomain, acquisitionRows, edgeOfSight, lostSentence, sortedTracking, summarizeAim } from "../../domain/aim";
 import { CASE_TEXTS, DEFAULTS, HEIGHT_NAMES, HEIGHTS, limitsAt, playerName } from "../../domain/bench";
 import { DOUBTFUL_MS } from "../../domain/behavior";
-import { fixed, metres, ms, percent, plain, signed, withUnit } from "../../domain/format";
+import { fixed, list, metres, ms, percent, plain, signed, withUnit } from "../../domain/format";
 import { passDomain, type PassView } from "../../domain/passes";
 import { sightOf } from "../../domain/plan";
 import { axisShots, type CaseSummary, isPassing, missedText, seenDomain, sheetDomain, summarizeCases } from "../../domain/situations";
@@ -65,6 +65,8 @@ function CompareCrossing({ contenders }: { contenders: readonly With<CrossingRes
     color,
     points: limitsAt(result, height),
   }));
+  /** Ceux qui n'ont rien réussi : ils n'ont pas de limite à montrer, et leur absence du graphique doit se dire. */
+  const beaten = contenders.filter(({ run: { headline } }) => headline.unit === "metresPerSecond" && headline.value === 0).map(({ letter }) => letter);
   const sheets = contenders.map((one) => ({ ...one, series: one.result.series.find((candidate) => candidate.height === height && candidate.distance === distance) }));
   const domain = passDomain(sheets.map(({ series }) => series).filter(known), view);
 
@@ -81,7 +83,7 @@ function CompareCrossing({ contenders }: { contenders: readonly With<CrossingRes
           level={2}
           title="Vitesse limite selon la distance"
           note="En m/s. La barre contient la vraie valeur neuf fois sur dix."
-          readout={text ?? "Deux barres qui se chevauchent : l’écart entre ces points peut être dû au hasard."}
+          readout={text ?? (beaten.length > 0 ? `${list(beaten)} n’${beaten.length === 1 ? "a" : "ont"} réussi aucun passage : pas de limite à montrer.` : "Deux barres qui se chevauchent : l’écart entre ces points peut être dû au hasard.")}
           table={{
             columns: ["Distance", ...limits.map(({ name }) => name)],
             rows: distances.map((one) => [metres(one), ...limits.map(({ points }) => points.find((point) => point.distance === one)?.limit).map((limit) => (limit ? `${fixed(limit.value, 1)} (${fixed(limit.low, 1)} à ${fixed(limit.high, 1)})` : "–"))]),

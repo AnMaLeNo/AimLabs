@@ -49,7 +49,7 @@ export function ResultsPage() {
         <div>
           <h1 className="text-xl font-[660] [font-stretch:84%]">Résultats</h1>
           <p className="text-sm text-ink-2">
-            {view === "bench" ? "Un classement par épreuve : seuls des réglages identiques se comparent." : "Tout ce qui a été passé, du plus récent au plus ancien."}
+            {view === "bench" ? "Un classement par épreuve. Une ligne, c’est le même bot, réglé pareil, dans les mêmes conditions." : "Tout ce qui a été passé, du plus récent au plus ancien."}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

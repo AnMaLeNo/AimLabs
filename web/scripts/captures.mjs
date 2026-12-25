@@ -125,6 +125,7 @@ const CAPTURES = [
   { name: "resultats-date", path: "/resultats?vue=date", scenario: "vivant", before: (page) => page.locator("input[type=checkbox]").nth(1).check() },
   { name: "resultats-vide", path: "/resultats", scenario: "vide" },
   { name: "comparer-traversee", path: "/resultats", scenario: "vivant", whole: true, before: compareRuns((run) => run.bench.kind === "crossing" && run.bench.distances.length === 4 && run.bench.success === "oneBullet" && !run.interrupted, 3) },
+  { name: "comparer-rien-de-reussi", path: "/resultats", scenario: "vivant", before: compareRuns((run) => run.bench.speeds?.passes === 10, 2) },
   { name: "comparer-situations", path: "/resultats", scenario: "vivant", whole: true, before: compareRuns((run) => run.bench.kind === "situations", 4) },
   { name: "comparer-visee", path: "/resultats", scenario: "vivant", whole: true, before: compareRuns((run) => run.bench.kind === "aim", 2) },
   { name: "resultat-visee", path: "/resultats", scenario: "vivant", whole: true, before: openRun((run) => run.bench.kind === "aim") },

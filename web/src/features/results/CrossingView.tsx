@@ -7,7 +7,7 @@ import { LimitChart, type LimitSeries } from "../../charts/LimitChart";
 import { niceStep, ticks } from "../../charts/scale";
 import { Sheet, SheetLegend } from "../../charts/Sheet";
 import { HEIGHT_NAMES, limitsAt, limitText } from "../../domain/bench";
-import { fixed, metres, percent, plain, plural, withUnit } from "../../domain/format";
+import { fixed, list, metres, percent, plain, plural, withUnit } from "../../domain/format";
 import { passDomain, passRows, type PassView, rankOfSpeed } from "../../domain/passes";
 import type { SheetRow } from "../../domain/sheet";
 import { Meter } from "../../ui/Meter";
@@ -38,12 +38,13 @@ function Limits({ result, speeds }: { result: CrossingResult; speeds: CrossingSp
   const [text, setText] = useState<string | null>(null);
   const series = limitSeries(result).filter(({ points }) => points.length > 0);
   if (series.length === 0) return <p className="text-sm text-ink-2">Aucun passage n’a réussi, même au plus lent : il n’y a pas de vitesse limite à montrer.</p>;
+  const beaten = result.series.filter(({ limit }) => limit === null).map(({ distance, height }) => `${metres(distance)}${series.length > 1 ? ` (${HEIGHT_NAMES[height]})` : ""}`);
   return (
     <Figure
       level={2}
       title="Vitesse limite selon la distance"
       note="La vitesse à laquelle un passage sur deux réussit, en m/s. La barre contient la vraie valeur neuf fois sur dix."
-      readout={text ?? "Pointe une distance pour lire son intervalle."}
+      readout={text ?? (beaten.length > 0 ? `Aucun passage réussi à ${list(beaten)} : pas de limite là.` : "Pointe une distance pour lire son intervalle.")}
       table={{
         columns: ["Réticule sur", "Distance", "Limite", "Au moins", "Au plus"],
         rows: series.flatMap(({ name, points }) => points.map(({ distance, limit }) => [name, metres(distance), limitText(limit, speeds), fixed(limit.low, 1), fixed(limit.high, 1)])),

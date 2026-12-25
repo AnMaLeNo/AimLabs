@@ -72,6 +72,7 @@ function Next({ name }: { name: string }) {
           Lancer {name}
         </Button>
       )}
+      {start.error && <Notice error>{start.error.message}</Notice>}
     </div>
   );
 }
