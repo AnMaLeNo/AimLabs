@@ -1,8 +1,8 @@
 //! Les personnages et les armes, chargés en tâche de fond à la première demande et gardés ensuite. Ce qu'on regarde passe
 //! devant.
 
-use std::collections::{BTreeSet, HashMap};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
 use aimlabs_assets::Error;
 use aimlabs_assets::catalog::{Catalog, Placement, first_person};
@@ -17,6 +17,7 @@ use crate::model::glb::Glb;
 use crate::model::rig::Bound;
 use crate::picture::Pose;
 use crate::render::{Layouts, material};
+use crate::requests::{Requests, Urgency};
 use crate::upload::Uploader;
 
 /// Côté des textures au plus, en pixels : de près dans la main, et partout ailleurs, où l'œil n'en approche pas autant.
@@ -34,35 +35,18 @@ pub(crate) struct Library {
 /// Un modèle en route, puis arrivé ; vide s'il n'a pas pu être lu.
 type Slot<T> = Arc<OnceLock<Option<Arc<T>>>>;
 
-/// Une matière de cette taille, une fois envoyée à la carte graphique.
-type MaterialSlot = Arc<OnceLock<Arc<wgpu::BindGroup>>>;
+type Job = Box<dyn FnOnce(&Shelf) + Send>;
 
 /// Ce que les fils de chargement se partagent.
 struct Shelf {
     catalog: Catalog,
     uploader: Uploader,
     layouts: Arc<Layouts>,
-    /// Plusieurs personnages ont la même matière : elle n'est lue qu'une fois par taille.
-    materials: Mutex<HashMap<(String, usize), MaterialSlot>>,
+    /// Plusieurs personnages ont la même matière : elle n'est lue qu'une fois par taille, et part avec le dernier d'entre eux.
+    materials: Mutex<HashMap<(String, usize), Weak<wgpu::BindGroup>>>,
     troubles: Mutex<Vec<String>>,
-    /// Les modèles demandés dont aucun fil ne s'occupe encore.
-    waiting: Mutex<Vec<Request>>,
+    requests: Requests<Job>,
     threads: ThreadPool,
-}
-
-struct Request {
-    /// L'adresse de la place qui attend ce modèle : de quoi le reconnaître.
-    slot: usize,
-    urgency: Urgency,
-    load: Box<dyn FnOnce(&Shelf) + Send>,
-}
-
-/// À quel point un modèle est attendu, du plus pressé au moins pressé.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Urgency {
-    InHand,
-    InSight,
-    Elsewhere,
 }
 
 /// Un personnage.
@@ -131,7 +115,7 @@ impl Library {
             layouts,
             materials: Mutex::default(),
             troubles: Mutex::default(),
-            waiting: Mutex::default(),
+            requests: Requests::default(),
             threads: threads.build().expect("des fils pour charger les modèles"),
         };
         Self {
@@ -145,6 +129,17 @@ impl Library {
 
     pub fn catalog(&self) -> &Catalog {
         &self.shelf.catalog
+    }
+
+    /// Une nouvelle image commence : les modèles qu'elle ne demandera pas ne sont plus pressés.
+    pub fn calm_down(&self) {
+        self.shelf.requests.calm_down();
+    }
+
+    /// Oublie les bras et les armes en main, sauf ceux de ces couples : un personnage, son arme.
+    pub fn keep_hands(&mut self, kept: &VecDeque<(String, String)>) {
+        self.arms.retain(|id, _| kept.iter().any(|(agent, _)| agent == id));
+        self.held.retain(|id, _| kept.iter().any(|(_, weapon)| weapon == id));
     }
 
     pub fn body(&mut self, id: &str, urgency: Urgency) -> Option<Arc<Body>> {
@@ -214,20 +209,25 @@ fn fetch<T: Send + Sync + 'static>(
     if let Some(slot) = slots.get(id) {
         let loaded = slot.get();
         if loaded.is_none() {
-            shelf.hurry(Arc::as_ptr(slot).addr(), urgency);
+            shelf.requests.hurry(Arc::as_ptr(slot).addr(), urgency);
         }
         return loaded?.clone();
     }
     let slot = Slot::default();
     slots.insert(id.to_owned(), slot.clone());
     let (address, id) = (Arc::as_ptr(&slot).addr(), id.to_owned());
-    let load = move |shelf: &Shelf| {
+    let job = move |shelf: &Shelf| {
         let loaded = load(shelf, &id).map_err(|error| lock(&shelf.troubles).push(error.to_string()));
         let _ = slot.set(loaded.ok().map(Arc::new));
     };
-    lock(&shelf.waiting).push(Request { slot: address, urgency, load: Box::new(load) });
+    shelf.requests.add(address, urgency, Box::new(job));
     let shelf = shelf.clone();
-    shelf.clone().threads.spawn_fifo(move || shelf.load_next());
+    // Un fil de libre ne prend pas forcément ce modèle-ci : il prend le plus pressé.
+    shelf.clone().threads.spawn_fifo(move || {
+        if let Some(job) = shelf.requests.next() {
+            job(&shelf);
+        }
+    });
     None
 }
 
@@ -237,26 +237,6 @@ fn lock<T>(list: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Shelf {
-    /// Charge le plus pressé de ceux qui attendent ; entre deux aussi pressés, le premier demandé.
-    fn load_next(&self) {
-        let next = {
-            let mut waiting = lock(&self.waiting);
-            let index = (0..waiting.len()).min_by_key(|&index| waiting[index].urgency);
-            index.map(|index| waiting.remove(index))
-        };
-        if let Some(request) = next {
-            (request.load)(self);
-        }
-    }
-
-    /// Un modèle encore sur la liste est maintenant attendu ainsi.
-    fn hurry(&self, slot: usize, urgency: Urgency) {
-        let mut waiting = lock(&self.waiting);
-        if let Some(request) = waiting.iter_mut().find(|request| request.slot == slot) {
-            request.urgency = urgency;
-        }
-    }
-
     fn load_body(&self, id: &str) -> Result<Body, Error> {
         let agent = self.catalog.agent(id)?;
         let glb = Glb::open(self.catalog.path(&agent.body.file))?;
@@ -325,9 +305,10 @@ impl Shelf {
     }
 
     fn material(&self, name: &str, limit: usize) -> Result<Arc<wgpu::BindGroup>, Error> {
-        let slot = lock(&self.materials).entry((name.to_owned(), limit)).or_default().clone();
-        if let Some(material) = slot.get() {
-            return Ok(material.clone());
+        let key = (name.to_owned(), limit);
+        let known = lock(&self.materials).get(&key).and_then(Weak::upgrade);
+        if let Some(material) = known {
+            return Ok(material);
         }
         let missing = || Error::BadModel {
             path: self.catalog.path("catalog.json"),
@@ -335,6 +316,10 @@ impl Shelf {
         };
         let material = self.catalog.materials.get(name).ok_or_else(missing)?;
         let loaded = Arc::new(material::load(&self.uploader, &self.layouts, &self.catalog, material, limit)?);
-        Ok(slot.get_or_init(|| loaded).clone())
+        // Un autre fil a pu la charger en même temps.
+        let mut materials = lock(&self.materials);
+        let material = materials.get(&key).and_then(Weak::upgrade).unwrap_or(loaded);
+        materials.insert(key, Arc::downgrade(&material));
+        Ok(material)
     }
 }

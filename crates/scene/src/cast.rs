@@ -1,6 +1,6 @@
 //! Ce que le jeu et le studio ont en commun : placer dans une image les personnages, les murs et les mains d'une vue.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -10,13 +10,14 @@ use glam::{Affine3A, Quat, Vec3};
 
 use crate::gpu::Gpu;
 use crate::hands::{self, Grip};
-use crate::library::{Library, Urgency};
+use crate::library::Library;
 use crate::look::Look;
 use crate::mannequin;
 use crate::model::Model;
 use crate::picture::{Figure, Hands};
 use crate::render::Layouts;
 use crate::render::frame::{Ball, Camera, Drawn, Frame, Instance, Placement, Shadows, Tile, View, ViewUniform};
+use crate::requests::Urgency;
 use crate::upload::Uploader;
 
 /// Durée du rougissement d'un personnage touché, en secondes, et part de rouge à l'instant de la balle.
@@ -69,6 +70,12 @@ impl Cast {
         Self { mannequin, library: Library::new(catalog, uploader, layouts), grips: HashMap::new() }
     }
 
+    /// Libère les bras et les armes en main, sauf ceux de ces couples : un personnage, son arme.
+    pub fn keep_hands(&mut self, kept: &VecDeque<(String, String)>) {
+        self.library.keep_hands(kept);
+        self.grips.retain(|names, _| kept.contains(names));
+    }
+
     /// Ajoute une vue à l'image, dessinée dans `tile`, avec cette part de la carte des ombres, qui fait `map` cases. Rend la
     /// place du bout du canon, là où il paraît être.
     pub fn compose(
@@ -79,6 +86,7 @@ impl Cast {
         shadows: Tile,
         map: [u32; 2],
     ) -> Option<Vec3> {
+        self.library.calm_down();
         let walls = frame.add_walls(shot.walls);
         let mut casters: Vec<Ball> = shot.walls.iter().map(around_wall).collect();
 

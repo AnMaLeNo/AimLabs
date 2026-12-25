@@ -39,6 +39,7 @@ mod model;
 mod picture;
 mod plugin;
 mod render;
+mod requests;
 mod stage;
 mod studio;
 mod upload;

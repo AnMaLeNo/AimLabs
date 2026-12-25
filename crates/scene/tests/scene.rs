@@ -60,6 +60,24 @@ fn a_mannequin_stands_in_while_a_model_loads() {
 
 #[test]
 #[ignore = "carte graphique"]
+fn only_the_last_weapons_in_hand_stay_loaded() {
+    let mut camera = Camera::new(catalog(), UVec2::new(64, 64));
+    let holding = |weapon: &str| {
+        let hands = Hands { agent: "jett".into(), weapon: weapon.into(), gesture: Gesture::Idle, since: 0.0 };
+        Picture { hands: Some(hands), ..Picture::default() }
+    };
+    let weapons = ["classic", "ghost", "sheriff", "vandal", "phantom"];
+    weapons.iter().for_each(|weapon| drop(camera.shoot_when_ready(&holding(weapon))));
+    let mut loading = |weapon| {
+        camera.shoot(&holding(weapon));
+        camera.app.world().resource::<Scene>().loading()
+    };
+    assert_eq!([loading("vandal"), loading("ghost")], [0, 0], "reprises aussitôt");
+    assert_eq!(loading("classic"), 1, "oubliée : elle se recharge");
+}
+
+#[test]
+#[ignore = "carte graphique"]
 fn a_target_that_is_hit_turns_red_and_falls() {
     let mut camera = Camera::new(catalog(), UVec2::new(320, 180));
     let mut picture =
