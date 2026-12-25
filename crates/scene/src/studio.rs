@@ -275,7 +275,9 @@ impl Reader {
     /// À appeler une fois la copie envoyée.
     fn map(&self) {
         let done = self.done.clone();
-        self.buffer.slice(..).map_async(wgpu::MapMode::Read, move |_| drop(done.try_send(())));
+        self.buffer.slice(..).map_async(wgpu::MapMode::Read, move |_| {
+            let _ = done.try_send(());
+        });
     }
 
     fn read(&self) -> wgpu::BufferView {

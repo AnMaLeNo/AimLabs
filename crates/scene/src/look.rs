@@ -13,8 +13,8 @@ pub struct Look {
     /// Le ciel, au-dessus de la tête et à l'horizon.
     pub zenith: Vec3,
     pub horizon: Vec3,
-    /// Part de la lumière du ciel que reçoivent les surfaces ; le ciel lui-même n'en dépend pas.
-    pub ambient: f32,
+    /// Ce que renvoie une surface blanche tournée vers le haut, à l'ombre.
+    pub ambient: Vec3,
     /// Part du paysage que le brouillard remplace par l'horizon, par mètre.
     pub fog: f32,
     /// Multiplie toutes les lumières avant de les ramener à ce qu'un écran sait montrer.
@@ -37,18 +37,18 @@ impl Default for Look {
     fn default() -> Self {
         Self {
             toward_sun: Vec3::new(0.55, 0.95, 0.85),
-            sun: Vec3::new(2.6, 2.45, 2.2),
-            zenith: Vec3::new(0.11, 0.25, 0.60),
-            horizon: Vec3::new(0.50, 0.66, 0.86),
-            ambient: 1.0,
-            fog: 0.0012,
+            sun: Vec3::new(2.3, 2.17, 1.98),
+            zenith: Vec3::new(0.10, 0.25, 0.62),
+            horizon: Vec3::new(0.56, 0.72, 0.90),
+            ambient: Vec3::new(0.58, 0.66, 0.80),
+            fog: 0.0016,
             exposure: 0.6,
             ground: Ground {
-                light: Vec3::new(0.082, 0.088, 0.096),
-                dark: Vec3::new(0.060, 0.065, 0.072),
-                lines: Vec3::new(0.19, 0.21, 0.24),
+                light: Vec3::new(0.105, 0.112, 0.121),
+                dark: Vec3::new(0.077, 0.083, 0.091),
+                lines: Vec3::new(0.24, 0.26, 0.29),
             },
-            walls: Vec3::new(0.26, 0.28, 0.31),
+            walls: Vec3::new(0.24, 0.26, 0.29),
         }
     }
 }

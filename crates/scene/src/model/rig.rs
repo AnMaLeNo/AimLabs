@@ -5,6 +5,9 @@ use glam::{Affine3A, Quat, Vec3};
 /// Un clip est fait d'images à cadence fixe, mais ses pistes n'ont pas toutes les mêmes : on cherche alors l'image.
 const UNEVEN: f32 = 1e-3;
 
+/// À cette distance de sa place, en mètres, une pièce n'est plus portée. Aucun membre ne s'en écarte autant.
+const PUT_AWAY: f32 = 1.2;
+
 /// Où est un nœud par rapport à celui dont il dépend.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Local {
@@ -124,6 +127,19 @@ impl Clip {
     pub fn new(bones: Vec<Bone>) -> Self {
         let ends = bones.iter().flat_map(|bone| [bone.translation.end(), bone.rotation.end(), bone.scale.end()]);
         Self { seconds: ends.fold(0.0, f32::max), bones }
+    }
+
+    /// Réduit à rien les pièces que ce clip garde du début à la fin loin de leur place dans `neutral` : le masque que Yoru
+    /// vient d'enlever, l'arc que Sova a rangé. Dans l'écran pour lequel il a été fait, elles sont hors champ.
+    pub fn hide_what_is_put_away(&mut self, neutral: &Clip) {
+        for bone in &mut self.bones {
+            let home = neutral.bones.iter().find(|other| other.name == bone.name);
+            let home = home.and_then(|home| home.translation.at(0.0));
+            let away = home.is_some_and(|home| bone.translation.values.iter().all(|at| at.distance(home) > PUT_AWAY));
+            if away {
+                bone.scale = Keys::new(vec![0.0], vec![Vec3::ZERO], false);
+            }
+        }
     }
 }
 

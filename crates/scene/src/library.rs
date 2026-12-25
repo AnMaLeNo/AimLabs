@@ -253,11 +253,14 @@ impl Shelf {
         let shape = self.catalog.shape(id)?;
         let assembly = assembly::assemble(&self.catalog, &glb, &agent.body, &shape.parts, &[])?;
         let (model, skin) = self.send(assembly, PLAIN)?;
-        let neutral = Bound::new(&model, glb.clip(&agent.neutral)?);
+        let neutral = glb.clip(&agent.neutral)?;
+        let mut idle = glb.clip(&agent.idle.clip)?;
+        idle.hide_what_is_put_away(&neutral);
+        let neutral = Bound::new(&model, neutral);
         let neutral = model.rig.pose(Some((&neutral.clip, &neutral.binding)), 0.0);
         Ok(Body {
             neutral: model.rig.carry(&neutral).collect(),
-            idle: Bound::new(&model, glb.clip(&agent.idle.clip)?),
+            idle: Bound::new(&model, idle),
             idle_from: agent.idle.from,
             model,
             skin,

@@ -20,7 +20,7 @@ use image::{Rgba, RgbaImage, imageops};
 use support::Camera;
 use support::play::Play;
 
-const USAGE: &str = "sheet agents|faces|neutral|gestures|stages|weapons|studio FICHIER [NOMS…]";
+const USAGE: &str = "sheet agents|faces|backs|neutral|gestures|stages|weapons|studio FICHIER [NOMS…]";
 
 fn main() {
     let mut arguments = std::env::args().skip(1);
@@ -33,6 +33,7 @@ fn main() {
         "agents" => figures(catalog, &agents, Pose::Idle, UVec2::new(360, 640), [2.4, 1.15, 1.1]),
         "neutral" => figures(catalog, &agents, Pose::Neutral, UVec2::new(360, 640), [2.4, 1.15, 1.1]),
         "faces" => figures(catalog, &agents, Pose::Neutral, UVec2::new(480, 480), [0.75, 1.93, 1.93]),
+        "backs" => figures(catalog, &agents, Pose::Neutral, UVec2::new(360, 640), [-2.4, 1.6, 1.1]),
         "gestures" => gestures(catalog, &names),
         "stages" => stages(catalog),
         "weapons" => weapons(catalog),
