@@ -76,7 +76,7 @@ pub(crate) trait Climber {
 impl Plan {
     pub fn new(size: Size) -> Self {
         match size {
-            Size::Small => Self::build([16, 32, 64, 96, 128], [1, 1, 1, 0], 48),
+            Size::Small => Self::build([16, 32, 64, 128, 128], [1, 1, 1, 0], 64),
             Size::Large => Self::build([32, 64, 96, 128, 192], [1, 1, 1, 0], 64),
         }
     }
