@@ -400,10 +400,10 @@ fn the_interface_knows_where_the_player_stands() {
     let there = seen(&mut play).place;
     assert!(there.yaw > start.yaw + 1.0, "la gauche est positive : {there:?}");
     play.hands.release("KeyD");
+    settle(&mut play);
     play.press_key("KeyT");
     settle(&mut play);
-    let back = seen(&mut play).place;
-    assert!((back.x - start.x).abs() < 1e-3 && back.yaw == start.yaw, "la touche des cibles y ramène : {back:?}");
+    assert_eq!(seen(&mut play).place, start, "la touche des cibles y ramène");
 }
 
 #[test]

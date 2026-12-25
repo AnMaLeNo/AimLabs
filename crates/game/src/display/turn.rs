@@ -109,56 +109,47 @@ impl<T> Drop for Turns<T> {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Instant;
-
     use super::*;
 
-    const REFRESH: Duration = Duration::from_millis(16);
+    /// Bien plus qu'il n'en faut, même à une machine très lente.
+    const LONG: Duration = Duration::from_secs(20);
 
-    /// Un écran qui prête une image numérotée toutes les 16 ms.
-    fn screen() -> Turns<u32> {
+    /// Un écran qui prête une image numérotée, la première demandée d'avance, chaque fois qu'on le rafraîchit.
+    fn screen() -> (Turns<u32>, Sender<()>) {
+        let (refresh, refreshed) = channel();
         let mut number = 0;
         let mut turns = Turns::new(move || {
-            thread::sleep(REFRESH);
+            if refreshed.recv().is_err() {
+                return Turn::Lost;
+            }
             number += 1;
             Turn::Ours(number)
         })
         .unwrap();
         assert_eq!(turns.take(Duration::ZERO), Turn::Lost, "rien n'était demandé");
         turns.ask();
-        turns
-    }
-
-    /// Joue pendant ce temps des images d'une milliseconde. Rend combien il y en a eu, et combien l'écran en a pris.
-    fn play(seconds: f64, turns: &mut Turns<u32>, synchronized: bool) -> (u32, u32) {
-        let (mut played, mut shown) = (0, 0);
-        let start = Instant::now();
-        while start.elapsed().as_secs_f64() < seconds {
-            thread::sleep(Duration::from_millis(1));
-            played += 1;
-            if let Turn::Ours(_) = turns.take(Duration::ZERO) {
-                shown += 1;
-                turns.ask();
-            }
-            if synchronized {
-                turns.wait(Duration::from_secs(1));
-            }
-        }
-        (played, shown)
+        (turns, refresh)
     }
 
     #[test]
     fn the_game_does_not_wait_for_the_screen() {
-        let (played, shown) = play(0.4, &mut screen(), false);
-        assert!(played > 150, "{played} images en 0,4 s");
-        assert!((10..=25).contains(&shown), "{shown} montrées");
+        let (mut turns, refresh) = screen();
+        // L'écran n'a encore rien rendu : le jeu joue sans lui autant d'images qu'il veut.
+        assert!((0..1000).all(|_| turns.take(Duration::ZERO) == Turn::Later));
+        refresh.send(()).unwrap();
+        assert_eq!(turns.take(LONG), Turn::Ours(1));
     }
 
     #[test]
     fn a_synchronized_game_gives_the_screen_every_image() {
-        let (played, shown) = play(0.4, &mut screen(), true);
-        assert!((10..=25).contains(&played), "{played} images en 0,4 s");
-        assert!(played - shown <= 1, "{shown} montrées sur {played}");
+        let (mut turns, refresh) = screen();
+        let clock = thread::spawn(move || (0..50).all(|_| refresh.send(()).is_ok()));
+        for number in 1..=50 {
+            turns.wait(LONG);
+            assert_eq!(turns.take(Duration::ZERO), Turn::Ours(number));
+            turns.ask();
+        }
+        assert!(clock.join().unwrap());
     }
 
     #[test]
@@ -166,9 +157,9 @@ mod tests {
         let mut answers = [Turn::Lost, Turn::Later, Turn::Ours("nouvelle")].into_iter();
         let mut turns = Turns::new(move || answers.next().unwrap()).unwrap();
         turns.ask();
-        assert_eq!(turns.take(Duration::from_secs(5)), Turn::Lost);
+        assert_eq!(turns.take(LONG), Turn::Lost);
         turns.ask();
-        assert_eq!(turns.take(Duration::from_secs(5)), Turn::Ours("nouvelle"));
+        assert_eq!(turns.take(LONG), Turn::Ours("nouvelle"));
         // Prise et pas servie, elle se garde.
         turns.keep("nouvelle");
         assert_eq!(turns.take(Duration::ZERO), Turn::Ours("nouvelle"));
@@ -180,7 +171,7 @@ mod tests {
         let held = witness.clone();
         let mut turns: Turns<u32> = Turns::new(move || {
             let _held = &held;
-            thread::sleep(REFRESH);
+            thread::sleep(Duration::from_millis(1));
             Turn::Later
         })
         .unwrap();

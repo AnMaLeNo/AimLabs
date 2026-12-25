@@ -89,11 +89,11 @@ fn no_page_ever_sees_an_older_state() {
     let mut states = vec![next_state(&mut page)];
     std::thread::scope(|scope| {
         let crowd: Vec<_> = (0..8).map(|_| scope.spawn(|| (0..40).for_each(|_| drop(world.client.page())))).collect();
-        while !crowd.iter().all(|visitor| visitor.is_finished()) {
+        while states.len() < 20 || !crowd.iter().all(|visitor| visitor.is_finished()) {
             states.push(next_state(&mut page));
         }
     });
-    assert!(states.len() > 20 && states.is_sorted_by(|a, b| a < b), "{states:?}");
+    assert!(states.is_sorted_by(|a, b| a < b), "{states:?}");
 }
 
 #[test]
