@@ -116,7 +116,7 @@ pub async fn follow_network(lab: Arc<Shared>, port: u16) {
 async fn keep_open(lab: &Arc<Shared>, port: u16, code: &Code) {
     let mut doors: BTreeMap<IpAddr, Door> = BTreeMap::new();
     loop {
-        let addresses = spawn_blocking(addresses).await.unwrap_or_default();
+        let addresses = spawn_blocking(network_addresses).await.unwrap_or_default();
         doors.retain(|address, _| addresses.contains(address));
         for address in &addresses {
             if !doors.contains_key(address) {
@@ -136,9 +136,9 @@ async fn keep_open(lab: &Arc<Shared>, port: u16, code: &Code) {
     }
 }
 
-/// Les adresses de cette machine sur le réseau, celle par où elle sort d'abord. En IPv4 seulement : tous les réseaux
-/// domestiques en ont, et une adresse IPv6 est souvent joignable d'internet entier.
-fn addresses() -> Vec<IpAddr> {
+/// Les adresses où les autres machines du réseau trouvent celle-ci, la plus utile d'abord : celle par où elle sort. En
+/// IPv4 seulement : tous les réseaux domestiques en ont, et une adresse IPv6 est souvent joignable d'internet entier.
+pub fn network_addresses() -> Vec<IpAddr> {
     // « Connecter » un socket UDP n'envoie rien : le système dit seulement quelle adresse il prendrait.
     let way_out = UdpSocket::bind("0.0.0.0:0").and_then(|socket| {
         socket.connect("192.0.2.1:9")?;

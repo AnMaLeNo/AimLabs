@@ -27,7 +27,7 @@ fn a_training_is_followed_until_its_model_appears() {
            echo '{{"kind":"evaluation","rows":[{ROW}]}}'
            while [ ! -e "$(dirname "$0")/go" ]; do sleep 0.05; done
            while [ "$1" != --models ]; do shift; done
-           echo poids > "$2/tete-v2.bin"; echo "{HEADER}" > "$2/tete-v2.json""#
+           echo poids > "$2/tete-v2.bin"; echo élan > "$2/tete-v2.optimizer.bin"; echo "{HEADER}" > "$2/tete-v2.json""#
     ));
     let mut page = world.client.page();
     let ask = TrainingRequest { from: Some("livre-avec-le-jeu".into()), ..request("tete-v2") };
@@ -55,9 +55,12 @@ fn a_training_is_followed_until_its_model_appears() {
     );
     assert_eq!(world.client.get("/api/detector").json::<DetectorOverview>(), done);
 
-    // Le modèle s'en va avec ses poids ; celui du jeu reste.
+    // Le modèle s'en va avec tout ce qui est à lui ; le reste reste.
+    std::fs::write(world.data("models/tete-v20.bin"), "un autre").unwrap();
     world.client.delete("/api/detector/models/tete-v2").done();
-    assert_eq!(std::fs::read_dir(world.data("models")).unwrap().count(), 0);
+    let left: Vec<_> =
+        std::fs::read_dir(world.data("models")).unwrap().flatten().map(|file| file.file_name()).collect();
+    assert_eq!(left, ["tete-v20.bin"]);
     world.client.delete("/api/detector/models/tete-v2").refusal(404);
     world.client.delete("/api/detector/models/livre-avec-le-jeu").refusal(409);
 }

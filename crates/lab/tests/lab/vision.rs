@@ -47,6 +47,15 @@ fn the_page_sees_what_the_program_sees() {
     // Rien ne change plus, mais une autre page qui s'ouvre voit tout de suite la dernière image.
     let mut late = world.client.socket("/api/vision").unwrap();
     assert_eq!(read(&late.image()).0.shapes.len(), 2);
+
+    // Un autre jeu s'ouvre : personne ne revoit l'image du premier.
+    world.lab.detach_game();
+    std::thread::sleep(Duration::from_millis(200));
+    let mut later = world.client.socket("/api/vision").unwrap();
+    let game = world.attach();
+    std::thread::sleep(Duration::from_millis(200));
+    *game.vision.lock().unwrap() = Some(frame(7));
+    assert_eq!(read(&later.image()).0.shapes, [point(7.0)]);
 }
 
 #[test]

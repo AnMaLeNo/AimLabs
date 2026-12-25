@@ -45,6 +45,7 @@ pub use axum::body::Bytes;
 pub use detector::{ModelHeader, TrainingProgress};
 pub use game::{Game, Reply, VisionFrame};
 pub use lab::{Catalog, DEFAULT_PORT, Lab, LabError, LabOptions, Served};
+pub use server::network_addresses;
 
 /// Un verrou dont le porteur a paniqué garde des données lisibles : le labo continue.
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

@@ -78,11 +78,12 @@ fn entry(reach: &Reach, request: &Request, api: bool) -> Result<(), Refused> {
         if !ours {
             return Err(Refused::Stranger(ELSEWHERE));
         }
-    }
-    // Un lien vers l'interface peut venir de n'importe où ; une demande à l'API, seulement d'elle.
-    let site = only(headers, HeaderName::from_static("sec-fetch-site"));
-    if api && site.is_some_and(|site| !["same-origin", "none"].contains(&site)) {
-        return Err(Refused::Stranger(ELSEWHERE));
+    } else if api {
+        // Un lien vers l'interface peut venir de n'importe où ; une demande à l'API, seulement d'elle.
+        let site = only(headers, HeaderName::from_static("sec-fetch-site"));
+        if site.is_some_and(|site| !["same-origin", "none"].contains(&site)) {
+            return Err(Refused::Stranger(ELSEWHERE));
+        }
     }
     let Reach::Network(code) = reach else { return Ok(()) };
     if cookies(headers, COOKIE).any(|given| code.is(given)) {

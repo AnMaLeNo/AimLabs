@@ -1,8 +1,10 @@
 //! Les modèles du détecteur, et l'entraînement qui en fait de nouveaux. L'entraînement est un autre programme : le labo
 //! le lance, lit ce qu'il dit, et l'arrête.
 
+use std::cmp::Reverse;
 use std::collections::VecDeque;
 use std::ffi::OsString;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -135,13 +137,17 @@ impl Detector {
         if !header.is_file() {
             return Err(unknown());
         }
+        let remove = |path: &Path| {
+            std::fs::remove_file(path)
+                .map_err(|error| ApiError::internal(format!("{} n'a pas pu être supprimé : {error}", path.display())))
+        };
         // L'en-tête d'abord : une coupure au milieu laisse des poids inutiles, pas un modèle sans poids.
-        let beside = std::fs::read_dir(&folder).into_iter().flatten().flatten().map(|entry| entry.path());
-        let belongs = |path: &std::path::PathBuf| path.file_stem().is_some_and(|stem| stem == id.as_str());
-        for path in std::iter::once(header.clone()).chain(beside.filter(|path| belongs(path) && *path != header)) {
-            std::fs::remove_file(&path).map_err(|error| {
-                ApiError::internal(format!("{} n'a pas pu être supprimé : {error}", path.display()))
-            })?;
+        remove(&header)?;
+        for entry in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
+            // Un nom n'a pas de point : `tete.` ne commence que les fichiers de `tete`.
+            if entry.file_name().to_string_lossy().starts_with(&format!("{id}.")) {
+                remove(&entry.path())?;
+            }
         }
         self.refresh();
         Ok(())
@@ -187,19 +193,17 @@ impl Detector {
     }
 
     fn show(&self) -> DetectorOverview {
-        let mut models: Vec<ModelInfo> = lock(&self.models)
-            .iter()
-            .map(|(id, header)| ModelInfo {
-                id: id.to_owned(),
-                created_at: header.created_at,
-                builtin: false,
-                parameters: header.parameters,
-                steps: header.steps,
-                evaluation: header.evaluation.clone(),
-            })
-            .collect();
-        models.sort_by_key(|model| std::cmp::Reverse(model.created_at));
-        models.splice(0..0, self.builtin.iter().cloned());
+        // Ceux du jeu, puis les plus récents d'abord.
+        let mut models = self.builtin.clone();
+        models.extend(lock(&self.models).iter().map(|(id, header)| ModelInfo {
+            id: id.to_owned(),
+            created_at: header.created_at,
+            builtin: false,
+            parameters: header.parameters,
+            steps: header.steps,
+            evaluation: header.evaluation.clone(),
+        }));
+        models[self.builtin.len()..].sort_by_key(|model| Reverse(model.created_at));
         let overview = DetectorOverview { models, training: lock(&self.training).clone() };
         self.shown.send_if_modified(|shown| {
             let news = *shown != overview;

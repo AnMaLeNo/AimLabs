@@ -59,14 +59,14 @@ pub async fn follow(lab: Arc<Shared>) {
     pace.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut last = None;
     loop {
-        if audience.is_empty() {
+        audience.present().await;
+        pace.tick().await;
+        let Some(game) = lab.game.get().filter(|_| !audience.is_empty()) else {
             // Le prochain qui regardera ne doit pas commencer par une vieille image.
             shown.send_replace(None);
             last = None;
-            audience.present().await;
-        }
-        pace.tick().await;
-        let Some(game) = lab.game.get() else { continue };
+            continue;
+        };
         let before = last.take();
         let (seen, image) = spawn_blocking(move || look(&*game, before)).await.unwrap_or_default();
         last = seen;
