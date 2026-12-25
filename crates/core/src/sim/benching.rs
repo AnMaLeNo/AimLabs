@@ -3,6 +3,7 @@
 use super::{Event, Refused, Sim};
 use crate::bench::{Awaited, BenchConfig, BenchPlayer, CrossingSuccess, Interruption, Running};
 use crate::control::Stats;
+use crate::params::french;
 use crate::player::Stance;
 use crate::settings::Stage;
 
@@ -37,6 +38,14 @@ impl Sim {
             let message = format!("Les règles interdisent au bot de {forbidden} : cette épreuve le lui demande.");
             return Err(Refused::Invalid(message));
         }
+        let weapon = self.roster.weapon(bench.weapon());
+        if fires && weapon.range < bench.farthest() {
+            let reach = french(weapon.range.into());
+            let message = format!(
+                "Cette arme ne touche qu'à {reach} m, et l'épreuve met la cible plus loin : prends une arme à feu."
+            );
+            return Err(Refused::Invalid(message));
+        }
 
         self.set_aside = Some(self.settings.clone());
         self.settings.loadout.weapon = bench.weapon().to_owned();
@@ -50,7 +59,7 @@ impl Sim {
         self.director = None;
         self.stats = Stats::default();
         self.world.player.start(Stance::Standing, 0.0, 0.0);
-        self.world.gun.take(self.roster.weapon(bench.weapon()), self.world.now);
+        self.world.gun.take(weapon, self.world.now);
         let mut bench = Running::prepare(bench, player, &self.roster);
         bench.build_set(&mut self.world);
         self.bench = Some(bench);

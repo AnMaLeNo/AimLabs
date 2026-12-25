@@ -120,7 +120,7 @@ impl Sim {
         }
         self.world.gun.fired(now);
         let view = self.view();
-        let (distance, hit) = self.world.scene.trace(view.eye, view.forward());
+        let (distance, hit) = self.world.scene.trace(view.eye, view.forward(), self.world.gun.weapon.range);
         let shot = Shot { at: now, by, from: view.eye, to: view.eye + view.forward() * distance, hit };
         self.world.player.kick();
         self.stats.shots += 1;

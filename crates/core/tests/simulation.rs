@@ -6,7 +6,7 @@ use std::sync::Arc;
 use aimlabs_core::bot::{BotCommand, ImageGeometry, TimedCommand};
 use aimlabs_core::control::GameCommand;
 use aimlabs_core::hit::Zone;
-use aimlabs_core::roster::Roster;
+use aimlabs_core::roster::{Roster, Weapon};
 use aimlabs_core::settings::{Act, ArenaSettings, Loadout, Path, RangeSettings, Rules, Settings, Stage};
 use aimlabs_core::shape::Shape;
 use aimlabs_core::sim::{Event, Held, Hit, Pressed, Report, Shooter, Shot, Sim, Step};
@@ -259,6 +259,25 @@ fn a_weapon_does_not_fire_while_it_is_taken_or_reloaded() {
     assert_eq!(sim.stats().shots, 1, "3,7 s pour recharger");
     sim.step(Step { pressed: FIRE, ..step(7.8) });
     assert_eq!(sim.stats().shots, 2);
+}
+
+/// Une lame ne touche que ce qui est à portée de bras. Le coup part quand même, et ne rencontre rien.
+#[test]
+fn a_blade_only_reaches_what_is_close() {
+    let mut roster = Roster::default();
+    roster.weapons.insert("melee".into(), Weapon { range: 1.4, reload_seconds: None, ..Weapon::default() });
+    let strike = |distance: f32| {
+        let range = RangeSettings { path: Path::Still, distance, ..RangeSettings::default() };
+        let mut sim = Sim::new(roster.clone(), Settings { range, loadout: holding("melee"), ..Settings::default() });
+        sim.set_playing(true);
+        let before = sim.step(step(0.0));
+        assert!(before.on_target.is_some(), "le réticule est dessus, de près comme de loin");
+        shots(&sim.step(Step { pressed: FIRE, ..step(1.0) }))[0]
+    };
+    assert!(matches!(strike(1.3).hit, Hit::Target { .. }));
+    let missed = strike(10.0);
+    assert_eq!(missed.hit, Hit::Nothing);
+    assert!((missed.from.distance(missed.to) - 1.4).abs() < 1e-4);
 }
 
 #[test]

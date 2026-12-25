@@ -22,7 +22,7 @@ use crate::view::angles_of;
 
 /// Distance des murs, en mètres : la normale, et celle des situations « loin ».
 const NEAR: f32 = 12.0;
-const FAR: f32 = 30.0;
+pub(super) const FAR: f32 = 30.0;
 /// De combien une cible à découvert est en avant des murs, en mètres.
 const IN_FRONT: f32 = 1.5;
 /// Angle entre le réticule et l'autre personne quand elle est « loin », en degrés.

@@ -1,6 +1,6 @@
 //! Le catalogue : les personnages, les armes, et tout ce qu'il faut savoir pour les dessiner et les animer.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -316,38 +316,19 @@ impl Catalog {
         let agents = self.agents.values().flat_map(|agent| [&agent.body, &agent.arms]);
         agents.chain(self.weapons.values().map(|weapon| &weapon.model))
     }
-
-    /// Tous les fichiers cités.
-    pub fn files(&self) -> BTreeSet<&str> {
-        let motions = self.weapons.values().filter_map(|weapon| weapon.held.as_ref()).flat_map(Held::motions);
-        let clips = motions.flat_map(|motion| [motion.arms.file.as_str(), motion.weapon.file.as_str()]);
-        let textures = self.materials.values().flat_map(Material::textures);
-        self.models().map(|model| model.file.as_str()).chain(clips).chain(textures).collect()
-    }
 }
 
+/// Jusqu'où va la lame devant l'œil quand on frappe, en mètres : 1,24 m pour deux des trois gestes, 1,37 m pour l'autre.
+const BLADE_REACH: f32 = 1.4;
+
 impl Held {
-    /// Tous ses gestes.
-    pub fn motions(&self) -> impl Iterator<Item = &Motion> {
-        [&self.idle, &self.equip, &self.inspect].into_iter().chain(&self.fire).chain(&self.reload)
+    /// Jusqu'où elle touche, en mètres, si ce n'est pas une arme à feu.
+    pub fn reach(&self) -> Option<f32> {
+        self.muzzle.is_none().then_some(BLADE_REACH)
     }
 }
 
 impl Material {
-    /// Les textures qu'elle cite.
-    pub fn textures(&self) -> Vec<&str> {
-        let files = match self {
-            Self::Solid { color, normal, finish, glow, .. } => {
-                vec![color.as_ref(), normal.as_ref(), finish.orm.as_ref(), glow.as_ref().map(|glow| &glow.texture)]
-            }
-            Self::Glass { color, finish, .. } => vec![color.as_ref(), finish.orm.as_ref()],
-            Self::Decal { color, normal, finish } => vec![Some(color), normal.as_ref(), finish.orm.as_ref()],
-            Self::Eye { color } => vec![Some(color)],
-            Self::Light { .. } => Vec::new(),
-        };
-        files.into_iter().flatten().map(String::as_str).collect()
-    }
-
     /// Un calque : posé sur une surface déjà dessinée, il n'ajoute rien à la forme.
     pub fn is_overlay(&self) -> bool {
         matches!(self, Self::Decal { .. } | Self::Eye { .. })

@@ -2,10 +2,10 @@
 //!
 //! ```sh
 //! # le jeu et le programme ici, par la boucle locale
-//! cargo run --release -p aimlabs-bridge --example mesure
+//! cargo run --release -p aimlabs-bridge --example pont
 //! # à travers le réseau : le jeu ici, le programme là-bas
-//! cargo run --release -p aimlabs-bridge --example mesure -- jeu
-//! cargo run --release -p aimlabs-bridge --example mesure -- bot --game 192.168.1.181:7778
+//! cargo run --release -p aimlabs-bridge --example pont -- jeu
+//! cargo run --release -p aimlabs-bridge --example pont -- bot --game 192.168.1.181:7778
 //! ```
 //!
 //! Options du jeu : `--rate 500` (images par seconde), `--seconds 5`. Options du programme : `--side 384` (pixels),

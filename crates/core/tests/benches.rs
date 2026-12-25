@@ -11,7 +11,7 @@ use aimlabs_core::bench::{
 use aimlabs_core::bot::{BotCommand, ImageGeometry, TimedCommand};
 use aimlabs_core::control::{BenchStep, GameCommand};
 use aimlabs_core::hit::Zone;
-use aimlabs_core::roster::Roster;
+use aimlabs_core::roster::{Roster, Weapon};
 use aimlabs_core::settings::{Rules, Settings, Stage};
 use aimlabs_core::sim::{Event, Held, Pressed, Refused, Report, Sim, Step};
 use glam::{Vec2, Vec3};
@@ -745,6 +745,14 @@ fn a_bench_that_makes_no_sense_is_refused_with_a_reason() {
     assert!(refusal(BenchConfig::Situations(SituationsConfig::default()), no_fire).contains("tirer"));
     let no_look = Rules { look: false, ..Rules::default() };
     assert!(refusal(BenchConfig::Aim(AimConfig::default()), no_look).contains("tourner"));
+
+    // Un couteau n'atteint pas une cible à cinq mètres : l'épreuve ne mesurerait rien.
+    let mut roster = Roster::default();
+    roster.weapons.insert("melee".into(), Weapon { range: 1.4, ..Weapon::default() });
+    let mut sim = Sim::new(roster, Settings::default());
+    let bench = BenchConfig::Crossing(CrossingConfig { weapon: "melee".into(), ..CrossingConfig::default() });
+    let Err(Refused::Invalid(reason)) = sim.apply(GameCommand::StartBench { bench, player: BOT }) else { panic!() };
+    assert!(reason.contains("1,4 m") && reason.contains("arme à feu"), "{reason}");
 
     // Signaler sans tirer ne demande pas le droit de tirer.
     let mut sim = Sim::new(Roster::default(), Settings { rules: no_fire, ..Settings::default() });

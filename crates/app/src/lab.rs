@@ -73,6 +73,7 @@ fn choices(catalog: &Catalog) -> aimlabs_lab::Catalog {
             name: weapon.name.clone(),
             automatic: held.automatic,
             shots_per_second: held.fire_rate,
+            reach: held.reach(),
         })
     });
     aimlabs_lab::Catalog { agents: agents.collect(), weapons: weapons.collect() }

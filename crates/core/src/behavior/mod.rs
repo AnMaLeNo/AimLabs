@@ -6,7 +6,7 @@ mod recorder;
 mod report;
 
 pub use analysis::report;
-pub use record::{Conditions, Moment, Recording, RecordingChunk, RecordingReader};
+pub use record::{Conditions, Moment, Recording, RecordingChunk};
 pub(crate) use recorder::Recorder;
 pub use report::*;
 

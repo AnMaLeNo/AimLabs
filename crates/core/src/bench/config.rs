@@ -5,6 +5,7 @@ use std::ops::RangeInclusive;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use super::situations::FAR;
 use crate::scene::RANGE;
 use crate::sim::Refused;
 
@@ -34,6 +35,16 @@ impl BenchConfig {
             Self::Crossing(config) => &config.weapon,
             Self::Situations(config) => &config.weapon,
             Self::Aim(config) => &config.weapon,
+        }
+    }
+
+    /// Où est la cible la plus lointaine, en mètres.
+    pub(crate) fn farthest(&self) -> f32 {
+        let farthest = |distances: &[f32]| distances.iter().copied().fold(0.0, f32::max);
+        match self {
+            Self::Crossing(config) => farthest(&config.distances),
+            Self::Situations(_) => FAR,
+            Self::Aim(config) => farthest(&config.distances),
         }
     }
 
