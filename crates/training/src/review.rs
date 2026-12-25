@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use aimlabs_detector::train::{RANGES, Sample, Score};
 use aimlabs_detector::{Detector, Engine, EvaluationRow, Model, Seen, Span};
-use aimlabs_training::{Place, Workshop};
+use aimlabs_training::{LINES, Place, Workshop};
 use clap::Args;
 use image::{Rgb, RgbImage};
 
@@ -27,6 +27,9 @@ pub struct ReviewArgs {
     /// Le côté du carré qu'il regarde, en pixels [par défaut : celui que le modèle conseille]
     #[arg(long, value_name = "PIXELS")]
     side: Option<u32>,
+    /// Le nombre de lignes de l'écran : 720 vaut aussi pour un écran 1440p dont l'image est réduite deux fois
+    #[arg(long, value_name = "LIGNES", default_value_t = LINES)]
+    lines: u32,
     /// Combien d'images par distance
     #[arg(long, default_value_t = 200)]
     count: usize,
@@ -55,7 +58,7 @@ pub fn run(args: &ReviewArgs, assets: &Path) -> anyhow::Result<()> {
     let mut rows = Vec::new();
     let mut shots = Shots::default();
     for (place, title) in [(Place::Range, "À découvert"), (Place::Arena, "Derrière un mur")] {
-        let samples = workshop.exam(place, args.count)?;
+        let samples = workshop.exam(place, args.lines, args.count)?;
         let mut whole = Score::default();
         let mut marked = Vec::new();
         for (index, sample) in samples.iter().enumerate() {
@@ -80,7 +83,7 @@ pub fn run(args: &ReviewArgs, assets: &Path) -> anyhow::Result<()> {
         shots.fired, shots.missed, shots.held
     );
 
-    let empty = workshop.deserted(RANGES.len() * args.count)?;
+    let empty = workshop.deserted(args.lines, RANGES.len() * args.count)?;
     let mut ghosts = Vec::new();
     for sample in &empty {
         let seen = detector.look(sample.rgb(), side)?;

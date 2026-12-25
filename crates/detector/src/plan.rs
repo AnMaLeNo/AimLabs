@@ -63,8 +63,8 @@ pub(crate) trait Machine {
 pub(crate) trait Climber {
     type Slope;
 
-    /// La couche numéro `index` a donné ce dont voici la pente. Rend celle de ce qu'elle a lu, si `wanted`.
-    fn convolve(&mut self, index: usize, layer: &Layer, slope: Self::Slope, wanted: bool) -> Option<Self::Slope>;
+    /// Cette couche a donné ce dont voici la pente. Rend celle de ce qu'elle a lu, si `wanted`.
+    fn convolve(&mut self, layer: &Layer, slope: Self::Slope, wanted: bool) -> Option<Self::Slope>;
 
     /// Un agrandissement et son détail ont donné ce dont voici la pente. Rend celle de ce qui a été agrandi, puis celle du
     /// détail.
@@ -76,7 +76,7 @@ pub(crate) trait Climber {
 impl Plan {
     pub fn new(size: Size) -> Self {
         match size {
-            Size::Small => Self::build([16, 32, 64, 96, 128], [1, 1, 1, 0], 48),
+            Size::Small => Self::build([16, 32, 64, 128, 128], [1, 1, 1, 0], 64),
             Size::Large => Self::build([32, 64, 96, 128, 192], [1, 1, 1, 0], 64),
         }
     }
@@ -137,7 +137,7 @@ impl Plan {
         // Une valeur qui a servi deux fois reçoit la somme de deux pentes.
         let mut slopes: Vec<Option<C::Slope>> = (0..self.steps.len()).map(|_| None).collect();
         slopes.push(Some(slope));
-        let mut layers = self.layers.iter().enumerate().rev();
+        let mut layers = self.layers.iter().rev();
         for step in self.steps.iter().rev() {
             let slope = slopes.pop().flatten().expect("chaque valeur sert à la suite");
             let mut give = |to: usize, slope: C::Slope, climber: &mut C| {
@@ -148,9 +148,9 @@ impl Plan {
             };
             match *step {
                 Step::Convolve { from } => {
-                    let (index, layer) = layers.next().expect("une couche par convolution");
+                    let layer = layers.next().expect("une couche par convolution");
                     // Personne n'a besoin de la pente de l'image.
-                    if let Some(slope) = climber.convolve(index, layer, slope, from > 0) {
+                    if let Some(slope) = climber.convolve(layer, slope, from > 0) {
                         give(from, slope, climber);
                     }
                 }

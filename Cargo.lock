@@ -191,7 +191,6 @@ dependencies = [
  "bytemuck",
  "half",
  "image",
- "jpeg-encoder",
  "llvm-sys",
  "objc2 0.6.5",
  "objc2-core-foundation",
@@ -206,7 +205,6 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.24",
- "zune-jpeg",
 ]
 
 [[package]]
