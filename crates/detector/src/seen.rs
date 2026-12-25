@@ -23,7 +23,7 @@ pub struct Person {
     pub body: Rect,
     /// Sa tête. Rien si elle est cachée ou hors de l'image.
     pub head: Option<Head>,
-    /// De 0 à 1.
+    /// La probabilité que ce soit quelqu'un, au point de son corps où elle est la plus forte.
     pub confidence: f32,
     pub(crate) anchor: [f32; 2],
     /// Son numéro dans [`Seen::owners`].
@@ -38,7 +38,7 @@ pub struct Rect {
     pub height: f32,
 }
 
-/// La partie visible d'une tête : l'ellipse qui lui ressemble le plus.
+/// La partie visible d'une tête, cheveux et chapeau compris : l'ellipse qui lui ressemble le plus.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Head {
     pub x: f32,

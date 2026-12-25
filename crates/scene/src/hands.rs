@@ -87,8 +87,8 @@ mod tests {
     #[test]
     fn stretched_arms_look_as_if_filmed_with_their_own_lens() {
         let view = |degrees: f32| {
-            let half_height = (degrees / 2.0).to_radians().tan();
-            Camera { eye: Vec3::ZERO, rotation: Quat::IDENTITY, half_field: Vec2::new(16.0 / 9.0, 1.0) * half_height }
+            let half_field = Vec2::new(16.0 / 9.0, 1.0) * (degrees / 2.0).to_radians().tan();
+            Camera { eye: Vec3::ZERO, rotation: Quat::IDENTITY, half_field, off_axis: Vec2::ZERO }
         };
         let (wide, own) = (view(75.0), view(FIELD_OF_VIEW));
         for point in [Vec3::new(0.12, -0.2, -0.45), Vec3::new(-0.3, 0.1, -0.9), Vec3::new(0.0, 0.0, -1.3)] {

@@ -18,7 +18,8 @@ const MEMORY: f64 = 0.05;
 /// Ce qui est à moins de tant de pixels du bord de l'image est coupé par lui.
 const BORDER: f32 = 1.5;
 /// Tout le monde marche sur le même sol que le joueur. Ce qui n'arrive pas à cette hauteur, en degrés, c'est sa propre main
-/// ou son arme, que le détecteur prend parfois pour quelqu'un : la poursuivre ferait tourner la vue sans fin.
+/// ou son arme, que le détecteur prend parfois pour quelqu'un : avec l'Operator et le modèle « petit », une image sur dix.
+/// Elle tourne avec la vue, et la poursuivre ne finirait pas.
 const LOWEST: f32 = -15.0;
 
 // Des proportions, mesurées sur les 29 personnages du jeu. Leur taille est la même à 3 % près ; leur tête, coiffure comprise,
@@ -117,15 +118,18 @@ impl People {
         let others = sightings.iter().filter(|sighting| !sighting.is_our_own_hand(view));
         let outlines: Vec<Outline> = others.map(|sighting| sighting.outline(view)).collect();
 
-        // Les paires les plus proches d'abord : chacun est cherché là où il devrait être.
-        let mut pairs: Vec<(f32, usize, usize)> = Vec::new();
+        // Les paires les plus proches d'abord : chacun est cherché là où il devrait être. Ceux que montrait l'image d'avant
+        // passent en premier : quelqu'un qu'on a perdu de vue ne prend pas la place d'un autre.
+        let mut pairs: Vec<(f64, f32, usize, usize)> = Vec::new();
         for (who, person) in self.known.iter().enumerate() {
-            let away = outlines.iter().enumerate().map(|(index, outline)| (person.away(time, outline), who, index));
-            pairs.extend(away.filter(|(away, ..)| f64::from(*away) < FASTEST * (time - person.seen_at)));
+            let unseen = time - person.seen_at;
+            let away =
+                outlines.iter().enumerate().map(|(index, outline)| (unseen, person.away(time, outline), who, index));
+            pairs.extend(away.filter(|(unseen, away, ..)| f64::from(*away) < FASTEST * unseen));
         }
-        pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+        pairs.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
         let mut owners: Vec<Option<usize>> = vec![None; outlines.len()];
-        for (_, who, index) in pairs {
+        for (.., who, index) in pairs {
             if owners[index].is_none() && !owners.contains(&Some(who)) {
                 owners[index] = Some(who);
             }
@@ -411,6 +415,23 @@ mod tests {
         watch(&mut people, 10..11, |_| vec![Someone { x: 0.3, distance: 20.0, wall: NO_WALL }]);
         let now = people.seen().next().unwrap();
         assert!(now.id != before && now.speed().is_none());
+    }
+
+    #[test]
+    fn someone_lost_does_not_come_back_in_the_place_of_another() {
+        // Une tête qui sort d'un mur grandit d'un coup, assez pour passer pour celle de quelqu'un d'autre.
+        let head = |x: f32, tall: f32| {
+            let body = [x - 12.0, 170.0, 24.0, 70.0];
+            Sighting { body, head: Some([x, 176.0, 3.5, tall]), confidence: 0.9 }
+        };
+        let mut people = People::default();
+        let mut ids = Vec::new();
+        for (image, tall) in [3.0, 3.0, 3.0, 4.2, 3.9, 3.9].into_iter().enumerate() {
+            let x = if tall == 4.2 { 192.3 } else { 192.0 };
+            people.see(image as f64 * PERIOD, &VIEW, &[head(x, tall)]);
+            ids.extend(people.seen().map(|person| person.id));
+        }
+        assert_eq!(ids, [1, 1, 1, 2, 2, 2]);
     }
 
     #[test]

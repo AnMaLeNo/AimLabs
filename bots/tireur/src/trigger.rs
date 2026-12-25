@@ -14,7 +14,7 @@ const CERTAIN: f32 = 0.95;
 /// Le réticule reste sur quelqu'un s'il s'y déplace de moins de cette part de sa demi-hauteur, un centimètre environ, le
 /// temps qu'une balle parte.
 const STILL: f32 = 0.01;
-/// Au-delà de tant de demi-largeurs de son corps, bras compris, le réticule a quitté quelqu'un.
+/// Le réticule a quitté quelqu'un quand il sort du rectangle qu'on en voit, agrandi d'autant.
 const AWAY: f32 = 1.3;
 /// Une souris parle toutes les millisecondes, par à-coups : la vue s'écarte d'autant du mouvement de la main. En degrés, et
 /// en secondes de ce mouvement.
@@ -86,7 +86,11 @@ impl Trigger {
         if let Some(fired) = self.planned.take_if(|plan| plan.at <= look.time) {
             self.served = Some(fired.who);
         }
-        let near = |person: &Person| person.body(look.time).miss(look.view.aim) < AWAY;
+        let near = |person: &Person| {
+            let body = person.body(look.time);
+            let [right, up] = body.top.turn_to(look.view.aim);
+            (right / body.half[0]).abs().max((up / body.half[1]).abs()) < AWAY
+        };
         self.served = self.served.filter(|who| self.people.seen().any(|person| person.id == *who && near(person)));
 
         let soonest = look.time + look.latency;

@@ -103,7 +103,9 @@ impl Aimer {
             let [right, up] = heading.turn_to(person.body(time).top);
             right.hypot(up)
         };
-        sure().map(|person| (far(person), person)).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, person)| person)
+        // Une image ne suffit pas pour tourner la vue : le détecteur se trompe parfois, rarement deux fois de suite.
+        let confirmed = sure().filter(|person| person.speed().is_some());
+        confirmed.map(|person| (far(person), person)).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, person)| person)
     }
 
     /// Une image qui montre la vue là où on l'a envoyée dit depuis combien de temps au moins la décision a agi ; que la

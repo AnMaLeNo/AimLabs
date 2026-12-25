@@ -9,7 +9,7 @@ use std::time::Instant;
 use aimlabs_assets::Catalog;
 use aimlabs_core::sim::Wall;
 use aimlabs_scene::{Figure, Look, Pose, Studio, StudioScene};
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 
 const ASSETS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/ka");
 
@@ -41,6 +41,7 @@ fn main() {
             yaw: 0.0,
             pitch: -0.05,
             focal: 700.0,
+            center: Vec2::ZERO,
             figures: figures.collect(),
             walls: vec![wall; index % 2],
             hands: None,

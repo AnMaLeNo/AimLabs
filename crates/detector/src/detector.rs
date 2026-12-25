@@ -18,7 +18,7 @@ pub struct Detector {
 }
 
 impl Detector {
-    /// Prépare un modèle sur un moteur, pour des images de la taille que sa carte conseille.
+    /// Prépare un modèle sur un moteur, pour des images de la taille dont il a appris ([`Card::side`]).
     ///
     /// Avec [`Engine::Auto`], c'est le plus rapide de ceux qui marchent ici ; s'il ne reste que le processeur, une ligne sur la
     /// sortie d'erreur dit pourquoi. Un moteur demandé par son nom qui ne marche pas est une erreur.
@@ -57,9 +57,9 @@ impl Detector {
     /// Regarde une image carrée de `side` pixels de côté, un multiple de 32 : ses pixels ligne par ligne depuis le haut, trois
     /// octets chacun, rouge, vert, bleu.
     ///
-    /// Les pixels doivent être ceux de l'écran, sans réduction : le modèle a appris à cette échelle. La taille, elle, est
-    /// libre ; la première image d'une taille nouvelle attend que le moteur s'y prépare, à moins que [`Detector::prepare`] ne
-    /// l'ait fait avant.
+    /// Toutes les tailles se valent ; la première image d'une taille nouvelle attend que le moteur s'y prépare, à moins que
+    /// [`Detector::prepare`] ne l'ait fait avant. Le modèle a appris sur des écrans de 720 à 2160 lignes, et sur ce qu'il reste
+    /// de leurs images quand le jeu les réduit.
     pub fn look(&mut self, rgb: &[u8], side: u32) -> Result<Seen<'_>, Error> {
         let runner = self.ready(side)?;
         let expected = 3 * side as usize * side as usize;

@@ -11,7 +11,7 @@ use std::error::Error;
 use std::time::{Duration, Instant};
 
 use aimlabs_detector::{Detector, Engine, Model};
-use image::GenericImageView;
+use image::RgbImage;
 
 fn main() -> Result<(), Box<dyn Error>> {
     let arguments: Vec<String> = std::env::args().collect();
@@ -21,15 +21,17 @@ fn main() -> Result<(), Box<dyn Error>> {
     let every = Duration::from_micros(value("--every").map_or(Ok(0), |pause| pause.parse())?);
     let sleep = arguments.iter().any(|a| a == "--sleep");
     let models = value("--model").map_or(Model::BUILTIN.map(str::to_owned).to_vec(), |name| vec![name.clone()]);
-    let sides = value("--side").map_or(Ok(vec![256, 384]), |side| side.parse().map(|side| vec![side]))?;
+    let sides = value("--side").map_or(Ok(vec![256, 384, 480]), |side| side.parse().map(|side| vec![side]))?;
 
-    let picture = image::open(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/images/deux.png"))?;
+    let picture = image::open(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/images/deux.png"))?.to_rgb8();
     for name in &models {
         for side in &sides {
             let model = if name.contains('.') { Model::open(name)? } else { Model::builtin(name)? };
-            let edge = (picture.width() - side) / 2;
-            let image = picture.view(edge, edge, *side, *side).to_image();
-            let rgb = image::DynamicImage::ImageRgba8(image).to_rgb8().into_raw();
+            // Le milieu de l'image, ou l'image entière au milieu d'un plus grand carré.
+            let mut square = RgbImage::new(*side, *side);
+            let corner = (i64::from(*side) - i64::from(picture.width())) / 2;
+            image::imageops::replace(&mut square, &picture, corner, corner);
+            let rgb = square.into_raw();
 
             let start = Instant::now();
             let mut detector = Detector::open(model, engine)?;

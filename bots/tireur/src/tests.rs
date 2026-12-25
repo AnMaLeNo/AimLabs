@@ -1,13 +1,13 @@
 //! Les épreuves, jouées en temps simulé : ce que voit le détecteur est calculé, le reste est la vraie simulation.
 
-use aimlabs_bridge::{BotCommand, ImageGeometry, Zone};
+use aimlabs_bridge::{Angles, BotCommand, ImageGeometry, Viewpoint, Zone};
 use aimlabs_core::bench::{
     AimHeight, BenchConfig, BenchOutcome, BenchResult, Case, CrossingConfig, CrossingPass, CrossingSpeeds,
     SituationsConfig,
 };
 use aimlabs_core::roster::Roster;
-use aimlabs_tracking::Part;
 use aimlabs_tracking::rehearsal::{Conditions, rehearse};
+use aimlabs_tracking::{Part, Sighting};
 
 use crate::trigger::{Decision, Look, Trigger, Tuning};
 
@@ -88,8 +88,28 @@ fn a_player_who_moves_the_view_is_no_obstacle() {
     let config = SituationsConfig { cases, trials: 4, ..SituationsConfig::default() };
     let BenchResult::Situations(result) = sit(BenchConfig::Situations(config), BODY).result else { panic!() };
     for trial in &result.trials {
-        assert!(trial.success, "{trial:?}");
+        assert!(trial.success && trial.shots == 1, "{trial:?}");
     }
+}
+
+#[test]
+fn a_reticle_that_stays_on_someone_gets_one_bullet() {
+    // Au coin de ce qu'on en voit : sur une épaule, un pied, une arme levée.
+    let body = Sighting { body: [172.5, 191.5, 20.0, 40.0], head: None, confidence: 0.95 };
+    let view = Viewpoint { image: SHARED_CARD.image, aim: Angles { yaw: 0.0, pitch: 0.0 } };
+    let mut trigger = Trigger::new();
+    let (mut planned, mut shots) = (None, 0);
+    for image in 0..200 {
+        let time = f64::from(image) * SHARED_CARD.period;
+        shots += u32::from(planned.take_if(|at| *at <= time).is_some());
+        let look = Look { time, view, people: &[body], center: 1.0, latency: SHARED_CARD.latency };
+        match trigger.look(&look, BODY) {
+            Decision::Keep => {}
+            Decision::Hold => planned = None,
+            Decision::FireAt(at) => planned = Some(at),
+        }
+    }
+    assert_eq!(shots, 1);
 }
 
 #[test]

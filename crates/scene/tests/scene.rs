@@ -13,7 +13,7 @@ use aimlabs_core::sim::{View, Wall};
 use aimlabs_core::view::focal;
 use aimlabs_scene::{Figure, Gesture, Hands, Look, Picture, Pose, Readiness, Scene, ShotTrace, Studio, StudioScene};
 use bevy::math::UVec2;
-use glam::{EulerRot, IVec2, Quat, Vec3, Vec3Swizzles};
+use glam::{EulerRot, IVec2, Quat, Vec2, Vec3, Vec3Swizzles};
 use image::{Rgba, RgbaImage};
 use support::Camera;
 
@@ -212,7 +212,7 @@ fn a_shot_flashes_then_leaves_a_mark() {
 /// Le détecteur apprend sur les images du studio et sert sur celles du jeu : ce sont les mêmes.
 #[test]
 #[ignore = "carte graphique"]
-fn the_studio_draws_the_middle_of_what_the_player_sees() {
+fn the_studio_draws_any_part_of_what_the_player_sees() {
     let _alone = support::alone();
     const SIDE: u32 = 256;
     let size = UVec2::new(2560, 1440);
@@ -229,29 +229,34 @@ fn the_studio_draws_the_middle_of_what_the_player_sees() {
     };
     picture.view.pitch = -0.08;
     let whole = Camera::new(catalog.clone(), size).shoot_when_ready(&picture);
-    let scene = StudioScene {
+    // Sous le réticule ; les mains ; les coins de l'écran, là où la perspective étire le plus.
+    let centers = [(0, 0), (430, 420), (1152, 592), (-1152, 592), (-1152, -592)].map(IVec2::from);
+    let scenes = centers.map(|center| StudioScene {
         now: picture.now,
         eye: picture.view.eye,
         yaw: picture.view.yaw,
         pitch: picture.view.pitch,
         focal: focal(size.y),
-        figures: picture.figures,
-        walls: picture.walls,
-        hands: picture.hands,
+        center: center.as_vec2(),
+        figures: picture.figures.clone(),
+        walls: picture.walls.clone(),
+        hands: picture.hands.clone(),
         look: Look::default(),
-    };
-    let image = &Studio::open(catalog, SIDE).unwrap().render(&[scene]).unwrap()[0];
-    let corner = (size - SIDE) / 2;
-    let gaps = (0..SIDE * SIDE).zip(image.rgb.as_chunks::<3>().0).map(|(pixel, studio)| {
-        let game = whole.get_pixel(corner.x + pixel % SIDE, corner.y + pixel / SIDE);
-        (0..3).map(|channel| game[channel].abs_diff(studio[channel])).max().unwrap()
     });
-    let mut gaps: Vec<u8> = gaps.collect();
-    gaps.sort_unstable();
-    let at = |part: f32| gaps[(part * (gaps.len() - 1) as f32) as usize];
-    println!("écart de couleur : médiane {}, 99 % {}, pire {}", at(0.5), at(0.99), at(1.0));
-    // Les cases des deux cartes des ombres ne tombent pas au même endroit.
-    assert!(at(0.5) == 0 && at(0.99) <= 6, "médiane {}, 99 % {}", at(0.5), at(0.99));
+    let images = Studio::open(catalog, SIDE).unwrap().render(&scenes).unwrap();
+    for (center, image) in centers.iter().zip(&images) {
+        let corner = ((size - SIDE) / 2).as_ivec2() + center;
+        let gaps = (0..SIDE * SIDE).zip(image.rgb.as_chunks::<3>().0).map(|(pixel, studio)| {
+            let game = whole.get_pixel(corner.x as u32 + pixel % SIDE, corner.y as u32 + pixel / SIDE);
+            (0..3).map(|channel| game[channel].abs_diff(studio[channel])).max().unwrap()
+        });
+        let mut gaps: Vec<u8> = gaps.collect();
+        gaps.sort_unstable();
+        let at = |part: f32| gaps[(part * (gaps.len() - 1) as f32) as usize];
+        println!("à {center} du réticule, écart de couleur : médiane {}, 99 % {}, pire {}", at(0.5), at(0.99), at(1.0));
+        // Les cases des deux cartes des ombres ne tombent pas au même endroit.
+        assert!(at(0.5) == 0 && at(0.99) <= 6, "à {center} : médiane {}, 99 % {}", at(0.5), at(0.99));
+    }
 }
 
 /// Dans la vitrine tout le monde bouge : la forme que la scène donne au jeu est celle qu'elle dessine.
@@ -285,6 +290,7 @@ fn who_moves_is_touched_where_he_is_drawn() {
             yaw: 0.0,
             pitch,
             focal,
+            center: Vec2::ZERO,
             figures,
             walls: Vec::new(),
             hands: None,
