@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::bench::{BenchConfig, BenchResult, Headline};
-use crate::params::ParamValue;
+use crate::params::{ParamSpec, ParamValue};
 use crate::settings::Rules;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -35,7 +35,15 @@ pub enum RunPlayer {
     /// Une personne, à la souris.
     Human,
     #[serde(rename_all = "camelCase")]
-    Bot { name: String, version: String, params: BTreeMap<String, ParamValue>, remote: bool },
+    Bot {
+        name: String,
+        version: String,
+        /// Les paramètres qu'il déclarait : leur nom et leur explication se lisent encore quand il a changé, ou disparu.
+        params: Vec<ParamSpec>,
+        /// La valeur de chacun pendant l'épreuve, par `id`.
+        values: BTreeMap<String, ParamValue>,
+        remote: bool,
+    },
     /// Le jeu lui-même, qui connaît la vérité : le plafond de l'épreuve.
     Oracle,
 }
@@ -51,6 +59,11 @@ pub struct RunConditions {
     pub gpu: String,
     /// Images par seconde du jeu pendant l'épreuve.
     pub fps: f32,
+    /// Largeur et hauteur, en pixels, du rectangle d'écran que le programme regardait. Rien quand ce n'est pas un
+    /// programme qui passait l'épreuve.
+    pub region: Option<[u32; 2]>,
+    /// Largeur et hauteur, en pixels, de l'image qu'il en recevait. Rien dans les mêmes cas.
+    pub image: Option<[u32; 2]>,
     pub latency: Option<Latency>,
 }
 

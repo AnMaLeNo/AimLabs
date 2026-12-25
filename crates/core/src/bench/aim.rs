@@ -29,14 +29,13 @@ pub(super) struct Aim {
     ahead: VecDeque<Trial>,
     seconds: f64,
     result: AimResult,
-    total: usize,
 }
 
 impl Aim {
-    /// `hand` : le geste du jeu quand il passe l'épreuve lui-même.
-    pub fn new(config: &AimConfig, hand: Option<Order>) -> Self {
+    /// `gesture` : celui du jeu, dès le signal, quand il passe l'épreuve lui-même.
+    pub fn new(config: &AimConfig, gesture: Option<Order>) -> Self {
         let mut chance = Chance::new(u64::from(config.seed));
-        let gesture = hand.map(|order| (0.0, order));
+        let gesture = gesture.map(|order| (0.0, order));
 
         // Les écarts couvrent tout l'intervalle à parts égales, les distances reviennent autant l'une que l'autre.
         let count = config.acquisitions as usize;
@@ -79,7 +78,7 @@ impl Aim {
             rest: REST,
             ..Trial::new(BenchStep::Tracking { speed: *speed, distance })
         }));
-        Self { total: ahead.len(), ahead, seconds: f64::from(config.tracking_seconds), result: AimResult::default() }
+        Self { ahead, seconds: f64::from(config.tracking_seconds), result: AimResult::default() }
     }
 }
 
@@ -124,12 +123,11 @@ impl Program for Aim {
         let AimResult { acquisitions, tracking } = &self.result;
         let hit = acquisitions.iter().filter(|trial| trial.hit.is_some()).count();
         let followed = tracking.iter().filter(|trial| trial.on_target >= 0.5).count();
-        Tally {
-            done: (acquisitions.len() + tracking.len()) as u32,
-            succeeded: (hit + followed) as u32,
-            total: self.total as u32,
-            remaining: self.ahead.iter().map(Trial::seconds).sum(),
-        }
+        Tally { done: (acquisitions.len() + tracking.len()) as u32, succeeded: (hit + followed) as u32 }
+    }
+
+    fn remaining(&self, rearming: f64) -> f64 {
+        self.ahead.iter().map(|trial| trial.seconds(rearming)).sum()
     }
 
     /// Deux parts de temps, à égalité : celle dont on prive une cible qui apparaît (tout, si elle est touchée aussitôt ;

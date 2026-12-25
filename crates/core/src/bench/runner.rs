@@ -23,7 +23,7 @@ use crate::sim::Shot;
 use crate::world::World;
 
 /// Secondes laissées au début pour que tout se stabilise.
-const SETTLING: f64 = 3.0;
+pub(super) const SETTLING: f64 = 3.0;
 /// Secondes entre deux relevés de l'écart au milieu de la cible, pendant un suivi.
 const SURVEY: f64 = 0.005;
 
@@ -33,6 +33,8 @@ pub(super) trait Program: Debug + Send + Sync {
     fn next(&mut self) -> Option<Trial>;
     fn record(&mut self, trial: &Trial, seen: &Observation);
     fn tally(&self) -> Tally;
+    /// Durée prévue de ce qui reste, en secondes, avec une arme qui se réarme en tant de secondes.
+    fn remaining(&self, rearming: f64) -> f64;
     fn result(&self) -> (BenchResult, Headline);
 }
 
@@ -41,9 +43,6 @@ pub(super) trait Program: Debug + Send + Sync {
 pub(super) struct Tally {
     pub done: u32,
     pub succeeded: u32,
-    pub total: u32,
-    /// Durée prévue de ce qui reste, en secondes.
-    pub remaining: f64,
 }
 
 /// Ce dont une épreuve a besoin pour se jouer.
@@ -56,6 +55,8 @@ pub(super) struct Script {
     pub pilot: Pilot,
     /// On ne juge que la vue : les tirs ne sont pas permis.
     pub unarmed: bool,
+    /// Secondes que met l'arme à se réarmer.
+    pub rearming: f64,
 }
 
 #[derive(Debug)]
@@ -371,8 +372,8 @@ impl Running {
         };
         BenchSnapshot {
             bench: self.bench.clone(),
-            progress: tally.done as f32 / tally.total.max(1) as f32,
-            remaining_seconds: Some(tally.remaining as f32),
+            progress: tally.done as f32 / self.bench.trials().max(1) as f32,
+            remaining_seconds: Some(self.script.program.remaining(self.script.rearming) as f32),
             step,
             done: tally.done,
             succeeded: tally.succeeded,
