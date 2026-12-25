@@ -1,10 +1,22 @@
-import type { Acquisition, Case, Path, RangeSettings, RunConditions } from "../api/types";
+import type { Acquisition, Case, Path, Place, RangeSettings, RunConditions } from "../api/types";
 import { snap } from "./stats.ts";
 
-/** Un point du sol, en mètres depuis le joueur : `x` vers sa droite, `ahead` devant lui. */
+/** Un point du sol, en mètres depuis le départ du joueur : `x` vers sa droite, `ahead` devant lui. */
 export interface Point {
   x: number;
   ahead: number;
+}
+
+/** D'où l'on regarde, et de combien de degrés on s'est tourné vers la droite. */
+export interface Viewpoint extends Point {
+  turn: number;
+}
+
+/** Tout ce que le jeu pose sur un terrain l'est par rapport à ce point, et en face. */
+export const START: Viewpoint = { x: 0, ahead: 0, turn: 0 };
+
+export function viewpointOf({ x, z, yaw }: Place): Viewpoint {
+  return { x, ahead: 0 - z, turn: 0 - yaw };
 }
 
 export interface Pixel {
@@ -12,9 +24,9 @@ export interface Pixel {
   top: number;
 }
 
-/** Ce que le plan doit montrer, en mètres : le joueur est au milieu en bas. */
+/** Ce que le plan doit montrer, en mètres : le départ est au milieu en bas. */
 export interface Extent {
-  /** Du joueur au bord gauche, et au bord droit. */
+  /** Du départ au bord gauche, et au bord droit. */
   half: number;
   ahead: number;
 }
@@ -25,7 +37,7 @@ export interface Frame {
   height: number;
   /** Pixels par mètre. */
   scale: number;
-  /** Le joueur. */
+  /** Le départ. */
   origin: Pixel;
 }
 
@@ -175,15 +187,19 @@ export function gaps(): Stretch[] {
   return all.slice(1).map((wall, index) => ({ from: all[index]?.to ?? 0, to: wall.from }));
 }
 
-/** Ce qu'un mur cache au joueur, jusqu'à `until` mètres devant lui : les quatre coins de son ombre. */
-export function shadowOf(wall: Stretch, distance: number, until: number): Point[] {
-  const far = until / distance;
-  return [
-    { x: wall.from, ahead: distance },
-    { x: wall.from * far, ahead: until },
-    { x: wall.to * far, ahead: until },
-    { x: wall.to, ahead: distance },
-  ];
+/** Assez loin, en mètres, pour être hors de n'importe quel plan. */
+const BEYOND = 1000;
+
+/** Ce qu'un mur cache à qui regarde depuis `from` : les quatre coins de son ombre, qui sort du plan. */
+export function shadowOf(wall: Stretch, distance: number, from: Point): Point[] {
+  const end = (x: number) => ({ x, ahead: distance });
+  const beyond = (x: number) => {
+    const across = x - from.x;
+    const ahead = distance - from.ahead;
+    const reach = BEYOND / Math.hypot(across, ahead);
+    return { x: x + across * reach, ahead: distance + ahead * reach };
+  };
+  return [end(wall.from), beyond(wall.from), beyond(wall.to), end(wall.to)];
 }
 
 export function arenaExtent(distance: number): Extent {
@@ -237,9 +253,16 @@ export function isOutOfSight({ angle, distance }: Pick<Acquisition, "angle" | "d
   return sight !== null && angle - (Math.atan(HALF_BODY.most / distance) * 180) / Math.PI > sight;
 }
 
-/** Le trajet sort-il de ce que voit le bot, quand le joueur regarde droit devant ? */
-export function leavesSight({ path, size, distance }: RangeSettings, angle: number): boolean {
+/** Le trajet sort-il de ce que voit le bot, quand on regarde son centre depuis `from` ? */
+export function leavesSight({ path, size, distance }: RangeSettings, angle: number, from: Point = START): boolean {
   const length = pathLength(path, size);
   const wide = Math.tan(angle);
-  return Array.from({ length: 65 }, (_, index) => positionOnPath(path, size, (length * index) / 64)).some(({ x, ahead }) => Math.abs(x) + HALF_BODY.least > wide * (distance + ahead));
+  const centre = { x: 0 - from.x, ahead: distance - from.ahead };
+  const away = Math.hypot(centre.x, centre.ahead);
+  return Array.from({ length: 65 }, (_, index) => positionOnPath(path, size, (length * index) / 64)).some((offset) => {
+    const at = { x: centre.x + offset.x, ahead: centre.ahead + offset.ahead };
+    const deep = (at.x * centre.x + at.ahead * centre.ahead) / away;
+    const aside = (at.x * centre.ahead - at.ahead * centre.x) / away;
+    return Math.abs(aside) + HALF_BODY.least > wide * deep;
+  });
 }

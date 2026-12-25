@@ -16,6 +16,7 @@ fn the_lab_introduces_itself() {
     assert_eq!(info.version, env!("CARGO_PKG_VERSION"));
     assert_eq!((info.agents[0].slug.as_str(), info.weapons[0].slug.as_str()), ("jett", "vandal"));
     assert_eq!(info.data_dir, world.scratch.path().join("data").display().to_string());
+    assert_eq!(info.bots_dir, world.scratch.path().join("bots").display().to_string());
     assert_eq!((info.embedded, info.remote_urls), (false, vec![]));
 }
 
@@ -91,10 +92,13 @@ fn results_are_listed_read_and_removed() {
     let full: Run = world.client.get(&format!("/api/runs/{older}")).json();
     assert_eq!(full, Run { id: older.clone(), ..run(1_798_000_000, 0.5) });
     assert_eq!(list()[1], RunSummary::from(&full));
-    // La liste dit qui a joué, pas avec quels réglages.
-    let player = PlayerSummary::Bot { name: "Tireur".into(), version: "1".into(), remote: false };
-    assert_eq!(list()[1].player, player);
-    assert!(!world.client.get("/api/runs").text().contains("Confiance minimale"));
+    // La liste dit qui a joué, ce qu'il avait de changé et dans quelles conditions : de quoi ne classer ensemble que ce qui
+    // se compare. Les explications restent dans le résultat entier.
+    let line = &list()[1];
+    let changed = vec!["Confiance minimale : 0,35".into()];
+    assert_eq!(line.player, PlayerSummary::Bot { name: "Tireur".into(), version: "1".into(), changed, remote: false });
+    assert_eq!((line.view, line.gpu.as_str(), line.fps), ([1920, 1080], "Carte d'essai", 240.0));
+    assert!(!world.client.get("/api/runs").text().contains("il ne tire pas"));
 
     world.client.delete(&format!("/api/runs/{older}")).done();
     world.client.delete(&format!("/api/runs/{older}")).refusal(404);
@@ -118,24 +122,36 @@ fn a_name_never_leads_out_of_its_folder() {
 }
 
 #[test]
-fn a_session_appears_once_it_is_finished() {
+fn a_session_is_in_the_list_while_it_is_being_recorded() {
     let world = World::new();
     let list = || world.client.get("/api/sessions").json::<Vec<SessionSummary>>();
-    // Par morceaux, coupés n'importe où, et une autre commence pendant que la première finit.
+    // Par morceaux, coupés n'importe où, le premier avant même la fin de l'en-tête.
     let bytes = recording(12);
     let piece = |range: std::ops::Range<usize>, last| RecordingChunk { session: 1, bytes: bytes[range].to_vec(), last };
     world.lab.record(piece(0..10, false));
-    world.lab.record(piece(10..90, false));
-    world.lab.record(piece(90..bytes.len(), true));
+    world.lab.record(piece(10..150, false));
+    eventually("elle est là, en cours", || list().iter().any(|session| session.ongoing));
+    let ongoing = list().remove(0);
+    assert!((1..12).contains(&ongoing.shots), "{ongoing:?}");
+    let path = format!("/api/sessions/{}", ongoing.id);
+    assert_eq!(world.client.get(&path).json::<BehaviorReport>().session, ongoing);
+    // Pas encore de quoi la supprimer, ni en faire une référence.
+    assert!(world.client.delete(&path).refusal(409).contains("s'enregistre encore"));
+    let choice = ReferenceChoice { sessions: vec![ongoing.id.clone()] };
+    assert!(world.client.send("PUT", "/api/reference", &choice).refusal(409).contains("s'enregistre encore"));
+
+    // Une autre commence pendant que la première finit.
+    world.lab.record(piece(150..bytes.len(), true));
     world.lab.record(RecordingChunk { last: false, ..whole(2, 1) });
-    eventually("la partie finie est là", || !list().is_empty());
-    let [finished] = &list()[..] else { panic!("{:?}", list()) };
-    assert_eq!((finished.shots, now().abs_diff(finished.started_at) < 5), (12, true));
+    eventually("la première est finie", || list().iter().any(|session| !session.ongoing));
+    let finished = list().into_iter().find(|session| !session.ongoing).unwrap();
+    assert_eq!((&finished.id, finished.shots), (&ongoing.id, 12));
+    assert!(now().abs_diff(finished.started_at) < 5);
 
     // Le jeu se ferme sans finir l'autre : elle est gardée telle quelle. Puis il recompte depuis un.
     world.lab.detach_game();
     world.lab.record(whole(1, 2));
-    eventually("les trois parties sont là", || list().len() == 3);
+    eventually("les trois parties sont là", || list().iter().filter(|session| !session.ongoing).count() == 3);
     let mut shots: Vec<u32> = list().iter().map(|session| session.shots).collect();
     shots.sort();
     assert_eq!(shots, [1, 2, 12]);
@@ -144,7 +160,7 @@ fn a_session_appears_once_it_is_finished() {
 #[test]
 fn sessions_are_judged_again_when_the_reference_changes() {
     let world = World::new();
-    let list = |world: &World| world.client.get("/api/sessions").json::<Vec<SessionSummary>>();
+    let list = World::sessions;
     world.lab.record(whole(1, 3));
     eventually("la première partie est gardée", || list(&world).len() == 1);
     let short = list(&world)[0].id.clone();

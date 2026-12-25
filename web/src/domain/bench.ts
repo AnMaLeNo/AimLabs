@@ -1,4 +1,4 @@
-import type { AimHeight, BenchConfig, BenchStep, Case, CrossingResult, CrossingSeries, CrossingSpeeds, CrossingSuccess, Estimate, Headline, LabInfo, PlayerSummary, Run, RunSummary } from "../api/types";
+import type { AimHeight, BenchConfig, BenchStep, Case, CrossingResult, CrossingSpeeds, CrossingSuccess, Estimate, Headline, LabInfo, PlayerSummary, Run, RunPlayer, RunSummary } from "../api/types";
 import { fixed, list, metres, percent, plain, plural, withUnit } from "./format.ts";
 
 export type BenchKind = BenchConfig["kind"];
@@ -14,7 +14,7 @@ export const BENCH_TEXTS: Record<BenchKind, { name: string; short: string; quest
     name: "Traversée",
     short: "Traversée",
     question: "Jusqu’à quelle vitesse la cible peut-elle passer sous le réticule sans lui échapper ?",
-    how: "La vue est fixe et la cible traverse l’image, de plus en plus vite ou toujours à la même allure.",
+    how: "La vue est fixe et la cible traverse l’image. L’épreuve cherche la vitesse où un passage sur deux réussit, ou garde toujours la même.",
     who: "Pour un bot qui tire sans viser.",
   },
   situations: {
@@ -34,7 +34,7 @@ export const BENCH_TEXTS: Record<BenchKind, { name: string; short: string; quest
 };
 
 export const SUCCESS_TEXTS: Record<CrossingSuccess, { name: string; help: string }> = {
-  seen: { name: "Vue", help: "Le bot l’a signalée au moins une fois pendant qu’elle était sous le réticule. Il ne tire pas : c’est sa vue seule qui est jugée." },
+  seen: { name: "Vue", help: "Le bot l’a signalée plus souvent à raison, sous le réticule, qu’à tort, à plus d’une largeur de corps. Il ne tire pas : c’est sa vue seule qui est jugée." },
   hit: { name: "Touchée", help: "Au moins une balle l’a touchée, peu importe combien sont parties." },
   oneBullet: { name: "Une seule balle", help: "Une seule balle est partie, et elle l’a touchée." },
 };
@@ -252,7 +252,7 @@ export const DEFAULTS: { [K in BenchKind]: Config<K> } = {
   crossing: {
     kind: "crossing",
     success: "oneBullet",
-    speeds: { kind: "limit", passes: 24, slowest: 0.5, fastest: 400 },
+    speeds: { kind: "limit", passes: 24, slowest: 0.5, fastest: 1000 },
     distances: [5, 10, 20, 30],
     heights: ["chest"],
     target: "jett",
@@ -295,15 +295,11 @@ export function presetOf(bench: BenchConfig): Preset | null {
   return (["quick", "full"] as const).find((preset) => sameBench(bench, withPreset(bench, preset))) ?? null;
 }
 
-/** Qui passera l'épreuve, d'après le jeu : tirer sans viser est l'affaire d'un bot, on l'attend ; viser, une personne aussi. */
-export function playerOf(bench: BenchConfig, botConnected: boolean): "bot" | "human" {
-  return bench.kind === "aim" && !botConnected ? "human" : "bot";
-}
-
 // ------------------------------------------------------------------------------------------------ les résultats
 
+/** Une vitesse limite nulle veut dire qu'aucun passage n'a réussi, pas même au plus lent. */
 export function headlineText({ value, unit }: Headline): string {
-  return unit === "share" ? percent(value) : withUnit(fixed(value, 1), "m/s");
+  return unit === "share" ? percent(value) : value === 0 ? "aucun réussi" : withUnit(fixed(value, 1), "m/s");
 }
 
 /** Ce que compte ce chiffre. La note d'une visée n'est pas une part de réussites : voir `summarizeAim`. */
@@ -322,17 +318,9 @@ export function limitText(limit: Estimate, speeds: CrossingSpeeds): string {
   return limit.value <= speeds.slowest ? `${text} ou moins` : text;
 }
 
-/** La limite d'une série. Sans un seul passage réussi il n'y en a pas : la recherche rend la vitesse d'où elle est partie. */
-export function limitOf({ limit, passes }: Pick<CrossingSeries, "limit" | "passes">): Estimate | null {
-  return passes.some(({ success }) => success) ? limit : null;
-}
-
-/** Les limites trouvées avec le réticule à cette hauteur, une par distance. */
+/** Les limites trouvées avec le réticule à cette hauteur, une par distance où quelque chose a réussi. */
 export function limitsAt({ series }: CrossingResult, height: AimHeight): { distance: number; limit: Estimate }[] {
-  return series.flatMap((one) => {
-    const limit = one.height === height ? limitOf(one) : null;
-    return limit ? [{ distance: one.distance, limit }] : [];
-  });
+  return series.flatMap(({ height: own, distance, limit }) => (own === height && limit ? [{ distance, limit }] : []));
 }
 
 /** Une limite trouvée au bout des vitesses essayées n'est qu'une borne ; la note, qui en est la moyenne, aussi. */
@@ -348,15 +336,13 @@ export function headlineBound({ bench, result }: Pick<Run, "bench" | "result">):
 /** Le grand chiffre d'un résultat, et ce qu'il compte. */
 export function headlineOf(run: Pick<Run, "bench" | "result" | "headline">): { name: string; value: string } {
   const { result, headline } = run;
-  if (headline.unit === "metresPerSecond" && result.kind === "crossing") {
-    const passes = result.series.flatMap((series) => series.passes);
-    if (passes.length > 0 && !passes.some(({ success }) => success)) return { name: "Passages réussis", value: `0 sur ${passes.length}` };
-  }
+  if (headline.unit === "metresPerSecond" && headline.value === 0 && result.kind === "crossing")
+    return { name: "Passages réussis", value: `0 sur ${result.series.reduce((count, { passes }) => count + passes.length, 0)}` };
   const bound = headlineBound(run);
   return { name: `${headlineName(run)}${bound ? `, ${bound}` : ""}`, value: headlineText(headline) };
 }
 
-export function playerName(player: PlayerSummary): string {
+export function playerName(player: PlayerSummary | RunPlayer): string {
   switch (player.kind) {
     case "human":
       return "Toi, à la souris";
@@ -376,6 +362,8 @@ export function describeStep(step: BenchStep): string {
   switch (step.kind) {
     case "waitingForBot":
       return "En attente du bot";
+    case "loading":
+      return "Chargement des modèles";
     case "settling":
       return "Mise en place";
     case "crossing":

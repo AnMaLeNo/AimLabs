@@ -127,7 +127,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
- "toml",
  "tracing",
  "tracing-subscriber",
 ]
@@ -191,7 +190,6 @@ dependencies = [
  "bytemuck",
  "half",
  "image",
- "jpeg-encoder",
  "llvm-sys",
  "objc2 0.6.5",
  "objc2-core-foundation",
@@ -206,7 +204,6 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.24",
- "zune-jpeg",
 ]
 
 [[package]]
@@ -247,6 +244,8 @@ dependencies = [
  "anstream",
  "axum",
  "getrandom 0.4.4",
+ "hyper",
+ "hyper-util",
  "if-addrs",
  "jpeg-encoder",
  "process-wrap",
@@ -276,12 +275,24 @@ dependencies = [
  "blake3",
  "bytemuck",
  "glam",
- "gltf",
  "image",
  "image-webp",
  "rayon",
+ "tempfile",
  "thiserror 2.0.24",
  "wgpu",
+]
+
+[[package]]
+name = "aimlabs-tracking"
+version = "0.1.0"
+dependencies = [
+ "aimlabs-bridge",
+ "aimlabs-core",
+ "aimlabs-detector",
+ "glam",
+ "rand 0.10.5",
+ "rand_pcg 0.10.3",
 ]
 
 [[package]]
@@ -8719,6 +8730,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 
 [[package]]
+name = "tireur"
+version = "0.1.0"
+dependencies = [
+ "aimlabs-bridge",
+ "aimlabs-core",
+ "aimlabs-tracking",
+ "anyhow",
+]
+
+[[package]]
 name = "tokio"
 version = "1.55.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9480,6 +9501,16 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "viseur"
+version = "0.1.0"
+dependencies = [
+ "aimlabs-bridge",
+ "aimlabs-core",
+ "aimlabs-tracking",
+ "anyhow",
+]
 
 [[package]]
 name = "void"

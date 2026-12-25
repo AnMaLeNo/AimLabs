@@ -1,11 +1,12 @@
 import { type ReactNode } from "react";
 import { Link } from "react-router";
 
+import { playerIn } from "../../api/awaited";
 import { useCommand, useLive } from "../../api/hooks";
 import type { TrailEntry } from "../../api/live";
-import type { BenchConfig, BenchStep } from "../../api/types";
+import type { BenchConfig, BenchStep, GameSnapshot } from "../../api/types";
 import { linear } from "../../charts/scale";
-import { BENCH_TEXTS, canonical, CASE_TEXTS, type Config, describeBench, describeStep, HEIGHT_NAMES } from "../../domain/bench";
+import { BENCH_TEXTS, canonical, CASE_TEXTS, type Config, describeBench, describeStep, HEIGHT_NAMES, playerName } from "../../domain/bench";
 import { fixed, metres, percent, plain, plural, roughDuration, withUnit } from "../../domain/format";
 import { Button, buttonClass } from "../../ui/Button";
 import { cx } from "../../ui/classes";
@@ -24,13 +25,13 @@ export function BenchLive() {
   });
   const done = useLive(({ snapshot }) => snapshot?.bench?.done ?? 0);
   const succeeded = useLive(({ snapshot }) => snapshot?.bench?.succeeded ?? 0);
-  const who = useLive(({ snapshot }) => snapshot?.bot?.name ?? null);
+  const who = useLive(({ snapshot }) => snapshot && whoPlays(snapshot));
   const playing = useLive(({ snapshot }) => snapshot?.playing ?? false);
   const command = useCommand();
   const names = useBenchNames();
   if (!bench || !step) return null;
-  // Une personne passe l'épreuve à la souris : tant que le jeu est en pause, il l'attend.
-  const paused = step.kind === "settling" && who === null && !playing;
+  // Le jeu ne se met en pause que pour une personne, qui la passe à la souris : il l'attend.
+  const paused = step.kind === "settling" && !playing;
   return (
     <div className="px-5 pt-5 pb-10 max-sm:px-4">
       <header className="flex flex-wrap items-start justify-between gap-4">
@@ -57,7 +58,9 @@ export function BenchLive() {
               ? "Le jeu est en pause : reprends la partie, l’épreuve commencera."
               : step.kind === "waitingForBot"
                 ? "L’épreuve commencera dès qu’il sera connecté."
-                : remaining && `Encore ${remaining}`}
+                : step.kind === "loading"
+                  ? "L’épreuve commencera avec les vrais personnages, pas avec des mannequins."
+                  : remaining && `Encore ${remaining}`}
           </span>
         </p>
         {step.kind === "waitingForBot" && (
@@ -73,6 +76,12 @@ export function BenchLive() {
       <Trail bench={bench} step={step} done={done} />
     </div>
   );
+}
+
+function whoPlays(snapshot: GameSnapshot): string | null {
+  const player = playerIn(snapshot);
+  if (player === "bot") return snapshot.bot?.name ?? null;
+  return player && playerName({ kind: player });
 }
 
 function BigNumber({ name, value, unit }: { name: string; value: string; unit: string }) {

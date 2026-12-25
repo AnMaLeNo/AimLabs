@@ -1,4 +1,4 @@
-//! Dessine l'image de la partie, et en donne la sienne au programme de visée.
+//! Dessine l'image de la partie, et en donne la sienne au bot.
 
 mod bundle;
 mod capture;
@@ -12,7 +12,7 @@ use std::sync::Arc;
 use aimlabs_assets::Catalog;
 use aimlabs_bridge::Server;
 use aimlabs_core::shape::Shape;
-use aimlabs_scene::{Canvas, CanvasTexture, HostPlugins, Picture, Scene, ScenePlugin};
+use aimlabs_scene::{Canvas, CanvasTexture, HostPlugins, Picture, Readiness, Scene, ScenePlugin};
 use bevy::app::{App, PluginGroup};
 use bevy::log::LogPlugin;
 use bevy::math::UVec2;
@@ -28,9 +28,8 @@ pub use capture::{FrameTimes, Sent};
 pub use graphics::Graphics;
 pub use screen::ScreenTexture;
 
-/// Images en route à la fois. Ce qui compte pour un programme de visée : ce qu'une image met à lui faire commander quelque
-/// chose, et ce qu'il l'attend avant, une demi-période en moyenne. Mesuré au stand à 1440p, avec un programme qui répond sans
-/// réfléchir :
+/// Images en route à la fois. Ce qui compte pour un bot : ce qu'une image met à lui faire commander quelque chose, et ce
+/// qu'il l'attend avant, une demi-période en moyenne. Au stand, à 1440p, avec un bot qui répond sans réfléchir :
 ///
 /// | | images/s | de l'image à la commande | avec l'attente |
 /// |---|---|---|---|
@@ -113,8 +112,8 @@ impl Engine {
         Ok(Some(Drawn { screen, sent }))
     }
 
-    /// Le programme de visée recevra sa part de cette image dès que la carte graphique aura fini. À appeler après l'avoir
-    /// montrée au joueur, s'il y a lieu : voir [`Capture::await_image`].
+    /// Le bot recevra sa part de cette image dès que la carte graphique aura fini. À appeler après l'avoir montrée au
+    /// joueur, s'il y a lieu : voir [`Capture::await_image`].
     pub fn await_image(&self, drawn: Drawn, shown: bool) {
         self.capture.await_image(drawn.sent, shown);
     }
@@ -123,14 +122,14 @@ impl Engine {
         self.capture.take_finished()
     }
 
-    /// Des modèles de la dernière image se chargent encore : des mannequins tiennent leur place.
-    pub fn is_loading(&self) -> bool {
-        self.app.world().resource::<Scene>().loading() > 0
+    /// Où en sont les modèles de la dernière image : des mannequins tiennent la place de ceux qui manquent.
+    pub fn readiness(&self) -> Readiness {
+        self.app.world().resource::<Scene>().readiness()
     }
 
-    /// Les modèles qui n'ont pas pu être chargés depuis le dernier appel : des phrases à montrer telles quelles.
-    pub fn take_troubles(&self) -> Vec<String> {
-        self.app.world().resource::<Scene>().take_troubles()
+    /// Retentera à l'image suivante ce qui n'a pas pu être chargé.
+    pub fn retry(&mut self) {
+        self.app.world_mut().resource_mut::<Scene>().retry();
     }
 
     /// La forme d'un personnage de la dernière image, dans la pose où elle le montre. Autour d'une demi-milliseconde de calcul.

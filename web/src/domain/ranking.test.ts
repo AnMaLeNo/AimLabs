@@ -1,11 +1,11 @@
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import type { PlayerSummary } from "../api/types";
+import type { PlayerSummary, RunSummary } from "../api/types";
 import { GAME, run } from "../test/world";
 import { DEFAULTS } from "./bench";
-import { rankRuns } from "./ranking";
+import { rankRuns, remarksOf, sameRate, whyStopped } from "./ranking";
 
-const bot = (name: string, version = "1"): PlayerSummary => ({ kind: "bot", name, version, remote: false });
+const bot = (name: string, version = "1", changed: string[] = [], remote = false): PlayerSummary => ({ kind: "bot", name, version, changed, remote });
 const speed = (value: number) => ({ value, unit: "metresPerSecond" as const });
 
 it("ne classe ensemble que des épreuves identiques, la dernière passée en premier", () => {
@@ -36,10 +36,89 @@ it("sépare les versions d'un bot, et met à part le plafond et ce qui ne compte
     run({ id: "1", player: bot("Tireur", "1") }),
     run({ id: "2", player: bot("Tireur", "2") }),
     run({ id: "3", player: { kind: "oracle" } }),
-    run({ id: "4", interrupted: true }),
+    run({ id: "4", interrupted: { kind: "stopped" } }),
     run({ id: "5", rules: { ...GAME.settings.rules, truth: true } }),
   ]);
   expect(group?.standings).toHaveLength(2);
   expect(group?.ceiling?.runs.map(({ id }) => id)).toEqual(["3"]);
   expect(group?.aside.map(({ id }) => id)).toEqual(["4", "5"]);
+});
+
+describe("ne met ensemble que ce qui a été obtenu dans les mêmes conditions", () => {
+  /** Ce que dit chaque ligne du classement, avec ses résultats. */
+  const lines = (...runs: Partial<RunSummary>[]) =>
+    rankRuns(runs.map((change, index) => run({ id: String(index), startedAt: index, player: bot("Tireur"), ...change })))[0]?.standings.map((standing) => [standing.traits.join(", "), standing.runs.map(({ id }) => id).join("")]);
+  const { rules } = GAME.settings;
+
+  it("deux résultats du même bot, réglé pareil sur la même machine, font une ligne qui n'a rien à préciser", () => {
+    expect(lines({}, {})).toEqual([["", "10"]]);
+  });
+
+  it("un réglage changé sépare, et dit lequel ; l'autre ligne a celui d'origine", () => {
+    expect(lines({ headline: speed(50), player: bot("Tireur", "1", ["Marge : 0,3"]) }, {}, { headline: speed(30), player: bot("Tireur", "1", ["Marge : 0,8", "Anticiper : non"]) })).toEqual([
+      ["Marge : 0,3, Anticiper : d’origine", "0"],
+      ["Marge : d’origine, Anticiper : d’origine", "1"],
+      ["Marge : 0,8, Anticiper : non", "2"],
+    ]);
+  });
+
+  it("ne répète pas un réglage que toutes les lignes partagent", () => {
+    const fire = "Tirer : oui";
+    expect(lines({ headline: speed(50), player: bot("Tireur", "1", [fire]) }, { player: bot("Tireur", "1", [fire, "Marge : 0,3"]) })).toEqual([
+      ["Marge : d’origine", "0"],
+      ["Marge : 0,3", "1"],
+    ]);
+    // Un autre bot n'a pas les mêmes réglages : les siens ne disent rien de celui-ci.
+    expect(lines({ headline: speed(50), player: bot("Tireur", "1", [fire]) }, { player: bot("Viseur") })).toEqual([
+      ["", "0"],
+      ["", "1"],
+    ]);
+  });
+
+  it("une autre machine, une image réduite, un autre écran ou une autre carte aussi", () => {
+    expect(lines({ headline: speed(50), player: bot("Tireur", "1", [], true) }, {})).toEqual([
+      ["autre machine", "0"],
+      ["", "1"],
+    ]);
+    expect(lines({ headline: speed(50), rules: { ...rules, vision: "low" } }, {})).toEqual([
+      ["image à 360 lignes", "0"],
+      ["", "1"],
+    ]);
+    expect(lines({ headline: speed(50), view: [2560, 1440] }, {})).toEqual([
+      ["2560 × 1440", "0"],
+      ["1920 × 1080", "1"],
+    ]);
+    expect(lines({ headline: speed(50), gpu: "Apple M5" }, {})).toEqual([
+      ["Apple M5", "0"],
+      ["RTX 3080", "1"],
+    ]);
+  });
+
+  it("une cadence un peu différente ne sépare pas, une tout autre si", () => {
+    expect(lines({ fps: 412 }, { fps: 398 })).toEqual([["", "10"]]);
+    expect(lines({ headline: speed(50), fps: 402 }, { fps: 58 })).toEqual([
+      ["402\u00a0i/s", "0"],
+      ["58\u00a0i/s", "1"],
+    ]);
+  });
+
+  it("le plafond ne dépend ni de la machine ni de la cadence", () => {
+    const [group] = rankRuns([run({ id: "1", player: { kind: "oracle" } }), run({ id: "2", player: { kind: "oracle" }, gpu: "Apple M5", fps: 60 })]);
+    expect(group?.ceiling?.runs).toHaveLength(2);
+    expect(group?.standings).toEqual([]);
+  });
+});
+
+it("deux cadences se valent quand un bot n'y perd pas plus d'une demi-milliseconde, ou d'un dixième", () => {
+  expect(sameRate(400, 450)).toBe(true);
+  expect(sameRate(2000, 1000)).toBe(true);
+  expect(sameRate(400, 300)).toBe(false);
+  expect(sameRate(60, 58)).toBe(true);
+  expect(sameRate(60, 50)).toBe(false);
+});
+
+it("dit pourquoi une épreuve n'est pas allée au bout", () => {
+  expect(whyStopped({ kind: "botLeft", name: "Tireur" })).toBe("L’épreuve s’est arrêtée avant la fin : « Tireur » s’est déconnecté.");
+  expect(whyStopped({ kind: "gameFailed", why: "La carte graphique ne répond plus." })).toBe("L’épreuve s’est arrêtée : le jeu n’a pas pu continuer. La carte graphique ne répond plus.");
+  expect(remarksOf(run({ interrupted: { kind: "botLeft", name: "Tireur" } }))).toEqual(["partiel, bot parti"]);
 });

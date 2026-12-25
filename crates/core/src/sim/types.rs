@@ -2,7 +2,7 @@
 
 use glam::{Vec2, Vec3};
 
-use crate::bench::BenchOutcome;
+use crate::bench::{BenchOutcome, Interruption};
 use crate::bot::TimedCommand;
 use crate::hit::Zone;
 use crate::scene::Hit;
@@ -74,6 +74,8 @@ pub enum Event {
     },
     /// Une épreuve est finie, ou a été arrêtée après avoir mesuré quelque chose.
     BenchFinished(Box<BenchOutcome>),
+    /// Une épreuve a été arrêtée avant d'avoir rien mesuré.
+    BenchAborted(Interruption),
 }
 
 /// Une balle.

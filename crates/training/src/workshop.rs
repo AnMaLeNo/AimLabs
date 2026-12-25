@@ -39,16 +39,16 @@ impl Workshop {
         self.draw(&scenes, TO_LEARN)
     }
 
-    /// `count` images d'examen pour chacune des distances où un modèle est jugé : le jeu tel qu'on y joue sur un écran
-    /// 1440p, le réticule près de la tête d'une cible. Aucune leçon ne les montre.
-    pub fn exam(&mut self, place: Place, count: usize) -> Result<Vec<Sample>, Error> {
+    /// `count` images d'examen pour chacune des distances où un modèle est jugé : le jeu tel qu'on y joue sur un écran de
+    /// `lines` lignes, le réticule près de la tête d'une cible. Aucune leçon ne les montre.
+    pub fn exam(&mut self, place: Place, lines: u32, count: usize) -> Result<Vec<Sample>, Error> {
         let numbers = (0..(count * RANGES.len()) as u64).map(|number| (number, RANGES[number as usize % RANGES.len()]));
-        self.judge(numbers.map(|(number, range)| self.world.exam(number, range, place)).collect())
+        self.judge(numbers.map(|(number, range)| self.world.exam(number, range, place, lines)).collect())
     }
 
     /// `count` images du même jeu, sans personne : tout ce que le modèle y voit est faux.
-    pub fn deserted(&mut self, count: usize) -> Result<Vec<Sample>, Error> {
-        self.judge((0..count as u64).map(|number| self.world.deserted(number)).collect())
+    pub fn deserted(&mut self, lines: u32, count: usize) -> Result<Vec<Sample>, Error> {
+        self.judge((0..count as u64).map(|number| self.world.deserted(number, lines)).collect())
     }
 
     fn judge(&mut self, scenes: Vec<StudioScene>) -> Result<Vec<Sample>, Error> {

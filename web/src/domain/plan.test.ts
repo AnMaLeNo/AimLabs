@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { BELOW_PLAYER, fitFrame, gaps, halfAngle, leavesSight, pathLength, positionOnPath, rangeExtent, shadowOf, toPixel, toPoint, walls } from "./plan";
+import { BELOW_PLAYER, fitFrame, gaps, halfAngle, leavesSight, pathLength, positionOnPath, rangeExtent, shadowOf, START, toPixel, toPoint, viewpointOf, walls } from "./plan";
 
 const frame = fitFrame(480, 444, { half: 5, ahead: 10 });
 
@@ -79,10 +79,24 @@ describe("l'arène", () => {
   });
 
   it("cache d'autant plus large que l'on regarde loin derrière un mur", () => {
-    const [near, far] = shadowOf({ from: -1.5, to: 1.5 }, 10, 20);
+    const [near, far] = shadowOf({ from: -1.5, to: 1.5 }, 10, START);
     expect(near).toEqual({ x: -1.5, ahead: 10 });
-    expect(far).toEqual({ x: -3, ahead: 20 });
+    expect((far?.x ?? 0) / (far?.ahead ?? 0)).toBeCloseTo(-1.5 / 10);
+    expect(far?.ahead).toBeGreaterThan(500);
   });
+
+  it("cache autre chose à qui s'est déplacé, et ce qui est devant les murs à qui les a passés", () => {
+    const wall = { from: -1.5, to: 1.5 };
+    const [, aside] = shadowOf(wall, 10, { x: -1.5, ahead: 4 });
+    expect(aside?.x).toBeCloseTo(-1.5);
+    for (const corner of shadowOf(wall, 10, { x: 0, ahead: 14 }).slice(1, 3)) expect(corner.ahead).toBeLessThan(0);
+  });
+});
+
+it("lit la place du joueur dans le repère du plan : devant lui vers le haut, sa droite à droite", () => {
+  expect(viewpointOf({ x: 0, z: 0, yaw: 0 })).toEqual(START);
+  // Trois pas en avant, un à droite, le regard d'un quart de tour vers la gauche.
+  expect(viewpointOf({ x: 1, z: -3, yaw: 90 })).toEqual({ x: 1, ahead: 3, turn: -90 });
 });
 
 it("dit si le trajet sort de ce que voit le bot, du côté le plus proche aussi", () => {
@@ -93,6 +107,9 @@ it("dit si le trajet sort de ce que voit le bot, du côté le plus proche aussi"
   // Le même côté de quatre mètres, mais dont le bord proche est deux mètres plus près.
   expect(leavesSight({ ...range, path: "square" }, angle)).toBe(true);
   expect(leavesSight({ ...range, path: "still", distance: 2 }, angle)).toBe(false);
+  // Avancer rapproche la cible ; se mettre dans l'axe du trajet la rétrécit.
+  expect(leavesSight(range, angle, { x: 0, ahead: 3 })).toBe(true);
+  expect(leavesSight({ ...range, size: 10 }, angle, { x: 20, ahead: 10 })).toBe(false);
 });
 
 it("ce que voit le bot : tout l'écran fait le champ de vision, sa moitié fait moins de la moitié de l'angle en pixels", () => {

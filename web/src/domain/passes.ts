@@ -30,6 +30,22 @@ function moveSpan({ from, to }: Span, move: (at: number) => number): Span {
   return { from: Math.min(...ends), to: Math.max(...ends) };
 }
 
+/**
+ * Les signalements faits à côté, coupés là où ils commencent à compter à tort : à plus d'une largeur de corps du réticule,
+ * qui fait la moitié de `reach`. Un détecteur qui déborde un peu n'y perd rien.
+ */
+function besideOf({ beside }: CrossingPass, reach: number): (Span & { wrong: boolean })[] {
+  const width = reach / 2;
+  const pieces = [
+    { from: -reach, to: -width, wrong: true },
+    { from: -width, to: width, wrong: false },
+    { from: width, to: reach, wrong: true },
+  ];
+  return beside.flatMap((span) =>
+    pieces.map(({ from, to, wrong }) => ({ from: Math.max(from, span.from), to: Math.min(to, span.to), wrong })).filter(({ from, to, wrong }) => from < to || (from === to && wrong === (Math.abs(from) > width))),
+  );
+}
+
 /** Les passages d'une série, du plus lent au plus rapide : la limite s'y voit comme une frontière. */
 export function passRows(series: CrossingSeries, view: PassView): SheetRow[] {
   return series.passes
@@ -37,10 +53,7 @@ export function passRows(series: CrossingSeries, view: PassView): SheetRow[] {
     .sort((a, b) => a.pass.speed - b.pass.speed)
     .map(({ pass, index }) => {
       const move = place(pass, view);
-      const marks: SheetMark[] = [
-        ...pass.falseMarks.map((at) => ({ kind: "false" as const, at: move(at) })),
-        ...pass.shots.map(({ at, hit }) => ({ kind: "shot" as const, at: move(at), hit })),
-      ];
+      const marks: SheetMark[] = pass.shots.map(({ at, hit }) => ({ kind: "shot", at: move(at), hit }));
       return {
         key: String(index),
         label: fixed(pass.speed, 1),
@@ -48,6 +61,7 @@ export function passRows(series: CrossingSeries, view: PassView): SheetRow[] {
         path: moveSpan({ from: -series.reach, to: series.reach }, move),
         body: pass.onTarget.map((span) => moveSpan(span, move)),
         seen: pass.seen.map((span) => moveSpan(span, move)),
+        beside: besideOf(pass, series.reach).map(({ wrong, ...span }) => ({ ...moveSpan(span, move), wrong })),
         marks,
         note: noteOf(pass),
         remark: null,
@@ -62,8 +76,8 @@ function noteOf({ shots, firstMarkMs }: CrossingPass): string {
 }
 
 function storyOf(pass: CrossingPass, index: number): string {
-  const seen = pass.firstMarkMs === null ? "Jamais signalée." : `Signalée ${ms(pass.firstMarkMs)} après son arrivée sous le réticule.`;
-  const wrong = pass.falseMarks.length === 0 ? "" : ` ${plural(pass.falseMarks.length, "signalement")} à tort.`;
+  const seen = pass.firstMarkMs === null ? "Jamais signalée." : `Signalée ${ms(pass.firstMarkMs)} après son arrivée sous le réticule, sur ${plural(pass.rightMarks, "image")}.`;
+  const wrong = pass.wrongMarks === 0 ? "" : ` ${plural(pass.wrongMarks, "image signalée", "images signalées")} à tort.`;
   return `Passage ${index + 1}, ${withUnit(plain(pass.speed, 1), "m/s")} vers la ${pass.rightwards ? "droite" : "gauche"}, ${pass.success ? "réussi" : "raté"}. ${seen}${shotsText(pass.shots)}${wrong}`;
 }
 
@@ -80,7 +94,7 @@ export function passDomain(series: readonly CrossingSeries[], view: PassView): [
   const places = series.flatMap(({ passes }) =>
     passes.flatMap((pass) => {
       const move = place(pass, view);
-      return [...pass.falseMarks, ...pass.shots.map(({ at }) => at)].map(move);
+      return [...pass.beside.flatMap(({ from, to }) => [from, to]), ...pass.shots.map(({ at }) => at)].map(move);
     }),
   );
   if (view.unit === "milliseconds") {

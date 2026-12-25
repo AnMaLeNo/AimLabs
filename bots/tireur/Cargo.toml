@@ -1,0 +1,19 @@
+[package]
+name = "tireur"
+description = "Un programme de visée qui ne touche jamais la vue : il tire quand le réticule sera au milieu de la cible."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+aimlabs-bridge.workspace = true
+aimlabs-tracking = { workspace = true, features = ["eye"] }
+anyhow = "1"
+
+[dev-dependencies]
+aimlabs-core.workspace = true
+aimlabs-tracking = { workspace = true, features = ["rehearsal"] }
+
+[lints]
+workspace = true

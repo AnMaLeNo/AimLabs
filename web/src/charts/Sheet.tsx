@@ -94,10 +94,12 @@ function Row({ row, y, x, domain, labelWidth, width }: { row: SheetRow; y: numbe
       {row.body.map((span) => (
         <rect key={span.from} {...box(span)} y={y - 5} height="10" fill="var(--color-body)" />
       ))}
-      {row.seen.map((span) => {
-        const { x: from, width: wide } = box(span);
-        return <rect key={span.from} x={from} width={Math.max(1.5, wide)} y={y - 2.5} height="5" fill="var(--color-reticle)" />;
-      })}
+      {row.beside.map((span) => (
+        <Signalled key={span.from} {...box(span)} y={y} color={span.wrong ? "var(--color-kill-ink)" : "var(--color-ink-3)"} />
+      ))}
+      {row.seen.map((span) => (
+        <Signalled key={span.from} {...box(span)} y={y} color="var(--color-reticle)" />
+      ))}
       {row.marks.map((mark, index) =>
         mark.at >= low && mark.at <= high ? (
           <MarkShape key={index} mark={mark} x={x(mark.at)} y={y} />
@@ -117,10 +119,13 @@ function Row({ row, y, x, domain, labelWidth, width }: { row: SheetRow; y: numbe
   );
 }
 
+/** Là où le bot a dit « elle est dessous ». Une seule image signalée se voit encore. */
+function Signalled({ x, width, y, color }: { x: number; width: number; y: number; color: string }) {
+  return <rect x={x} width={Math.max(1.5, width)} y={y - 2.5} height="5" fill={color} />;
+}
+
 function MarkShape({ mark, x, y }: { mark: SheetMark; x: number; y: number }) {
   switch (mark.kind) {
-    case "false":
-      return <path d={`M${x - 2.5} ${y - 2.5}l5 5M${x + 2.5} ${y - 2.5}l-5 5`} stroke="var(--color-kill-ink)" strokeWidth="1.5" />;
     case "reach":
       return <path d={`M${x} ${y - 6}v12`} stroke="var(--color-reticle)" strokeWidth="2.5" />;
     case "shot":
@@ -133,7 +138,7 @@ function MarkShape({ mark, x, y }: { mark: SheetMark; x: number; y: number }) {
   }
 }
 
-const MARK_COLORS = { shot: "var(--color-tracer)", false: "var(--color-kill-ink)", reach: "var(--color-reticle)" };
+const MARK_COLORS = { shot: "var(--color-tracer)", reach: "var(--color-reticle)" };
 
 /** Ce qui tombe hors du cadre ne disparaît pas : une pointe dit de quel côté le chercher. */
 function Beyond({ mark, x, y, side }: { mark: SheetMark; x: number; y: number; side: 1 | -1 }) {
@@ -160,11 +165,12 @@ const SWATCHES = {
     drawing: (
       <>
         <rect x="0" y="3" width="24" height="10" fill="var(--color-body)" />
-        <rect x="6" y="5.5" width="14" height="5" fill="var(--color-reticle)" />
+        <Signalled x={6} width={14} y={8} color="var(--color-reticle)" />
       </>
     ),
   },
-  false: { text: "signalée à tort", drawing: <MarkShape mark={{ kind: "false", at: 0 }} x={12} y={8} /> },
+  near: { text: "signalée un peu à côté, sans conséquence", drawing: <Signalled x={4} width={16} y={8} color="var(--color-ink-3)" /> },
+  wrong: { text: "signalée à tort", drawing: <Signalled x={4} width={16} y={8} color="var(--color-kill-ink)" /> },
   hit: { text: "balle qui touche", drawing: <MarkShape mark={{ kind: "shot", at: 0, hit: "body" }} x={12} y={8} /> },
   head: { text: "à la tête", drawing: <MarkShape mark={{ kind: "shot", at: 0, hit: "head" }} x={12} y={8} /> },
   missed: { text: "balle perdue", drawing: <MarkShape mark={{ kind: "shot", at: 0, hit: null }} x={12} y={8} /> },

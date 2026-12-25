@@ -8,7 +8,7 @@ import { useFrame } from "../../ui/useFrame";
 import { Ground } from "./Ground";
 import { Handle, useStretch } from "./Handle";
 import { Label, TargetBody } from "./RangePlan";
-import { useArena } from "./useGround";
+import { useArena, useViewpoint } from "./useGround";
 
 export const ACTS: readonly { act: Act; name: string; help: string }[] = [
   { act: "peek", name: "Sort d’un mur", help: "elle se montre un instant et y retourne" },
@@ -33,14 +33,11 @@ export function ArenaPlan({ emphasis }: { emphasis: boolean }) {
   return (
     <Ground label="L’arène, vue de dessus" extent={extent} immediate={dragging}>
       {(frame) => {
-        const far = frame.origin.top / frame.scale + 1;
         const middle = toPixel(frame, { x: 0, ahead: distance });
         return (
           <>
             <g aria-hidden="true">
-              {walls().map((wall) => (
-                <polygon key={wall.from} points={shadowOf(wall, distance, far).map((corner) => Object.values(toPixel(frame, corner)).join(",")).join(" ")} fill="#0c0d0f" fillOpacity="0.62" />
-              ))}
+              <Shadows frame={frame} distance={distance} />
               <path d={`M${middle.left} ${middle.top + 24}V${frame.origin.top - 24}m-4 0h8`} fill="none" stroke={bright ? "var(--color-focus)" : "var(--color-ink-3)"} strokeWidth={bright ? 2 : 1} />
               <g className="tabular text-sm font-[560]">
                 <Label left={middle.left} top={(middle.top + frame.origin.top) / 2} bright={bright}>
@@ -84,7 +81,15 @@ export function ArenaPlan({ emphasis }: { emphasis: boolean }) {
   );
 }
 
-/** Le bord de l'ombre des murs sur la ligne où marche la cible : c'est là qu'elle devient visible. */
+/** Ce que les murs cachent au joueur, d'où il est. */
+function Shadows({ frame, distance }: { frame: Frame; distance: number }) {
+  const from = useViewpoint();
+  return walls().map((wall) => (
+    <polygon key={wall.from} points={shadowOf(wall, distance, from).map((corner) => Object.values(toPixel(frame, corner)).join(",")).join(" ")} fill="#0c0d0f" fillOpacity="0.62" />
+  ));
+}
+
+/** Le bord de l'ombre des murs, vus du départ, sur la ligne où marche la cible : c'est là qu'elle devient visible. */
 function openings(distance: number, lane: number): Stretch[] {
   const spread = lane / distance;
   return gaps().map(({ from, to }) => ({ from: from * spread, to: to * spread }));

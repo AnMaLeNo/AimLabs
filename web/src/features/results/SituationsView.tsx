@@ -74,18 +74,16 @@ function CaseSheet({ summary, domain, passing }: { summary: CaseSummary; domain:
   );
 }
 
-const SINCE = { onTarget: "", seen: " (son apparition)", signal: " (le signal)" };
-
-/** Les mêmes essais en chiffres, dans l'ordre où ils ont été joués. Une balle perdue compte depuis l'arrivée du réticule, sauf mention. */
+/** Les mêmes essais en chiffres, dans l'ordre où ils ont été joués. Une balle perdue compte depuis l'arrivée du réticule. */
 function caseTable({ trials }: CaseSummary, passing: boolean): Table {
   const delay = (value: number | null | undefined) => (value == null ? "–" : withUnit(signed(value, 1), "ms"));
   return {
     columns: ["Essai", passing ? "Écart à l’axe" : "Vue, puis touchée", "Dessus, puis touchée", "Perdues"],
-    rows: trials.map(({ success, seenToHitMs, onToHitMs, missedMs: { since, at }, crossing }, index) => [
+    rows: trials.map(({ success, seenToHitMs, onToHitMs, missedMs, crossing }, index) => [
       `${index + 1}, ${success ? "réussi" : "raté"}`,
       delay(passing ? crossing?.shotErrorMs : seenToHitMs),
       delay(onToHitMs),
-      at.length === 0 ? "–" : at.map(delay).join(", ") + SINCE[since],
+      missedMs.length === 0 ? "–" : missedMs.map(delay).join(", "),
     ]),
   };
 }
@@ -119,11 +117,10 @@ function DelayTable({ cases }: { cases: readonly CaseSummary[] }) {
             <Head>Vue, puis touchée</Head>
             <Head>Réticule dessus, puis touchée</Head>
             <Head wide>Balles à côté</Head>
-            <Head>Mauvaise cible</Head>
           </tr>
         </thead>
         <tbody>
-          {cases.map(({ name, trials, successes, seenToHit, medianSeen, medianOn, missed, lost, wrongTarget }) => (
+          {cases.map(({ name, trials, successes, seenToHit, medianSeen, medianOn, missed, lost }) => (
             <tr key={name} className="border-b border-line">
               <th scope="row" className="py-1 pr-3 text-left font-[540]">
                 {CASE_TEXTS[name].name}
@@ -147,7 +144,6 @@ function DelayTable({ cases }: { cases: readonly CaseSummary[] }) {
               <Cell>{medianSeen === null ? "–" : ms(medianSeen)}</Cell>
               <Cell>{medianOn === null ? "–" : ms(medianOn)}</Cell>
               <Cell strong={missed > 0}>{missedText({ missed, lost })}</Cell>
-              <Cell strong={wrongTarget > 0}>{wrongTarget}</Cell>
             </tr>
           ))}
         </tbody>

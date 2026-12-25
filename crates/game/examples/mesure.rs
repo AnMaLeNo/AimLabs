@@ -4,15 +4,16 @@
 //! cargo run --release -p aimlabs-game --example mesure -- --offscreen 2560x1440 --seconds 10 --echo
 //! ```
 //!
-//! `--echo` connecte un programme qui répond à chaque image sans réfléchir : ce qui reste est le jeu et le pont. Sans
+//! `--echo` connecte un bot qui répond à chaque image sans réfléchir : ce qui reste est le jeu et le pont. Sans
 //! `--offscreen`, le jeu s'ouvre dans sa fenêtre. Sans `--seconds`, il tourne jusqu'à ce qu'on le quitte.
 //!
-//! `--shoot` fait aussi tirer ce programme cinq fois par seconde, `--switch` change de terrain toutes les deux secondes : le
+//! `--shoot` fait aussi tirer ce bot cinq fois par seconde, `--switch` change de terrain toutes les deux secondes : le
 //! rapport dit si une image est plus lente juste après. `--csv <fichier>` garde les instants de toutes les images.
 //!
-//! `--trial crossing|seen|situations|aim` passe une épreuve puis quitte ; `--oracle` la fait passer par le jeu, `--bot
-//! debutant` par ce programme. `--fire Débutant` lui permet de tirer.
+//! `--trial crossing|seen|situations|aim` fait passer une épreuve au bot, puis quitte ; `--bot debutant` lance celui-là,
+//! `--fire` lui permet de tirer. `--oracle` la fait passer par le jeu.
 
+use std::collections::BTreeMap;
 use std::error::Error;
 use std::fs;
 use std::io::{self, Read, Write};
@@ -27,13 +28,13 @@ use std::time::Duration;
 use aimlabs_assets::Catalog as Models;
 use aimlabs_bridge::{Bot, Vision};
 use aimlabs_core::bench::{
-    AimConfig, AimHeight, BenchConfig, CrossingConfig, CrossingSpeeds, CrossingSuccess, SituationsConfig,
+    AimConfig, AimHeight, BenchConfig, BenchPlayer, CrossingConfig, CrossingSpeeds, CrossingSuccess, SituationsConfig,
 };
 use aimlabs_core::control::GameCommand;
 use aimlabs_core::params::ParamValue;
 use aimlabs_core::settings::Stage;
 use aimlabs_game::{FrameTimes, GameOptions, Surface, Trial, run};
-use aimlabs_lab::{Catalog, DEFAULT_PORT, Lab, LabOptions};
+use aimlabs_lab::{Catalog, DEFAULT_PORT, Lab, LabOptions, Trainer};
 
 struct Arguments(Vec<String>);
 
@@ -80,7 +81,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         port: arguments.number("--lab-port", DEFAULT_PORT.into()) as u16,
         catalog: Catalog::default(),
         builtin_models: Vec::new(),
-        trainer: Vec::new(),
+        trainer: Trainer { command: Vec::new(), obstacle: || None },
     })?;
     let catalog = Models::open(arguments.get("--models").unwrap_or("assets/ka"))?;
     let interface = lab.serve()?;
@@ -96,10 +97,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     settings.display.fullscreen |= arguments.has("--fullscreen");
     settings.display.vsync |= arguments.has("--vsync");
     settings.network.remote_bots |= arguments.has("--remote-bots");
-    if let Some(bot) = arguments.get("--fire") {
-        let params = settings.bot_params.entry(bot.to_owned()).or_default();
-        params.insert("fire".into(), ParamValue::Toggle(true));
-    }
     let bench = arguments.get("--trial").map(|name| match name {
         "aim" => BenchConfig::Aim(AimConfig::default()),
         "situations" => BenchConfig::Situations(SituationsConfig { trials: 1, ..SituationsConfig::default() }),
@@ -155,7 +152,11 @@ fn main() -> Result<(), Box<dyn Error>> {
             bot_port,
             interface: (!arguments.has("--no-interface")).then_some(interface),
             bot: arguments.get("--bot").map(str::to_owned),
-            trial: bench.map(|bench| Trial { bench, oracle: arguments.has("--oracle") }),
+            trial: bench.map(|bench| Trial {
+                bench,
+                player: if arguments.has("--oracle") { BenchPlayer::Oracle } else { BenchPlayer::Bot },
+                params: if arguments.has("--fire") { fire() } else { BTreeMap::new() },
+            }),
             watch: Some(watch),
         },
     )?;
@@ -173,6 +174,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     report(&seen, &moments.noted.lock().expect("personne ne panique en le tenant"));
     Ok(())
+}
+
+fn fire() -> BTreeMap<String, ParamValue> {
+    BTreeMap::from([("fire".to_owned(), ParamValue::Toggle(true))])
 }
 
 /// Répond à chaque image par un signalement ; tire aussi, si on lui demande de noter quand.

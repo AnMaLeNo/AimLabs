@@ -7,6 +7,7 @@ import { watchLayout } from "../ui/layout";
 import { useAwake } from "../ui/useAwake";
 import { Locked, Unreachable } from "./Barriers";
 import { BottomBar, TopBar } from "./Bars";
+import { Notices } from "./Notices";
 import { PAGES } from "./pages";
 import { useShortcuts } from "./useShortcuts";
 
@@ -33,6 +34,7 @@ export function Shell() {
         {locked ? <Locked reason={locked} /> : unreachable ? <Unreachable /> : <Outlet />}
       </main>
       <BottomBar />
+      <Notices />
     </div>
   );
 }

@@ -150,7 +150,7 @@ impl Cast {
         let shadow_map = Shadows::fit(shot.look.toward_sun, &casters, shadows, map);
         let stretch = hands::stretch(shot.screen);
         frame.views.push(View {
-            uniform: ViewUniform::new(&shot.camera, shot.look, stretch, shadow_map),
+            uniform: ViewUniform::new(&shot.camera, tile, shot.look, stretch, shadow_map),
             tile,
             shadows,
             walls,

@@ -317,7 +317,7 @@ impl Renderer {
             pass.set_pipeline(&self.pipelines.wall_zone);
             pass.draw(WALL_VERTICES, view.walls.clone());
             pass.set_pipeline(&self.pipelines.ground_zone);
-            pass.draw(0..4, 0..1);
+            pass.draw(0..3, 0..1);
         }
     }
 
@@ -331,7 +331,7 @@ impl Renderer {
         pass.set_pipeline(&pipelines.wall);
         pass.draw(WALL_VERTICES, view.walls.clone());
         pass.set_pipeline(&pipelines.ground);
-        pass.draw(0..4, 0..1);
+        pass.draw(0..3, 0..1);
         pass.set_pipeline(&pipelines.sky);
         pass.draw(0..3, 0..1);
         pass.set_pipeline(&pipelines.sprite);

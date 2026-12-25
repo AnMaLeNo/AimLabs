@@ -1,16 +1,20 @@
 import type {
   BenchConfig,
   BenchPlan,
+  BenchPlayer,
   BehaviorReport,
   BotProgram,
   BotSnapshot,
   GameCommand,
   GameSnapshot,
+  Interruption,
   LabInfo,
   LiveMessage,
   LogLine,
   ModelInfo,
   ParamValue,
+  Place,
+  DetectorOverview,
   Reference,
   Run,
   Settings,
@@ -22,12 +26,36 @@ import { originalBindings } from "../src/domain/keys.ts";
 import { VERTICAL_FOV } from "../src/domain/plan.ts";
 import { type Author, AUTHORS, bot, evaluate, pastModels, pastRuns, pastSessions, record, REFERENCE_MEASURES, RULES, session, summarize, unreferencedSessions } from "./archive.ts";
 import { readCatalogue } from "./catalogue.ts";
-import { buildLines, connectedLines, crashLines, defaults, type FakeProgram, fromLab, launchLines, PROGRAMS } from "./programs.ts";
+import { buildLines, connectedLines, crashLines, defaults, type FakeProgram, fromLab, launchLines, PROGRAMS, TRAINING_LINES } from "./programs.ts";
 import { Random } from "./random.ts";
 import { play, type Played } from "./trials.ts";
 
 /** Les états du monde que l'interface doit savoir montrer. */
-export const SCENARIOS = ["vivant", "vide", "a-l-arret", "compile", "en-panne", "plante", "debutant", "epreuve", "sans-jeu", "refus", "entrainement", "sans-reference", "verite", "coupe", "code"] as const;
+export const SCENARIOS = [
+  "vivant",
+  "vide",
+  "a-l-arret",
+  "compile",
+  "en-panne",
+  "plante",
+  "debutant",
+  "partie-en-cours",
+  "ailleurs",
+  "epreuve",
+  "bot-parti",
+  "modele-manquant",
+  "sans-jeu",
+  "refus",
+  "entrainement",
+  "entrainement-compile",
+  "entrainement-rate",
+  "sans-nvidia",
+  "sans-reference",
+  "verite",
+  "avis",
+  "coupe",
+  "code",
+] as const;
 export type Scenario = (typeof SCENARIOS)[number];
 
 export class Refused extends Error {
@@ -53,12 +81,19 @@ const SETTINGS: Settings = {
   network: { remoteBots: false, remoteLab: true },
   recording: true,
   botParams: {},
+  window: null,
 };
 
 /** Un clavier français, sur la machine du jeu : `KeyW` y est la touche « Z ». Le jeu ne le dit pas encore, voir `src/api/awaited.ts`. */
 const AZERTY = { keyboard: { KeyQ: "a", KeyW: "z", KeyA: "q", KeyZ: "w", KeyM: ",", Semicolon: "m", Comma: ";", Period: ":", Slash: "!", Digit1: "&", Digit2: "é", Digit3: '"', Digit4: "'", Digit5: "(", Digit6: "-" } };
 
-const REMOTE_URLS = ["http://192.168.1.10:4646/?code=k3m9x2c7tq4z"];
+const CODES = ["k3m9x2c7tq4z", "p7wd4n8hv2rs", "t6bq9xj3mf5c"];
+
+const NO_NVIDIA = "L'entraînement a besoin d'une carte graphique NVIDIA et de son pilote, que cette machine n'a pas.";
+const DISK_FULL = "Les résultats ne s'enregistrent plus dans /home/antoine/.local/share/aimlabs : il n'y a plus de place sur le disque. Ils se lisent ici tant que le jeu est ouvert, et seront écrits dès que possible.";
+const NO_MODEL = "Le fichier de « Jett » est abîmé, et il n'a pas pu être téléchargé à nouveau : pas de réseau.";
+
+const START: Place = { x: 0, z: 0, yaw: 0 };
 
 /** Un jeu et un labo de théâtre : il en répond aux demandes, il en envoie le direct. Rien de tout cela n'est mesuré. */
 export class FakeLab {
@@ -66,6 +101,7 @@ export class FakeLab {
   readonly #catalogue = readCatalogue();
   #random = new Random(7);
   #settings: Settings = SETTINGS;
+  #known: FakeProgram[] = [];
   #programs: BotProgram[] = [];
   #running: FakeProgram | null = null;
   #values: Record<string, ParamValue> = {};
@@ -77,14 +113,20 @@ export class FakeLab {
   #refused = 0;
   /** Il a reçu au moins une image. */
   #seeing = false;
-  #recording: number | null = null;
+  #place = START;
+  /** La partie qui s'enregistre : quand elle a commencé (secondes depuis 1970), et combien on y a joué. */
+  #recording: { since: number; seconds: number } | null = null;
   #log: LogLine[] = [];
   #bench: { bench: BenchConfig; author: Author; played: Played; done: number; clock: number; fromInterface: boolean } | null = null;
+  #stopped: GameSnapshot["stopped"] = null;
   #runs: Run[] = [];
   #sessions: BehaviorReport[] = [];
   #models: ModelInfo[] = [];
   #training: TrainingStatus | null = null;
-  #remoteUrls: string[] = [];
+  #trainingLog: LogLine[] = [];
+  /** Combien de fois le code des autres machines a changé. */
+  #renewed = 0;
+  #open = true;
   #timers = new Set<NodeJS.Timeout>();
   #ticks = 0;
   #send: (message: LiveMessage) => void;
@@ -101,7 +143,8 @@ export class FakeLab {
     this.scenario = scenario;
     this.#random = new Random(7);
     this.#settings = scenario === "verite" ? { ...SETTINGS, rules: { ...RULES, truth: true } } : SETTINGS;
-    this.#programs = scenario === "vide" ? [] : PROGRAMS.map(({ program }) => program);
+    this.#known = scenario === "vide" ? [] : PROGRAMS;
+    this.#programs = this.#known.map(({ program }) => program);
     this.#running = null;
     this.#connected = false;
     this.#playing = false;
@@ -111,9 +154,13 @@ export class FakeLab {
     this.#recording = null;
     this.#log = [];
     this.#bench = null;
+    this.#stopped = null;
     this.#training = null;
-    this.#remoteUrls = REMOTE_URLS;
+    this.#trainingLog = [];
+    this.#renewed = 0;
+    this.#open = true;
     this.#ticks = 0;
+    this.#place = scenario === "ailleurs" ? { x: 2.3, z: -3.2, yaw: 21 } : START;
     const now = Date.now() / 1000;
     this.#runs = scenario === "vide" ? [] : pastRuns(now, this.#random);
     this.#sessions = scenario === "vide" ? [] : (scenario === "sans-reference" ? unreferencedSessions : pastSessions)(now, this.#random);
@@ -125,12 +172,33 @@ export class FakeLab {
     else if (scenario === "debutant") this.#begin("debutant", 0);
     else if (!["vide", "a-l-arret", "sans-jeu"].includes(scenario)) this.#begin("tireur", 0);
     if (scenario === "epreuve") {
-      this.command({ do: "startBench", with: { bench: DEFAULTS.crossing, oracle: false } });
+      this.command({ do: "startBench", with: { bench: DEFAULTS.crossing, player: "bot" } });
       this.#skip(37);
     }
-    if (scenario === "entrainement") {
+    if (scenario === "bot-parti") {
+      this.command({ do: "startBench", with: { bench: DEFAULTS.crossing, player: "bot" } });
+      this.#skip(37);
+      this.#connected = false;
+      this.#finishBench({ kind: "botLeft", name: "Tireur" });
+      this.stop();
+    }
+    if (scenario === "modele-manquant") {
+      this.command({ do: "startBench", with: { bench: DEFAULTS.crossing, player: "bot" } });
+      this.#finishBench({ kind: "modelMissing", why: NO_MODEL });
+    }
+    if (scenario === "partie-en-cours") {
+      this.#playing = true;
+      this.#recording = { since: now - 134, seconds: 134 };
+      this.#settings = { ...this.#settings, stage: "arena" };
+    }
+    if (scenario.startsWith("entrainement")) {
       this.train({ name: "loin-v3", steps: 40_000, from: "loin-v2" });
-      for (let step = 0; step < 260; step++) this.#learn();
+      if (scenario !== "entrainement-compile") this.#prepare();
+      if (scenario === "entrainement") for (let step = 0; step < 260; step++) this.#learn();
+      if (scenario === "entrainement-rate") {
+        for (let step = 0; step < 90; step++) this.#learn();
+        this.#fail(TRAINING_LINES.failed);
+      }
     }
     for (const message of this.greeting(false)) this.#send(message);
   }
@@ -138,8 +206,15 @@ export class FakeLab {
   tick(): void {
     this.#ticks++;
     if (this.#bench) this.#advanceBench();
-    if (this.#training && this.#ticks % 5 === 0) this.#learn();
-    if (this.#playing && this.#settings.recording && !this.#bench) this.#recording = (this.#recording ?? 0) + 0.1;
+    if (this.scenario !== "entrainement-compile" && this.#training && this.#ticks % 5 === 0) this.#learn();
+    if (this.#playing && !this.#bench) {
+      const turn = this.#ticks / 40;
+      this.#place = { x: 1.6 * Math.sin(turn), z: -1.4 + Math.cos(turn), yaw: 24 * Math.sin(turn * 1.7) };
+      if (this.#settings.recording) this.#recording = { since: this.#recording?.since ?? Date.now() / 1000, seconds: (this.#recording?.seconds ?? 0) + 0.1 };
+      // Celle qui s'enregistre donne de ses nouvelles toutes les deux secondes, une fois assez longue pour être gardée.
+      const played = this.#ticks % 20 === 0 && this.#ongoing();
+      if (played) this.#send({ kind: "sessionSaved", session: played.session });
+    }
     // La pause n'arrête que la personne : armé, le bot continue de tirer.
     if (this.#connected && this.#random.chance(0.14)) {
       this.#commands++;
@@ -149,14 +224,16 @@ export class FakeLab {
     this.#send({ kind: "game", snapshot: this.snapshot() });
   }
 
-  /** À l'ouverture du direct : un message de chaque sorte, le labo d'abord. */
+  /** À l'ouverture du direct : un message de chaque sorte, le labo d'abord. Un vrai avis ne serait dit qu'à une page. */
   greeting(embedded: boolean): LiveMessage[] {
     return [
       { kind: "lab", info: this.info(embedded) },
       { kind: "game", snapshot: this.snapshot() },
       { kind: "bots", programs: this.#programs },
       { kind: "botLog", reset: true, lines: this.#log },
-      { kind: "detector", overview: { models: this.#models, training: this.#training } },
+      { kind: "detector", overview: this.detector() },
+      { kind: "trainingLog", reset: true, lines: this.#trainingLog },
+      ...(this.scenario === "avis" ? [{ kind: "notice" as const, text: DISK_FULL }] : []),
     ];
   }
 
@@ -167,16 +244,22 @@ export class FakeLab {
       agents: this.#catalogue.agents,
       weapons: this.#catalogue.weapons,
       dataDir: "/home/antoine/.local/share/aimlabs",
-      remoteUrls: this.#remoteUrls,
+      botsDir: "/home/antoine/aimlabs/bots",
+      remoteUrls: this.#open ? [`http://192.168.1.10:4646/?code=${CODES[this.#renewed % CODES.length]}`] : [],
     };
   }
 
   /** Les portes du réseau s'ouvrent et se ferment un instant après le réglage : le labo se présente alors à nouveau. */
   #followNetwork(): void {
     this.#later(300, () => {
-      this.#remoteUrls = this.#settings.network.remoteLab ? REMOTE_URLS : [];
+      this.#open = this.#settings.network.remoteLab;
       this.#send({ kind: "lab", info: this.info(false) });
     });
+  }
+
+  renewCode(): void {
+    this.#renewed++;
+    this.#later(300, () => this.#send({ kind: "lab", info: this.info(false) }));
   }
 
   get vision() {
@@ -188,16 +271,20 @@ export class FakeLab {
     if (this.scenario === "sans-jeu") return null;
     const wave = Math.sin(this.#ticks / 9) + this.#random.normal(0, 0.4);
     const bot = this.#bot(wave);
+    const resting = !this.#playing && !this.#connected && !this.#bench;
     return {
       settings: this.#inForce(),
       playing: this.#playing,
+      place: this.#bench ? START : this.#place,
       view: [1920, 1080],
       gpu: "NVIDIA GeForce RTX 3080",
-      fps: this.#playing || this.#connected || this.#bench ? 412 + 5 * wave : 60,
+      fps: resting ? 60 : 412 + 5 * wave,
+      resting,
       stats: this.#stats,
       bot,
       bench: this.#benchSnapshot(),
-      recording: this.#recording,
+      stopped: this.#stopped,
+      recording: this.#recording?.seconds ?? null,
       botAddresses: this.#settings.network.remoteBots ? ["192.168.1.10:7777"] : [],
       verticalFov: VERTICAL_FOV,
       ...AZERTY,
@@ -281,6 +368,7 @@ export class FakeLab {
         return set({ recording: command.with });
       case "reset":
         this.#stats = { shots: 0, hits: 0, headshots: 0, kills: 0 };
+        this.#place = START;
         break;
       case "arm":
         if (!this.#connected) throw new Refused("Aucun bot n’est connecté.");
@@ -293,27 +381,37 @@ export class FakeLab {
         this.#values = defaults(this.#running?.params ?? []);
         break;
       case "startBench": {
-        const { bench, oracle } = command.with;
-        const author = this.#author(bench, oracle);
+        const { bench, player } = command.with;
+        const author = this.#author(player);
+        this.#stopped = null;
         this.#bench = { bench, author, played: play(bench, author.skill, null, this.#random), done: 0, clock: 0, fromInterface: !this.#playing };
         this.#playing = true;
         break;
       }
       case "stopBench":
-        this.#finishBench(true);
+        this.#finishBench({ kind: "stopped" });
         break;
     }
   }
 
   /** Changer de terrain, ou ne plus enregistrer, finit la partie : elle est jugée et annoncée. Trop courte, elle est oubliée. */
   #endSession(): void {
-    const seconds = this.#recording ?? 0;
+    const last = this.#ongoing();
     this.#recording = null;
-    if (seconds < 3) return;
-    const { stage, loadout } = this.#settings;
-    const played = session({ days: 0, minutes: seconds / 60, stage: stage === "range" ? "range" : "arena", weapon: loadout.weapon, bot: this.#connected ? (this.#running?.program.name ?? null) : null, presses: 60 }, Date.now() / 1000, this.#random);
+    if (!last) return;
+    const played = { ...last, session: { ...last.session, ongoing: false } };
     this.#sessions = [played, ...this.#sessions];
     this.#later(400, () => this.#send({ kind: "sessionSaved", session: played.session }));
+  }
+
+  /** La partie qui s'enregistre, telle qu'elle est à cet instant. Trop courte, elle n'existe pas encore. */
+  #ongoing(): BehaviorReport | null {
+    if (!this.#recording || this.#recording.seconds < 3) return null;
+    const { since, seconds } = this.#recording;
+    const { stage, loadout } = this.#settings;
+    const who = this.#connected ? (this.#running?.program.name ?? null) : null;
+    const seed = { days: 0, minutes: seconds / 60, stage: stage === "range" ? ("range" as const) : ("arena" as const), weapon: loadout.weapon, bot: who, presses: Math.round(seconds / 5), ongoing: true };
+    return session(seed, since, new Random(11));
   }
 
   // ---------------------------------------------------------------------------------------------- les épreuves
@@ -345,9 +443,8 @@ export class FakeLab {
     }
   }
 
-  /** Viser, une personne le fait aussi ; tirer sans viser est l'affaire d'un bot, on l'attend. */
-  #author(bench: BenchConfig, oracle: boolean): Author {
-    return oracle ? AUTHORS.oracle : bench.kind === "aim" && !this.#connected ? AUTHORS.human : this.#botAuthor();
+  #author(player: BenchPlayer): Author {
+    return player === "bot" ? this.#botAuthor() : AUTHORS[player];
   }
 
   /** Le bot connecté, avec les réglages du moment ; tous valent le meilleur Tireur. */
@@ -369,7 +466,7 @@ export class FakeLab {
       bench,
       progress: done / total,
       remainingSeconds: (total - done) * 2.1,
-      step: this.#missing ? { kind: "waitingForBot" } : clock < 12 ? { kind: "settling" } : (played.steps[Math.min(done, total - 1)]?.step ?? { kind: "settling" }),
+      step: this.#missing ? { kind: "waitingForBot" } : clock < 6 ? { kind: "loading" } : clock < 12 ? { kind: "settling" } : (played.steps[Math.min(done, total - 1)]?.step ?? { kind: "settling" }),
       done,
       succeeded: played.steps.slice(0, done).filter(({ success }) => success).length,
     };
@@ -384,16 +481,20 @@ export class FakeLab {
     if (!running || this.#missing) return;
     running.clock++;
     if (this.scenario === "epreuve" ? running.clock % 20 === 0 : running.clock > 12 && running.clock % 2 === 0) running.done++;
-    if (running.done >= running.played.steps.length) this.#finishBench(false);
+    if (running.done >= running.played.steps.length) this.#finishBench(null);
   }
 
-  #finishBench(interrupted: boolean): void {
+  #finishBench(interrupted: Interruption | null): void {
     if (!this.#bench) return;
-    const { bench, author, fromInterface } = this.#bench;
+    const { bench, author, fromInterface, done } = this.#bench;
+    const measured = done > 0;
     this.#bench = null;
     this.#playing = !fromInterface;
     const player = author.player.kind === "bot" ? this.#botAuthor() : author;
     const run = record(player, bench, Math.round(Date.now() / 1000), 60, this.#random, { interrupted, rules: this.#settings.rules });
+    this.#stopped = interrupted && { at: run.startedAt, bench, player: player.player.kind, why: interrupted, run: measured ? run.id : null };
+    // Arrêtée avant son premier essai, elle n'a rien mesuré : il n'y a pas de résultat.
+    if (!measured) return;
     this.#runs = [run, ...this.#runs];
     this.#send({ kind: "runSaved", run: summarize(run) });
   }
@@ -405,9 +506,20 @@ export class FakeLab {
     this.#begin(id, 2400);
   }
 
+  /** Une copie de l'exemple. Les refus sont ceux du vrai labo. */
+  create(name: string): void {
+    if (!/^[a-z][a-z0-9-]{0,63}$/.test(name)) throw new Refused(`« ${name} » ne peut pas être le nom d'un bot : il faut des minuscules, des chiffres et des tirets, en commençant par une lettre.`, 422);
+    if (this.#known.some(({ program }) => program.id === name)) throw new Refused(`Il y a déjà un bot « ${name} ».`);
+    const example = found(PROGRAMS.find(({ program }) => program.id === "debutant"), "L'exemple à copier n'est plus là.");
+    const copy: FakeProgram = { ...example, program: { ...example.program, id: name, name, state: { kind: "stopped" } } };
+    this.#known = [...this.#known, copy].sort((a, b) => a.program.id.localeCompare(b.program.id));
+    this.#programs = this.#known.map(({ program }) => this.#programs.find(({ id }) => id === program.id) ?? program);
+    this.#send({ kind: "bots", programs: this.#programs });
+  }
+
   /** `wait` : durée de la compilation, en millisecondes ; nulle, elle ne finit pas. */
   #begin(id: string, wait: number | null): void {
-    const found = PROGRAMS.find(({ program }) => program.id === id);
+    const found = this.#known.find(({ program }) => program.id === id);
     if (!found) throw new Refused("Ce programme n’existe plus.", 404);
     this.#running = found;
     this.#write(launchLines("build", id), true);
@@ -486,15 +598,24 @@ export class FakeLab {
     this.#runs = this.#runs.filter((run) => run.id !== id);
   }
 
+  /** Celle qui s'enregistre comprise. */
+  get #all(): BehaviorReport[] {
+    const ongoing = this.#ongoing();
+    return ongoing ? [ongoing, ...this.#sessions] : this.#sessions;
+  }
+
   sessions() {
-    return this.#sessions.map(({ session }) => session);
+    return this.#all.map(({ session }) => session);
   }
 
   session(id: string): BehaviorReport {
-    return found(this.#sessions.find(({ session }) => session.id === id), "Cette partie n’existe plus.");
+    return found(this.#all.find(({ session }) => session.id === id), "Cette partie n’existe plus.");
   }
 
   deleteSession(id: string): void {
+    const { session } = this.session(id);
+    if (session.ongoing) throw new Refused("Cette partie s'enregistre encore : elle se supprimera quand elle sera finie.");
+    if (session.inReference) throw new Refused("Cette partie fait partie de la référence humaine : retire-la d'abord de la référence.");
     this.#sessions = this.#sessions.filter(({ session }) => session.id !== id);
   }
 
@@ -519,15 +640,38 @@ export class FakeLab {
 
   // ---------------------------------------------------------------------------------------------- le détecteur
 
-  detector() {
-    return { models: this.#models, training: this.#training };
+  detector(): DetectorOverview {
+    return { models: this.#models, training: this.#training, obstacle: this.scenario === "sans-nvidia" ? NO_NVIDIA : null };
   }
 
   train(request: TrainingRequest): void {
-    if (this.#training && this.#training.failure === null) throw new Refused("Un entraînement est déjà en cours.");
+    if (this.scenario === "sans-nvidia") throw new Refused(NO_NVIDIA);
+    if (this.#training && this.#training.state.kind !== "failed") throw new Refused("Un entraînement est déjà en cours.");
     if (this.#models.some(({ id }) => id === request.name)) throw new Refused(`Un modèle s’appelle déjà « ${request.name} ».`);
-    this.#training = { request, step: 0, stepsPerSecond: 21.4, loss: [], evaluation: [], failure: null };
+    this.#training = { request, state: { kind: "building" }, step: 0, stepsPerSecond: 0, loss: [], evaluation: [] };
     this.#announce();
+    this.#writeTraining([fromLab("$ cargo build --release -p aimlabs-training"), ...TRAINING_LINES.build], true);
+    if (!this.scenario.startsWith("entrainement")) this.#later(3000, () => this.#prepare());
+  }
+
+  /** Il est compilé : il se prépare, puis il apprend. */
+  #prepare(): void {
+    if (!this.#training) return;
+    this.#training = { ...this.#training, state: { kind: "running" } };
+    this.#announce();
+    this.#writeTraining([fromLab("$ aimlabs-training loin-v3"), ...TRAINING_LINES.prepare]);
+  }
+
+  #fail(why: string): void {
+    if (!this.#training) return;
+    this.#training = { ...this.#training, state: { kind: "failed", why } };
+    this.#announce();
+    this.#writeTraining(why.split("\n").map((text, index) => (index === 0 ? fromLab(text) : { from: "error", text })));
+  }
+
+  #writeTraining(lines: LogLine[], reset = false): void {
+    this.#trainingLog = reset ? lines : [...this.#trainingLog, ...lines];
+    this.#send({ kind: "trainingLog", reset, lines });
   }
 
   stopTraining(): void {
@@ -542,7 +686,7 @@ export class FakeLab {
 
   #learn(): void {
     const training = this.#training;
-    if (!training || training.failure) return;
+    if (training?.state.kind !== "running") return;
     const step = Math.min(training.request.steps, training.step + 100);
     const loss = 0.34 + 2.3 * Math.exp(-step / 4200) + 0.5 * Math.exp(-step / 21_000) + this.#random.normal(0, 0.05 + 0.1 * Math.exp(-step / 5000));
     this.#training = {

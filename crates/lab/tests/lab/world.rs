@@ -2,21 +2,22 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use aimlabs_core::behavior::{Conditions, Moment, Recording, RecordingChunk};
+use aimlabs_core::behavior::{Conditions, Moment, Recording, RecordingChunk, SessionSummary};
 use aimlabs_core::bench::{BenchConfig, BenchResult, Headline, HeadlineUnit, SituationsConfig, SituationsResult};
-use aimlabs_core::control::{GameCommand, GameSnapshot, Stats};
+use aimlabs_core::control::{GameCommand, GameSnapshot, Place, Stats};
 use aimlabs_core::params::{ParamKind, ParamSpec, ParamValue};
 use aimlabs_core::run::{Run, RunConditions, RunPlayer};
 use aimlabs_core::settings::{Rules, Settings, Stage};
 use aimlabs_core::sim::Shooter;
 use aimlabs_lab::api::{AgentInfo, ModelInfo, WeaponInfo};
-use aimlabs_lab::{Catalog, Game, Lab, LabOptions, Reply, VisionFrame};
+use aimlabs_lab::{Catalog, Game, Lab, LabOptions, Reply, Trainer, VisionFrame};
 use tempfile::TempDir;
 
 use crate::client::Client;
@@ -48,7 +49,15 @@ impl World {
     }
 
     fn open(scratch: Arc<TempDir>) -> Self {
-        let lab = Lab::open(options(scratch.path())).unwrap();
+        let options = options(scratch.path());
+        Self::opened(scratch, options)
+    }
+
+    /// `options` : un labo qui n'est pas celui de tous les essais.
+    pub fn opened(scratch: Arc<TempDir>, options: LabOptions) -> Self {
+        #[cfg(unix)]
+        allow_many_labs();
+        let lab = Lab::open(options).unwrap();
         let served = lab.serve().unwrap();
         Self { lab: Arc::new(lab), client: Client::local(served.port), scratch }
     }
@@ -57,11 +66,17 @@ impl World {
         FakeGame::attach(&self.lab)
     }
 
+    /// Les parties finies de la liste : celle qui s'enregistre y est aussi, un instant ou plus.
+    pub fn sessions(&self) -> Vec<SessionSummary> {
+        let list = self.client.get("/api/sessions").json::<Vec<SessionSummary>>();
+        list.into_iter().filter(|session| !session.ongoing).collect()
+    }
+
     pub fn data(&self, name: &str) -> PathBuf {
         self.scratch.path().join("data").join(name)
     }
 
-    /// Décrit un programme de visée dont la commande est un script.
+    /// Décrit un bot dont la commande est un script.
     #[cfg(unix)]
     pub fn bot(&self, id: &str, script: &str) {
         write_bot(self.scratch.path(), id, &["sh", "-c", script]);
@@ -85,20 +100,48 @@ pub fn options(scratch: &Path) -> LabOptions {
             steps: 100_000,
             evaluation: Vec::new(),
         }],
-        trainer: vec!["sh".into(), scratch.join("train.sh").into()],
+        trainer: Trainer { command: vec!["sh".into(), scratch.join("train.sh").into()], obstacle: || None },
     }
 }
 
 fn weapon(slug: &str, shots_per_second: f32) -> WeaponInfo {
-    WeaponInfo { slug: slug.into(), name: slug.to_uppercase(), automatic: true, shots_per_second }
+    WeaponInfo { slug: slug.into(), name: slug.to_uppercase(), automatic: true, shots_per_second, reach: None }
 }
 
 pub fn write_bot(scratch: &Path, id: &str, run: &[&str]) {
-    let dir = scratch.join("bots").join(id);
-    std::fs::create_dir_all(&dir).unwrap();
+    write_bot_file(&scratch.join("bots").join(id).join("bot.toml"), id, run);
+}
+
+/// La description d'un bot, dans ce fichier-là.
+pub fn write_bot_file(file: &Path, id: &str, run: &[&str]) {
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     let run = serde_json::to_string(run).unwrap();
-    std::fs::write(dir.join("bot.toml"), format!("name = 'Le {id}'\ndescription = 'Pour essayer.'\nrun = {run}\n"))
-        .unwrap();
+    std::fs::write(file, format!("name = 'Le {id}'\ndescription = 'Pour essayer.'\nrun = {run}\n")).unwrap();
+}
+
+/// macOS ne donne que 256 descripteurs à un programme, assez pour un labo mais pas pour ceux de tous les essais à la fois.
+#[cfg(unix)]
+fn allow_many_labs() {
+    use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
+    if std::env::var_os(ALONE).is_none() {
+        let Rlimit { current, maximum } = getrlimit(Resource::Nofile);
+        let wanted = maximum.map_or(4096, |maximum| maximum.min(4096));
+        if current.is_some_and(|current| current < wanted) {
+            setrlimit(Resource::Nofile, Rlimit { current: Some(wanted), maximum }).unwrap();
+        }
+    }
+}
+
+const ALONE: &str = "AIMLABS_ESSAI_SEUL";
+
+/// Refait cet essai dans un processus à lui : ses descripteurs et ses variables d'environnement n'y sont qu'à lui.
+pub fn alone(essay: &str, environment: &[(&str, &Path)], body: impl FnOnce()) {
+    if std::env::var_os(ALONE).is_some() {
+        return body();
+    }
+    let mut again = Command::new(std::env::current_exe().unwrap());
+    let again = again.args(["--exact", essay, "--nocapture"]).env(ALONE, "").envs(environment.iter().copied());
+    assert!(again.status().unwrap().success());
 }
 
 /// Attend que `condition` soit vraie, ou échoue.
@@ -214,13 +257,16 @@ fn snapshot(settings: Settings) -> GameSnapshot {
     GameSnapshot {
         settings,
         playing: false,
+        place: Place { x: 0.0, z: 0.0, yaw: 0.0 },
         view: [1920, 1080],
         vertical_fov: 70.5,
         gpu: "Carte d'essai".into(),
         fps: 240.0,
+        resting: false,
         stats: Stats::default(),
         bot: None,
         bench: None,
+        stopped: None,
         recording: None,
         bot_addresses: Vec::new(),
     }
@@ -261,7 +307,7 @@ pub fn run(started_at: u64, hit: f64) -> Run {
         bench: BenchConfig::Situations(SituationsConfig::default()),
         result: BenchResult::Situations(SituationsResult::default()),
         headline: Headline { value: hit, unit: HeadlineUnit::Share },
-        interrupted: false,
+        interrupted: None,
     }
 }
 

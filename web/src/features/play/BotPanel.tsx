@@ -14,6 +14,7 @@ import { Notice } from "../../ui/Notice";
 import { type Option, Segmented } from "../../ui/Segmented";
 import { Switch } from "../../ui/Switch";
 import { Journal } from "./Journal";
+import { NewBot } from "./NewBot";
 import { Params } from "./Params";
 
 type Tab = "params" | "journal" | "programs";
@@ -193,13 +194,9 @@ function YourOwn({ alone }: { alone: boolean }) {
   const addresses = useLive(({ snapshot }) => snapshot?.botAddresses ?? null);
   return (
     <div className={cx("space-y-2.5 text-sm", !alone && "border-t border-line pt-3")}>
-      <h3 className="text-base">Écrire le tien</h3>
-      <p className="text-ink-2">
-        Cette commande copie l’exemple dans <code className="font-mono text-xs text-ink">bots/mon-bot</code>. Il apparaît aussitôt dans cette liste : change son code, puis lance-le d’ici.
-      </p>
-      <CopyText name="la commande" text="cargo run --release -- new-bot mon-bot" />
-      <p className="text-ink-2">Lancé dans un terminal de cette machine, un bot se connecte au jeu tout seul.</p>
-      <CopyText name="la commande" text="cargo run --release -p mon-bot" />
+      <NewBot />
+      <h3 className="pt-2 text-base">Le lancer d’ailleurs</h3>
+      <p className="text-ink-2">Un bot lancé dans un terminal de la machine du jeu s’y connecte tout seul.</p>
       {addresses && addresses.length > 0 ? (
         <>
           <p className="text-ink-2">D’une autre machine du réseau, dis-lui où est le jeu :</p>

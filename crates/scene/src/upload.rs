@@ -26,7 +26,7 @@ pub(crate) struct Uploader {
 
 /// La carte graphique n'a plus de place.
 #[derive(Debug, thiserror::Error)]
-#[error("La carte graphique n'a plus de place pour tous les modèles. Ferme ce qui s'en sert, puis relance.")]
+#[error("La carte graphique n'a plus de place pour tous les modèles. Ferme ce qui l'occupe, puis réessaie.")]
 pub(crate) struct Full;
 
 /// Le tampon qui fait la navette. Entre deux envois, on peut y écrire.

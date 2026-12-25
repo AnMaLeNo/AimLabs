@@ -1,10 +1,11 @@
 //! Un navigateur relié par WebSocket. Il ne fait qu'écouter ; ce qu'il envoie ne dit que sa présence.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::body::Bytes;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, close_code};
-use tokio::sync::watch;
+use tokio::sync::{OwnedSemaphorePermit, watch};
 use tokio::time::{Instant, Interval, MissedTickBehavior, interval, timeout};
 
 /// Sans nouvelles depuis ce temps, il est parti : une machine en veille ne ferme pas ses connexions. C'est aussi le temps
@@ -16,17 +17,26 @@ const FAREWELL: Duration = Duration::from_millis(200);
 
 /// Ce qui relie un navigateur à la porte par laquelle il est entré : elle se ferme, il sort.
 #[derive(Clone)]
-pub struct Leash(watch::Receiver<()>);
+pub struct Leash {
+    door: watch::Receiver<()>,
+    /// La place qu'il occupe, rendue quand sa connexion et tout ce qui en est né sont finis.
+    _seat: Option<Arc<OwnedSemaphorePermit>>,
+}
 
 impl Leash {
-    /// La laisse, et ce qui la tient : la lâcher ferme tout.
+    /// La laisse d'une porte, et ce qui la tient : la lâcher ferme tout.
     pub fn new() -> (watch::Sender<()>, Self) {
-        let (holder, leash) = watch::channel(());
-        (holder, Self(leash))
+        let (holder, door) = watch::channel(());
+        (holder, Self { door, _seat: None })
+    }
+
+    /// Celle d'un navigateur qui entre par cette porte et y prend cette place.
+    pub fn seated(&self, seat: OwnedSemaphorePermit) -> Self {
+        Self { door: self.door.clone(), _seat: Some(Arc::new(seat)) }
     }
 
     pub async fn released(&mut self) {
-        while self.0.changed().await.is_ok() {}
+        while self.door.changed().await.is_ok() {}
     }
 }
 

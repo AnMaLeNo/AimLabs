@@ -1,34 +1,43 @@
 //! La vue web du système, posée sur la fenêtre du jeu. Elle laisse deviner la partie derrière elle.
 
 use std::cell::Cell;
+use std::path::Path;
 use std::rc::Rc;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
 use winit::window::Window;
 use wry::dpi::{PhysicalPosition, PhysicalSize};
-use wry::{Rect, WebView, WebViewBuilder};
+use wry::{Rect, WebContext, WebView, WebViewBuilder};
 
 /// Une page qui n'a rien répondu après ce temps est figée.
 const PATIENCE: Duration = Duration::from_millis(700);
 
+/// Notre interface seule pose cette marque sur sa page, quand elle est prête à s'occuper d'Échap (`useEmbedding`, dans
+/// `web/src/shell/Shell.tsx`). Une page sans elle répond, mais ne fera rien : celle qui dit que l'interface n'est pas
+/// construite, par exemple.
+const IS_OURS: &str = "document.documentElement.hasAttribute('data-embedded') ? 1 : 0";
+
 pub struct View {
     web: WebView,
+    /// Après la vue, qui s'en sert.
+    _context: WebContext,
     shown: bool,
     /// Le processus de la page est mort : sans rien faire, il resterait une vue vide qui garde le clavier.
     dead: Rc<Cell<bool>>,
     /// Échap vient d'être frappée, sans qu'on sache si la page l'a entendue.
     pub escape: Rc<Cell<bool>>,
-    /// La question posée alors à la page, et si elle a répondu.
-    question: Option<(Instant, Arc<AtomicBool>)>,
+    /// Quand on a demandé à la page si elle s'en occupe, et sa réponse.
+    question: Option<(Instant, Receiver<bool>)>,
 }
 
 impl View {
-    /// `None` : le système n'a pas de vue web, ou n'en veut pas ici.
-    pub fn create(window: &Window, url: &str) -> Option<Self> {
+    /// `None` : le système n'a pas de vue web, ou n'en veut pas ici. `folder` : où celle de Windows range ses affaires ; elle
+    /// les mettrait sinon à côté de l'exécutable, où elle n'a pas toujours le droit d'écrire. macOS n'en laisse pas le choix.
+    pub fn create(window: &Window, url: &str, folder: &Path) -> Option<Self> {
         let dead = Rc::new(Cell::new(false));
-        let builder = WebViewBuilder::new()
+        let mut context = WebContext::new(Some(folder.to_owned()));
+        let builder = WebViewBuilder::new_with_web_context(&mut context)
             .with_url(url)
             .with_transparent(true)
             .with_focused(true)
@@ -54,7 +63,7 @@ impl View {
         #[cfg(windows)]
         super::win::watch_escape(&web, escape.clone());
         let _ = web.focus();
-        Some(Self { web, shown: true, dead, escape, question: None })
+        Some(Self { web, _context: context, shown: true, dead, escape, question: None })
     }
 
     pub fn set_shown(&mut self, shown: bool, window: &Window) {
@@ -73,8 +82,17 @@ impl View {
         }
     }
 
-    /// À chaque image : le clavier reste à la page tant qu'elle est là, et la page reste vivante. Vrai si elle est figée,
-    /// et que le joueur a frappé Échap pour en sortir.
+    /// Windows rend le clavier à la fenêtre du jeu quand elle revient devant, et wry ne le redonne qu'aux pages qui ne sont
+    /// pas posées sur une autre vue.
+    #[cfg(windows)]
+    pub fn take_keyboard(&self) {
+        if self.shown {
+            let _ = self.web.focus();
+        }
+    }
+
+    /// À chaque image : le clavier reste à la page tant qu'elle est là, et la page reste vivante. Vrai si le joueur a frappé
+    /// Échap pour en sortir et qu'elle ne s'en occupera pas : elle est figée, ou ce n'est pas notre interface.
     pub fn tend(&mut self, window: &Window) -> bool {
         if self.dead.take() {
             let _ = self.web.reload();
@@ -87,12 +105,16 @@ impl View {
         #[cfg(windows)]
         let _ = window;
         if self.escape.take() && self.shown {
-            self.ask_for_a_sign();
+            self.ask_who_answers();
         }
-        let silent = |(asked, answered): &mut (Instant, Arc<AtomicBool>)| {
-            !answered.load(Ordering::Relaxed) && asked.elapsed() > PATIENCE
+        let Some((asked, answer)) = &self.question else { return false };
+        let helpless = match answer.try_recv() {
+            Ok(ours) => !ours,
+            Err(TryRecvError::Empty) if asked.elapsed() <= PATIENCE => return false,
+            Err(_) => true,
         };
-        self.question.take_if(silent).is_some()
+        self.question = None;
+        helpless
     }
 
     pub fn follow(&self, window: &Window) {
@@ -102,11 +124,14 @@ impl View {
         }
     }
 
-    fn ask_for_a_sign(&mut self) {
-        let answered = Arc::new(AtomicBool::new(false));
-        let answers = answered.clone();
-        if self.web.evaluate_script_with_callback("0", move |_| answers.store(true, Ordering::Relaxed)).is_ok() {
-            self.question = Some((Instant::now(), answered));
+    fn ask_who_answers(&mut self) {
+        let (answers, answer) = channel();
+        let asked = self.web.evaluate_script_with_callback(IS_OURS, move |said| {
+            // La question a pu être oubliée entre-temps.
+            let _ = answers.send(said == "1");
+        });
+        if asked.is_ok() {
+            self.question = Some((Instant::now(), answer));
         }
     }
 }

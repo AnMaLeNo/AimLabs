@@ -20,7 +20,6 @@ ctrlc = "3"
 directories = "6"
 serde.workspace = true
 serde_json.workspace = true
-toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 

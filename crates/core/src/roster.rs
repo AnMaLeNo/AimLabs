@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use crate::scene::RANGE;
 use crate::shape::Shape;
 
 /// Les personnages et les armes d'une partie. Un nom qui n'y est pas donne un mannequin, ou le Classic.
@@ -23,6 +24,8 @@ pub struct Weapon {
     pub equip_seconds: f32,
     /// Durée d'un rechargement : elle ne tire pas pendant. Rien : elle ne se recharge pas.
     pub reload_seconds: Option<f32>,
+    /// Jusqu'où elle touche, en mètres.
+    pub range: f32,
 }
 
 impl Weapon {
@@ -35,7 +38,7 @@ impl Weapon {
 impl Default for Weapon {
     /// Le Classic, l'arme de départ.
     fn default() -> Self {
-        Self { automatic: false, shots_per_second: 6.75, equip_seconds: 0.75, reload_seconds: Some(1.75) }
+        Self { automatic: false, shots_per_second: 6.75, equip_seconds: 0.75, reload_seconds: Some(1.75), range: RANGE }
     }
 }
 
@@ -43,7 +46,9 @@ impl Default for Roster {
     /// Sans aucun fichier : des mannequins, et les armes que les réglages et les épreuves citent par défaut.
     fn default() -> Self {
         let weapon = |slug: &str, automatic, shots_per_second, equip_seconds, reload| {
-            (slug.to_owned(), Weapon { automatic, shots_per_second, equip_seconds, reload_seconds: Some(reload) })
+            let weapon =
+                Weapon { automatic, shots_per_second, equip_seconds, reload_seconds: Some(reload), range: RANGE };
+            (slug.to_owned(), weapon)
         };
         Self {
             agents: (1..=5).map(|number| (format!("mannequin-{number}"), Shape::stand_in())).collect(),

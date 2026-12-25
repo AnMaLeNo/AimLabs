@@ -5,9 +5,9 @@ use std::collections::hash_map::Entry;
 
 use aimlabs_assets::Error;
 use aimlabs_assets::catalog::{self, Catalog, Held, Motion};
+use aimlabs_assets::glb::Glb;
 
 use crate::model::clip::Clip;
-use crate::model::glb::Glb;
 use crate::model::rig::{Bound, Rig};
 use crate::picture::Gesture;
 
@@ -35,7 +35,7 @@ impl Gestures {
                 Entry::Occupied(known) => known.into_mut(),
                 Entry::Vacant(place) => place.insert(Glb::open(catalog.path(&clip.file))?),
             };
-            file.clip(&clip.name)
+            Ok(Clip::new(file.keys(&clip.name)?))
         };
         let motions = [&held.idle, &held.equip, &held.inspect].into_iter().chain(&held.fire).chain(&held.reload);
         let all = motions.map(|motion| {

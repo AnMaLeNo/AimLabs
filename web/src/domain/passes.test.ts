@@ -10,7 +10,10 @@ const rightwards: CrossingPass = {
   success: true,
   onTarget: [{ from: -0.2, to: 0.2 }],
   seen: [{ from: -0.1, to: 0.2 }],
-  falseMarks: [-0.3],
+  // Large d'un mètre, le corps : à 0,3 m du réticule, le signaler ne compte pas ; à 1,2 m, c'est à tort.
+  beside: [{ from: -1.2, to: -0.3 }],
+  rightMarks: 6,
+  wrongMarks: 2,
   shots: [{ at: 0.1, delayMs: 15, hit: "body" }],
   firstMarkMs: 5,
 };
@@ -19,7 +22,7 @@ const leftwards: CrossingPass = {
   speed: 10,
   rightwards: false,
   seen: [{ from: -0.2, to: 0.1 }],
-  falseMarks: [0.3],
+  beside: [{ from: 0.3, to: 1.2 }],
   shots: [{ at: -0.1, delayMs: 30, hit: null }],
   success: false,
 };
@@ -33,12 +36,18 @@ describe("la fiche des passages", () => {
   it("met tous les passages dans le même sens, ou les laisse comme ils se voyaient", () => {
     const [aligned] = passRows(series, { aligned: true, unit: "metres" });
     expect(aligned?.seen).toEqual([{ from: -0.1, to: 0.2 }]);
-    expect(aligned?.marks).toEqual([
-      { kind: "false", at: -0.3 },
-      { kind: "shot", at: 0.1, hit: null },
-    ]);
+    expect(aligned?.marks).toEqual([{ kind: "shot", at: 0.1, hit: null }]);
     const [asSeen] = passRows(series, { aligned: false, unit: "metres" });
     expect(asSeen?.seen).toEqual([{ from: -0.2, to: 0.1 }]);
+  });
+
+  it("coupe un signalement fait à côté là où il commence à compter à tort", () => {
+    for (const row of passRows(series, { aligned: true, unit: "metres" }))
+      expect([...row.beside].sort((a, b) => a.from - b.from)).toEqual([
+        { from: -1.2, to: -1, wrong: true },
+        { from: -1, to: -0.3, wrong: false },
+      ]);
+    expect(passRows(series, { aligned: true, unit: "metres" })[1]?.story).toContain("2\u00a0images signalées à tort.");
   });
 
   it("compte le temps depuis l'arrivée de la cible sous le réticule, dans les deux sens", () => {

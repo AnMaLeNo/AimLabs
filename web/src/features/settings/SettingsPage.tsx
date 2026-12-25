@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 
-import { useCommand, useLab, useLive, useResting, useSection } from "../../api/hooks";
+import { useCommand, useLab, useLive, useRenewCode, useSection } from "../../api/hooks";
 import { sections } from "../../api/sections";
 import type { Crosshair } from "../../api/types";
 import { buttonClass, ConfirmButton } from "../../ui/Button";
@@ -100,10 +100,10 @@ function CrosshairSection() {
 function DisplaySection() {
   const { value: display, set } = useSection(sections.display);
   const fps = useLive(({ snapshot }) => Math.round(snapshot?.fps ?? 0));
-  const resting = useResting();
+  const resting = useLive(({ snapshot }) => snapshot?.resting ?? false);
   if (!display) return null;
   const { fullscreen, vsync, maxFps } = display;
-  const now = resting ? "En pause et sans bot, le jeu se repose." : `${fps} en ce moment.`;
+  const now = resting ? "Personne ne joue et aucun bot ne regarde : le jeu se repose." : `${fps} en ce moment.`;
   return (
     <Section id="display" title="Affichage">
       <div className="space-y-2.5">
@@ -188,8 +188,17 @@ function NetworkSection() {
 
 function RemoteUrls() {
   const urls = useLab()?.remoteUrls;
+  const renew = useRenewCode();
   if (urls?.length === 0) return <p className="text-sm text-ink-2">L’accès s’ouvre… Si aucune adresse ne vient, c’est que cette machine n’est reliée à aucun réseau.</p>;
-  return urls?.map((url) => <CopyText key={url} name="l’adresse de l’interface" text={url} />);
+  return (
+    <>
+      {urls?.map((url) => <CopyText key={url} name="l’adresse de l’interface" text={url} />)}
+      <ConfirmButton look="quiet" small icon="restart" className="-ml-2" disabled={renew.isPending} confirm="Faire sortir tous les autres appareils ?" onConfirm={() => renew.mutate()}>
+        Changer le code
+      </ConfirmButton>
+      {renew.error && <Notice error>{renew.error.message}</Notice>}
+    </>
+  );
 }
 
 function About({ game }: { game: boolean }) {

@@ -13,15 +13,14 @@ function trial(change: Partial<SituationTrial> = {}): SituationTrial {
     onToHitMs: 12,
     shots: 1,
     missed: 0,
-    missedMs: { since: "onTarget", at: [] },
-    wrongTarget: 0,
+    missedMs: [],
     crossing: null,
     ...change,
   };
 }
 
 const MISSED = { success: false, hit: null, seenToHitMs: null, onToHitMs: null, missed: 1 } as const;
-const HASTY = trial({ success: false, onToHitMs: 95, shots: 2, missed: 1, missedMs: { since: "onTarget", at: [-8.1] } });
+const HASTY = trial({ success: false, onToHitMs: 95, shots: 2, missed: 1, missedMs: [-8.1] });
 
 function only(...trials: SituationTrial[]) {
   const [summary] = summarizeCases(trials);
@@ -43,17 +42,14 @@ describe("quand la cible se montre", () => {
   });
 
   it("dit pourquoi une ligne est vide", () => {
-    const remark = (change: Partial<SituationTrial>) => caseRows(only(trial({ ...MISSED, ...change })))[0]?.remark;
-    expect(remark({ missedMs: { since: "seen", at: [452] } })).toBe("jamais sous le réticule, 1\u00a0balle à côté");
-    expect(remark({ shots: 0, missed: 0 })).toBe("aucune balle");
-    expect(remark({ missed: 0, wrongTarget: 1 })).toBe("balle sur l’autre personne");
+    expect(caseRows(only(trial({ ...MISSED, shots: 0, missed: 0 })))[0]?.remark).toBe("aucune balle");
     expect(caseRows(only(HASTY))[0]?.remark).toBeNull();
   });
 
-  it("ne mélange pas les horloges : une balle datée de l'apparition n'entre pas dans les délais autour du réticule", () => {
-    const summary = only(HASTY, trial({ ...MISSED, missedMs: { since: "seen", at: [452] } }));
-    expect(summary).toMatchObject({ missed: 2, first: [-8.1], lost: [-8.1] });
-    expect(missedText(summary)).toBe("2, 1re à −8,1\u00a0ms");
+  it("cadre la fiche sur les premières balles : celle qui part cent millisecondes après un échec ne l'écrase pas", () => {
+    const summary = only(HASTY, trial({ onToHitMs: 12 }));
+    expect(summary).toMatchObject({ missed: 1, first: [-8.1, 12], lost: [-8.1] });
+    expect(missedText(summary)).toBe("1, 1re à −8,1\u00a0ms");
     const [low, high] = sheetDomain([summary], false);
     expect(low).toBeLessThan(-8.1);
     expect(high).toBeLessThan(200);
@@ -61,7 +57,7 @@ describe("quand la cible se montre", () => {
 });
 
 it("une balle perdue après celle qui touche se compte, mais n'explique pas un échec", () => {
-  const summary = only(trial({ shots: 2, missed: 1, missedMs: { since: "onTarget", at: [717] } }), trial({ ...MISSED, missedMs: { since: "onTarget", at: [8.9] } }));
+  const summary = only(trial({ shots: 2, missed: 1, missedMs: [717] }), trial({ ...MISSED, missedMs: [8.9] }));
   expect(missedText(summary)).toBe("2, 1re à +8,9\u00a0ms");
   expect(lostText(summary.lost)).toEqual(["1\u00a0balle perdue à +8,9\u00a0ms"]);
 });
@@ -72,7 +68,7 @@ describe("quand le réticule passe sur une cible déjà là", () => {
 
   it("ramène à l'axe du corps toutes les balles, datées depuis l'arrivée du réticule", () => {
     // Axe à 5 ms de l'arrivée : une balle perdue 1 ms trop tôt, une autre 11 ms après, et celle qui touche à 6 ms.
-    const summary = only(sweep({ success: false, onToHitMs: 6, shots: 3, missed: 2, missedMs: { since: "onTarget", at: [-1, 11] } }, 1));
+    const summary = only(sweep({ success: false, onToHitMs: 6, shots: 3, missed: 2, missedMs: [-1, 11] }, 1));
     expect(axisShots(summary)).toEqual([
       { at: -6, hit: null },
       { at: 6, hit: null },
@@ -82,7 +78,7 @@ describe("quand le réticule passe sur une cible déjà là", () => {
 
   it("une balle seule est à l'écart que dit le jeu, qu'elle touche ou non", () => {
     expect(axisShots(only(sweep({ onToHitMs: 4 }, -1)))).toEqual([{ at: -1, hit: "body" }]);
-    expect(axisShots(only(sweep({ ...MISSED, missedMs: { since: "onTarget", at: [9.6] } }, 4.6)))).toEqual([{ at: expect.closeTo(4.6), hit: null }]);
+    expect(axisShots(only(sweep({ ...MISSED, missedMs: [9.6] }, 4.6)))).toEqual([{ at: expect.closeTo(4.6), hit: null }]);
     expect(axisShots(only(sweep({ ...MISSED, shots: 0, missed: 0 }, null)))).toEqual([]);
   });
 

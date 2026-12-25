@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
 import { useChooseReference, useDeleteSession, useReference, useSection, useSession, useSessions } from "../../api/hooks";
@@ -19,6 +20,7 @@ import { MeasureTable } from "./MeasureTable";
 export function BehaviorPage() {
   const { id } = useParams();
   const { data: sessions, error } = useSessions();
+  const [first, setFirst] = useState<string | null>(null);
   if (error)
     return (
       <div className="p-6 max-sm:p-4">
@@ -30,8 +32,11 @@ export function BehaviorPage() {
     );
   if (!sessions) return null;
   if (sessions.length === 0) return <NoSessions />;
-  // Sur un grand écran, la partie la plus récente s'ouvre d'elle-même ; sur un téléphone, on choisit d'abord.
-  const shown = id ?? sessions[0]?.id;
+  // Sur un grand écran, la dernière partie finie s'ouvre d'elle-même, et une nouvelle ne prend pas sa place pendant qu'on
+  // la lit ; sur un téléphone, on choisit d'abord.
+  const opened = (sessions.find((session) => session.id === first) ?? sessions.find(({ ongoing }) => !ongoing) ?? sessions[0])?.id;
+  if (opened !== undefined && opened !== first) setFirst(opened);
+  const shown = id ?? opened;
   return (
     <div className="grid gap-px bg-line md:min-h-full md:grid-cols-[22rem_minmax(0,1fr)]">
       <h1 className="sr-only">Comportement</h1>
@@ -94,7 +99,7 @@ function Sessions({ sessions, shown, chosen: open }: { sessions: readonly Sessio
         </div>
       </div>
       <ul>
-        {sessions.map(({ id, startedAt, seconds, stage, weapon, bot, score, inReference: chosen }) => (
+        {sessions.map(({ id, startedAt, seconds, stage, weapon, bot, score, inReference: chosen, ongoing }) => (
           <li key={id} className={cx("grid grid-cols-[minmax(0,1fr)_auto] items-center border-b border-line", id === shown ? (open ? "bg-sky" : "md:bg-sky") : "hover:bg-press")}>
             <Link to={`/comportement/${id}`} aria-current={id === shown ? "true" : undefined} className="grid min-w-0 grid-cols-[2.9rem_minmax(0,1fr)] items-center gap-3 py-2 pl-4 focus-visible:outline-offset-[-2px]">
               <span className="figure text-right text-xl">{score === null ? <span className={id === shown ? "text-sky-ink" : "text-ink-3"}>–</span> : fixed(score, 0)}</span>
@@ -105,7 +110,12 @@ function Sessions({ sessions, shown, chosen: open }: { sessions: readonly Sessio
                 </span>
               </span>
             </Link>
-            {bot === null ? (
+            {ongoing ? (
+              <span className="flex items-center gap-1.5 px-4 text-xs whitespace-nowrap">
+                <span aria-hidden="true" className="size-2 rounded-full bg-tracer" />
+                en cours
+              </span>
+            ) : bot === null ? (
               <label className="flex cursor-pointer flex-col items-center gap-0.5 self-stretch px-4 py-2 text-xs">
                 <input
                   type="checkbox"
@@ -187,7 +197,7 @@ function Verdict({ report: { session } }: { report: BehaviorReport }) {
   const navigate = useNavigate();
   const remove = useDeleteSession();
   const names = useBenchNames();
-  const { id, startedAt, seconds, stage, weapon, shots, hits, score } = session;
+  const { id, startedAt, seconds, stage, weapon, shots, hits, score, ongoing, inReference } = session;
   return (
     <header className="border-b border-line pt-5 pb-5">
       <Link to="/comportement" className="mb-1 inline-flex items-center gap-1 text-sm text-ink-2 hover:text-ink max-sm:min-h-11 md:hidden">
@@ -216,10 +226,14 @@ function Verdict({ report: { session } }: { report: BehaviorReport }) {
             </div>
           )}
         </div>
-        <ConfirmButton look="quiet" small icon="trash" confirm="Supprimer pour de bon ?" onConfirm={() => remove.mutate(id, { onSuccess: () => navigate("/comportement") })}>
-          Supprimer
-        </ConfirmButton>
+        {inReference && <p className="max-w-[15rem] text-right text-sm text-ink-3 max-sm:max-w-none max-sm:text-left">Décoche-la de la référence humaine si tu veux la supprimer.</p>}
+        {!ongoing && !inReference && (
+          <ConfirmButton look="quiet" small icon="trash" confirm="Supprimer pour de bon ?" onConfirm={() => remove.mutate(id, { onSuccess: () => navigate("/comportement") })}>
+            Supprimer
+          </ConfirmButton>
+        )}
       </div>
+      {ongoing && <Notice className="mt-3">Cette partie s’enregistre encore : tout ce qui est écrit ici change à mesure qu’on joue.</Notice>}
       {remove.error && <Notice error>{remove.error.message}</Notice>}
     </header>
   );

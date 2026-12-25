@@ -10,7 +10,7 @@ use aimlabs_lab::{Bytes, Game, Reply, VisionFrame, network_addresses};
 pub struct Desk {
     server: Arc<Server>,
     requests: Mutex<Vec<(GameCommand, Reply)>>,
-    /// L'état du jeu, sans le programme de visée : on le demande au pont au moment de répondre.
+    /// L'état du jeu, sans le bot : on le demande au pont au moment de répondre.
     state: Mutex<Arc<Published>>,
 }
 
@@ -19,7 +19,7 @@ pub struct Desk {
 pub struct Published {
     pub snapshot: GameSnapshot,
     pub armed: bool,
-    /// Commandes du programme que les règles ont refusées.
+    /// Commandes du bot que les règles ont refusées.
     pub refused: u32,
 }
 

@@ -72,6 +72,14 @@ export const PROGRAMS: FakeProgram[] = [
   { program: program("brouillon", "Brouillon", "Mon essai en cours."), region: 384, think: 2, params: [], broken: true },
 ];
 
+/** Un réglage et sa valeur, en clair, comme les écrit le jeu (`ParamSpec::told`). */
+export function told({ label, kind }: ParamSpec, value: ParamValue): string {
+  const number = (text: number) => String(text).replace(".", ",");
+  if (typeof value === "boolean") return `${label} : ${value ? "oui" : "non"}`;
+  if (typeof value === "number") return `${label} : ${number(value)}${kind.type === "slider" && kind.unit ? `\u00a0${kind.unit}` : ""}`;
+  return `${label} : ${(kind.type === "choice" && kind.options.find((option) => option.value === value)?.label) || value}`;
+}
+
 export function defaults(params: readonly ParamSpec[]): Record<string, ParamValue> {
   return Object.fromEntries(params.map((param) => [param.id, param.default]));
 }
@@ -109,6 +117,13 @@ export function buildLines(id: string, broken: boolean): LogLine[] {
     error("error: could not compile `brouillon` (bin \"brouillon\") due to 2 previous errors"),
   ];
 }
+
+/** Ce qu'écrit l'entraînement : il se compile, il se prépare, il apprend. */
+export const TRAINING_LINES = {
+  build: [error("   Compiling cubecl-cuda v0.7.0"), error("   Compiling burn-cuda v0.19.1"), error("   Compiling burn-fusion v0.19.1"), error("   Compiling aimlabs-training v0.1.0 (/home/antoine/aimlabs/crates/training)")],
+  prepare: [output("29 personnages, 22 armes et 41 décors chargés"), output("compile les calculs pour cette carte, une seule fois : quelques minutes")],
+  failed: "L'entraînement s'est arrêté (code 101).\nthread 'main' panicked at crates/detector/src/train/trainer.rs:214:22:\nCUDA out of memory: 1.21 GiB demandés, 0.83 GiB libres",
+};
 
 /** Un programme qui panique, et ce que le labo en dit. */
 export function crashLines(id: string, name: string): LogLine[] {

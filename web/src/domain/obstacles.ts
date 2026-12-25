@@ -36,8 +36,8 @@ export function objections(bench: BenchConfig, rules: Rules, player: "bot" | "hu
   const fire = bot && asksToFire(bench) && switchedOff("fire", bot);
   const aim = bot && bench.kind === "aim" && switchedOff("aim", bot);
   return [
-    !rules.fire && asksToFire(bench) && { text: "Le bot n’a pas le droit de tirer : rien ne pourra réussir.", fix: { rules: { fire: true }, label: "L’autoriser à tirer" }, blocking: true },
-    !rules.look && bench.kind === "aim" && { text: "Le bot n’a pas le droit de tourner la vue : il ne rejoindra aucune cible.", fix: { rules: { look: true }, label: "L’autoriser à viser" }, blocking: true },
+    !rules.fire && (asksToFire(bench) || bench.kind === "aim") && { text: "Le bot n’a pas le droit de tirer, et cette épreuve le lui demande.", fix: { rules: { fire: true }, label: "L’autoriser à tirer" }, blocking: true },
+    !rules.look && bench.kind === "aim" && { text: "Le bot n’a pas le droit de tourner la vue, et cette épreuve le lui demande.", fix: { rules: { look: true }, label: "L’autoriser à viser" }, blocking: true },
     fire && { text: `Son réglage « ${fire.label} » est éteint : il ne tirera pas une seule balle.`, fix: { param: fire.id, label: `Allumer « ${fire.label} »` }, blocking: false },
     aim && { text: `Son réglage « ${aim.label} » est éteint : il ne rejoindra aucune cible.`, fix: { param: aim.id, label: `Allumer « ${aim.label} »` }, blocking: false },
     rules.truth && { text: "Le jeu dit au bot où sont les cibles. Le résultat servira à le mettre au point, il n’entrera pas au classement.", fix: { rules: { truth: false }, label: "Ne plus le lui dire" }, blocking: false },

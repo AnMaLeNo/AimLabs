@@ -74,14 +74,36 @@ npm run build</pre>
     page(StatusCode::SERVICE_UNAVAILABLE, &text)
 }
 
+/// Ce qu'une autre machine a donné en guise de code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Given {
+    Nothing,
+    Wrong,
+    /// Il était bon, et ne l'est plus.
+    Outdated,
+}
+
 /// Un formulaire sans adresse revient ici même, le code dans l'adresse : c'est la même entrée que le lien du jeu.
-pub fn ask_for_code() -> Response {
+pub fn ask_for_code(given: Given) -> Response {
+    let (title, text) = match given {
+        Given::Nothing => {
+            ("Il faut un code", "Le jeu l'affiche dans ses réglages, avec l'adresse à ouvrir depuis une autre machine.")
+        }
+        Given::Wrong => {
+            ("Ce code n'est pas le bon", "Recopie celui que le jeu affiche dans ses réglages, à la fin de l'adresse.")
+        }
+        Given::Outdated => {
+            ("Le code a changé", "Entre le nouveau : le jeu l'affiche dans ses réglages, à la fin de l'adresse.")
+        }
+    };
     page(
         StatusCode::UNAUTHORIZED,
-        r#"<h1>Il faut un code</h1>
-<p>Le jeu l'affiche dans ses réglages, avec l'adresse à ouvrir depuis une autre machine.</p>
+        &format!(
+            r#"<h1>{title}</h1>
+<p>{text}</p>
 <form><input name="code" autofocus autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Code">
-<button>Ouvrir</button></form>"#,
+<button>Ouvrir</button></form>"#
+        ),
     )
 }
 

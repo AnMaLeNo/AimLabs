@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { Link, NavLink, useLocation } from "react-router";
 
-import { useBenchRunning, useCommand, useLab, useLive, useResting } from "../api/hooks";
-import type { RunSummary } from "../api/types";
+import { useBenchRunning, useCommand, useLab, useLive, useLocked } from "../api/hooks";
+import type { RunSummary, StoppedBench } from "../api/types";
 import { BENCH_TEXTS, headlineText, playerName } from "../domain/bench";
 import { clock, fixed, ms, percent } from "../domain/format";
+import { stopRemark } from "../domain/ranking";
 import { Button, ConfirmButton } from "../ui/Button";
 import { cx } from "../ui/classes";
 import { Icon } from "../ui/icons";
@@ -51,6 +52,7 @@ export function TopBar() {
           {happening?.kind === "lost" && <p className="px-3 text-right text-sm leading-tight text-balance text-ink">Le labo ne répond plus : ce qui s’affiche date de la coupure.</p>}
           {happening?.kind === "bench" && <RunningBench />}
           {happening?.kind === "result" && <Saved {...happening} />}
+          {happening?.kind === "stopped" && <Stopped {...happening} />}
         </div>
         <GameState crowded={happening !== null} />
         <Hand />
@@ -59,20 +61,31 @@ export function TopBar() {
   );
 }
 
-type Happening = { kind: "lost" } | { kind: "bench" } | { kind: "result"; run: RunSummary; onDismiss(): void };
+type Happening =
+  | { kind: "lost" }
+  | { kind: "bench" }
+  | { kind: "result"; run: RunSummary; onDismiss(): void }
+  | { kind: "stopped"; bench: StoppedBench; onDismiss(): void };
 
 /** Ce qui se passe en ce moment et qui vaut pour toutes les pages : une coupure, une épreuve, un nouveau résultat. */
 function useHappening(): Happening | null {
   const lost = useLive(({ connection, ready }) => connection === "lost" && ready);
+  const locked = useLocked() !== null;
   const running = useBenchRunning();
   const run = useLive((state) => state.lastRun);
+  // Une épreuve arrêtée avant d'avoir rien mesuré n'a pas de résultat pour le dire. Arrêtée exprès, il n'y a rien à dire.
+  const stopped = useLive(({ snapshot }) => (snapshot?.stopped?.run === null && snapshot.stopped.why.kind !== "stopped" ? snapshot.stopped : null));
   const { pathname } = useLocation();
-  const [seen, setSeen] = useState<string | null>(null);
-  // L'avoir ouvert, c'est l'avoir vu.
-  if (run && run.id !== seen && pathname === `/resultats/${run.id}`) setSeen(run.id);
+  const [seenRun, setSeenRun] = useState<string | null>(null);
+  const [seenStop, setSeenStop] = useState<number | null>(null);
+  // L'avoir ouvert, c'est l'avoir vu ; la page des épreuves dit elle-même pourquoi la dernière s'est arrêtée.
+  if (run && run.id !== seenRun && pathname === `/resultats/${run.id}`) setSeenRun(run.id);
+  if (stopped && stopped.at !== seenStop && pathname === "/epreuves") setSeenStop(stopped.at);
+  if (locked) return null;
   if (lost) return { kind: "lost" };
   if (running) return pathname === "/epreuves" ? null : { kind: "bench" };
-  return run && run.id !== seen ? { kind: "result", run, onDismiss: () => setSeen(run.id) } : null;
+  if (stopped && stopped.at !== seenStop) return { kind: "stopped", bench: stopped, onDismiss: () => setSeenStop(stopped.at) };
+  return run && run.id !== seenRun ? { kind: "result", run, onDismiss: () => setSeenRun(run.id) } : null;
 }
 
 const EVENT = "tabular flex min-h-[1.86rem] min-w-0 items-center gap-[0.45em] rounded-sm border border-horizon px-2 text-sm text-ink hover:bg-sky-lift max-sm:min-h-10";
@@ -104,11 +117,25 @@ function Saved({ run, onDismiss }: { run: RunSummary; onDismiss(): void }) {
     <>
       <Link to={`/resultats/${run.id}`} title={`Voir le résultat : ${playerName(run.player)}`} className={EVENT}>
         <span className="truncate">
-          <strong className="font-[620]">{BENCH_TEXTS[run.bench.kind].short}</strong> : {run.interrupted ? "résultat partiel" : headlineText(run.headline)}
+          <strong className="font-[620]">{BENCH_TEXTS[run.bench.kind].short}</strong> : {run.interrupted ? `partiel, ${stopRemark(run.interrupted)}` : headlineText(run.headline)}
         </span>
         <Icon name="right" className="shrink-0" />
       </Link>
       <Button look="quiet" small icon="cross" aria-label="Ne plus afficher ce résultat" onClick={onDismiss} className="px-1 text-sky-ink" />
+    </>
+  );
+}
+
+function Stopped({ bench: { bench, why }, onDismiss }: { bench: StoppedBench; onDismiss(): void }) {
+  return (
+    <>
+      <Link to="/epreuves" title="Voir pourquoi" className={EVENT}>
+        <span className="truncate">
+          <strong className="font-[620]">{BENCH_TEXTS[bench.kind].short}</strong> : arrêt, {stopRemark(why)}
+        </span>
+        <Icon name="right" className="shrink-0" />
+      </Link>
+      <Button look="quiet" small icon="cross" aria-label="Ne plus afficher cet arrêt" onClick={onDismiss} className="px-1 text-sky-ink" />
     </>
   );
 }
@@ -128,7 +155,7 @@ function State({ children }: { children: string }) {
 /** Ce qu'on veut savoir d'un coup d'œil, de n'importe quelle page. `crowded` : autre chose prend de la place, le moins utile s'efface. */
 function Pulse({ crowded }: { crowded: boolean }) {
   const fps = useLive(({ snapshot }) => Math.round(snapshot?.fps ?? 0));
-  const resting = useResting();
+  const resting = useLive(({ snapshot }) => snapshot?.resting ?? false);
   const bot = useLive(({ snapshot }) => snapshot?.bot?.name ?? null);
   const armed = useLive(({ snapshot }) => snapshot?.bot?.armed ?? false);
   const total = useLive(({ snapshot }) => (snapshot?.bot?.latency ? ms(snapshot.bot.latency.total) : null));
@@ -145,7 +172,7 @@ function Pulse({ crowded }: { crowded: boolean }) {
         </div>
       )}
       {!crowded && (
-        <div className="tabular shrink-0 max-lg:hidden" title={resting ? "En pause et sans bot, le jeu se repose" : undefined}>
+        <div className="tabular shrink-0 max-lg:hidden" title={resting ? "Personne ne joue et aucun bot ne regarde : le jeu se repose" : undefined}>
           <dt className="sr-only">Images par seconde du jeu</dt>
           <dd className={resting ? "text-sky-ink" : undefined}>{resting ? "au repos" : `${fixed(fps, 0)} i/s`}</dd>
         </div>

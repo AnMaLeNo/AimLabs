@@ -81,14 +81,19 @@ function Standings({ group }: { group: BenchGroup }) {
 }
 
 /** Toute la ligne ouvre le dernier résultat, dont le point grossit ; un autre point ouvre le sien. */
-function Row({ standing: { player, runs, latest, median }, place }: { standing: Standing; place(value: number): string }) {
+function Row({ standing: { player, runs, latest, median, traits }, place }: { standing: Standing; place(value: number): string }) {
   const oracle = player.kind === "oracle";
   return (
-    <li className="group/row relative grid grid-cols-[13rem_minmax(0,1fr)_5.5rem_5.5rem] items-center gap-x-4 border-b border-line py-0.5 hover:bg-press max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-y-0 max-md:py-1.5">
+    <li className="group/row relative grid grid-cols-[16rem_minmax(0,1fr)_5.5rem_5.5rem] items-center gap-x-4 border-b border-line py-0.5 hover:bg-press max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-y-0 max-md:py-1.5">
       <p className={`truncate ${oracle ? "text-ink-2" : "font-[560]"}`}>
         <Link to={`/resultats/${latest.id}`} title={`${runs.length > 1 ? "Son dernier résultat" : "Le résultat"}, ${when(latest.startedAt)}`} className="after:absolute after:inset-0">
           {playerName(player)}
           {player.kind === "bot" && <span className="font-[440] text-ink-2"> {player.version}</span>}
+          {traits.length > 0 && (
+            <span title={traits.join(", ")} className="block truncate text-xs font-[440] text-ink-2">
+              {traits.join(", ")}
+            </span>
+          )}
         </Link>
       </p>
       <div className="relative mx-2 h-[1.75rem] max-md:order-3 max-md:col-span-2">

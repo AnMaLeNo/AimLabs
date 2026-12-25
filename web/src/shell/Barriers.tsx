@@ -30,7 +30,7 @@ export function Locked({ reason }: { reason: string }) {
   return (
     <form onSubmit={submit} className="max-w-[26rem] p-6 max-sm:p-4">
       <h1 className="text-lg">Un code protège cette interface</h1>
-      <p className="mt-1.5 text-ink-2">{reason} Il est aussi dans l’adresse que donne la page Réglages, sur la machine du jeu.</p>
+      <p className="mt-1.5 text-ink-2">{reason}</p>
       <label htmlFor={id} className="mt-4 mb-0.5 block text-xs text-ink-2">
         Code
       </label>

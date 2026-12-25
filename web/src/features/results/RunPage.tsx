@@ -6,6 +6,7 @@ import { BENCH_TEXTS, benchKey, counts, headlineOf, headlineText, playerName } f
 import { duration, plural, when } from "../../domain/format";
 import { silence } from "../../domain/obstacles";
 import { sightOf } from "../../domain/plan";
+import { whyStopped } from "../../domain/ranking";
 import { buttonClass, ConfirmButton } from "../../ui/Button";
 import { Icon } from "../../ui/icons";
 import { Empty, Notice } from "../../ui/Notice";
@@ -83,7 +84,7 @@ function Header({ run }: { run: Run }) {
         <p className="figure text-3xl">{headline.value}</p>
       </div>
       <div className="flex flex-wrap gap-2">
-        <Link className={buttonClass()} to="/epreuves" state={{ bench }}>
+        <Link className={buttonClass()} to="/epreuves" state={{ bench, player: player.kind }}>
           Repasser cette épreuve
         </Link>
         <ConfirmButton look="quiet" icon="trash" confirm="Supprimer pour de bon ?" onConfirm={() => remove.mutate(run.id, { onSuccess: () => navigate("/resultats") })}>
@@ -101,7 +102,7 @@ function Reservations({ run }: { run: Run }) {
   return (
     <div className="space-y-2 empty:hidden *:mt-3">
       {silent && <Notice>{silent}</Notice>}
-      {run.interrupted && <Notice>L’épreuve a été arrêtée avant la fin. Ce qui suit est partiel et n’entre pas au classement.</Notice>}
+      {run.interrupted && <Notice>{whyStopped(run.interrupted)} Ce qui suit est partiel et n’entre pas au classement.</Notice>}
       {run.conditions.rules.truth && run.player.kind === "bot" && (
         <Notice>Le jeu disait au bot où étaient les cibles. Ce résultat sert à le mettre au point : il ne dit pas ce qu’il vaut et n’entre pas au classement.</Notice>
       )}

@@ -4,8 +4,6 @@ import type { Span, Zone } from "../api/types";
 export type SheetMark =
   /** Une balle, et ce qu'elle a touché. */
   | { kind: "shot"; at: number; hit: Zone | null }
-  /** Le bot a dit « elle est dessous » alors qu'elle n'y était pas. */
-  | { kind: "false"; at: number }
   /** Le réticule arrive sur la cible. */
   | { kind: "reach"; at: number };
 
@@ -21,6 +19,8 @@ export interface SheetRow {
   body: readonly Span[];
   /** Quand (ou où) le bot l'a signalée, à raison. */
   seen: readonly Span[];
+  /** Quand (ou où) il l'a signalée alors que le réticule était à côté. `wrong` : assez loin pour lui être compté à tort. */
+  beside: readonly (Span & { wrong: boolean })[];
   marks: readonly SheetMark[];
   /** À droite : le chiffre à retenir. */
   note: string;

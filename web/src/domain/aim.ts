@@ -26,6 +26,7 @@ export function acquisitionRows(acquisitions: readonly Acquisition[], sight: num
         path: end === null ? null : { from: 0, to: end },
         body: [],
         seen: [],
+        beside: [],
         marks: [
           ...(reachMs === null ? [] : [{ kind: "reach" as const, at: reachMs }]),
           ...(hitMs === null ? [] : [{ kind: "shot" as const, at: hitMs, hit }]),

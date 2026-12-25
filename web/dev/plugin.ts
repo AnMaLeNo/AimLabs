@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
 import { WebSocket, WebSocketServer } from "ws";
 
-import type { BenchConfig, GameCommand, LiveMessage, ReferenceChoice, TrainingRequest } from "../src/api/types.ts";
+import type { BenchConfig, GameCommand, LiveMessage, NewBot, ReferenceChoice, TrainingRequest } from "../src/api/types.ts";
 import { FakeLab, Refused, type Scenario, SCENARIOS } from "./lab.ts";
 import { drawVision } from "./vision.ts";
 
@@ -106,12 +106,14 @@ async function answer(lab: FakeLab, request: IncomingMessage, changed: (scenario
   switch (`${method} /${first}`) {
     case "GET /lab":
       return lab.info(isEmbedded(request));
+    case "POST /lab":
+      return lab.renewCode();
     case "POST /game":
       return lab.command(body as GameCommand);
     case "POST /bench":
       return lab.plan(body as BenchConfig);
     case "POST /bots":
-      return second === "stop" ? lab.stop() : lab.start(second);
+      return second === "" ? lab.create((body as NewBot).name) : second === "stop" ? lab.stop() : lab.start(second);
     case "GET /runs":
       return second ? lab.run(second) : lab.runs();
     case "DELETE /runs":

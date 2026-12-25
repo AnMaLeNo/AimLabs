@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { CrossingPass } from "../api/types";
 import { GAME, LAB, run } from "../test/world";
-import { benchDifferences, benchKey, type Config, counts, DEFAULTS, describeBench, headlineBound, headlineOf, limitOf, lineUp, namesFrom, presetOf, sameBench, withPreset } from "./bench";
+import { benchDifferences, benchKey, type Config, counts, DEFAULTS, describeBench, headlineBound, headlineOf, headlineText, lineUp, namesFrom, presetOf, sameBench, withPreset } from "./bench";
 
 const names = namesFrom(LAB);
 const { crossing, situations, aim } = DEFAULTS;
@@ -73,18 +73,17 @@ it("une limite trouvée au bout des vitesses essayées n'est qu'une borne", () =
   expect(headlineBound(found(slowest, 12))).toBe("au plus");
 });
 
-it("sans un seul passage réussi, il n'y a pas de vitesse limite : on compte les passages", () => {
-  const pass = (success: boolean): CrossingPass => ({ speed: 3, rightwards: true, success, onTarget: [], seen: [], falseMarks: [], shots: [], firstMarkMs: null });
-  const limit = { value: 0.7, low: 0.5, high: 2.9 };
-  const played = (...passes: CrossingPass[]) => ({
+it("une vitesse limite nulle veut dire que rien n'a réussi : on compte les passages", () => {
+  const pass: CrossingPass = { speed: 3, rightwards: true, success: false, onTarget: [], seen: [], beside: [], rightMarks: 0, wrongMarks: 0, shots: [], firstMarkMs: null };
+  const played = (value: number) => ({
     bench: crossing,
-    result: { kind: "crossing" as const, series: [{ height: "chest" as const, distance: 5, limit, reach: 1.7, passes }] },
-    headline: { value: 0.7, unit: "metresPerSecond" as const },
+    result: { kind: "crossing" as const, series: [{ height: "chest" as const, distance: 5, limit: null, reach: 1.7, passes: [pass, pass] }] },
+    headline: { value, unit: "metresPerSecond" as const },
   });
-  expect(headlineOf(played(pass(false), pass(false)))).toEqual({ name: "Passages réussis", value: "0 sur 2" });
-  expect(headlineOf(played(pass(true), pass(false)))).toEqual({ name: "Vitesse limite", value: "0,7\u00a0m/s" });
-  expect(limitOf({ limit, passes: [pass(false)] })).toBeNull();
-  expect(limitOf({ limit, passes: [pass(true)] })).toBe(limit);
+  expect(headlineOf(played(0))).toEqual({ name: "Passages réussis", value: "0 sur 2" });
+  expect(headlineText({ value: 0, unit: "metresPerSecond" })).toBe("aucun réussi");
+  expect(headlineOf(played(0.7))).toEqual({ name: "Vitesse limite", value: "0,7\u00a0m/s" });
+  expect(headlineText({ value: 0, unit: "share" })).toBe("0\u00a0%");
 });
 
 describe("les réglages prêts", () => {
@@ -104,7 +103,7 @@ describe("les réglages prêts", () => {
 it("un résultat partiel, ou d'un bot qui savait où étaient les cibles, n'entre pas au classement", () => {
   const { rules } = GAME.settings;
   expect(counts(run())).toBe(true);
-  expect(counts(run({ interrupted: true }))).toBe(false);
+  expect(counts(run({ interrupted: { kind: "stopped" } }))).toBe(false);
   expect(counts(run({ rules: { ...rules, truth: true } }))).toBe(false);
   expect(counts(run({ rules: { ...rules, truth: true }, player: { kind: "human" } }))).toBe(true);
 });

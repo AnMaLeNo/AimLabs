@@ -37,7 +37,7 @@ pub use aimlabs_core::hit::Zone;
 pub use aimlabs_core::params::ParamValue;
 pub use aimlabs_core::settings::Rules;
 pub use bot::Bot;
-pub use frame::{Angles, Frame};
+pub use frame::{Angles, Frame, Viewpoint};
 pub use game::{Error, Game, Result};
 pub use server::{BotStatus, Picture, Seen, Server};
 pub use view::View;

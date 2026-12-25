@@ -25,6 +25,9 @@ export interface LiveState {
   programs: BotProgram[] | null;
   log: LogLine[];
   detector: DetectorOverview | null;
+  trainingLog: LogLine[];
+  /** Ce que le labo veut qu'on sache, où qu'on soit, tant qu'on ne l'a pas fermé. */
+  notices: readonly { id: number; text: string }[];
   /** Le dernier résultat enregistré depuis que la page est ouverte. */
   lastRun: RunSummary | null;
   /** Les essais de l'épreuve en cours, tels que la page les a vus passer. */
@@ -90,6 +93,8 @@ export class Live {
     programs: null,
     log: [],
     detector: null,
+    trainingLog: [],
+    notices: [],
     lastRun: null,
     trail: [],
     refusals: {},
@@ -103,6 +108,8 @@ export class Live {
   #socket: WebSocket | null = null;
   #retry: ReturnType<typeof setTimeout> | undefined;
   #attempts = 0;
+  /** Combien d'avis ont été donnés : le numéro du prochain. */
+  #given = 0;
   /** Des messages ont manqué depuis le dernier état du jeu : ce qui a changé entre-temps ne s'explique pas. */
   #blind = true;
 
@@ -175,7 +182,13 @@ export class Live {
         this.#publish({ programs: replaceEqualDeep(this.#state.programs, message.programs) });
         break;
       case "botLog":
-        this.#publish({ log: (message.reset ? message.lines : [...this.#state.log, ...message.lines]).slice(-LOG_LINES) });
+        this.#publish({ log: written(this.#state.log, message) });
+        break;
+      case "trainingLog":
+        this.#publish({ trainingLog: written(this.#state.trainingLog, message) });
+        break;
+      case "notice":
+        this.#publish({ notices: [...this.#state.notices, { id: this.#given++, text: message.text }] });
         break;
       case "runSaved":
         if (this.#newestRun !== null) this.#newestRun = Math.max(this.#newestRun, message.run.startedAt);
@@ -189,6 +202,11 @@ export class Live {
         this.#publish({ detector: replaceEqualDeep(this.#state.detector, message.overview) });
         break;
     }
+  }
+
+  /** Un avis lu ne revient pas. */
+  dismiss(id: number): void {
+    this.#publish({ notices: this.#state.notices.filter((notice) => notice.id !== id) });
   }
 
   /** Demande au jeu une nouvelle valeur. Pendant qu'une demande est en route, seule la dernière valeur voulue compte. */
@@ -273,6 +291,11 @@ export class Live {
     this.#state = { ...this.#state, ...change };
     for (const listener of this.#listeners) listener();
   }
+}
+
+/** Un journal et ce qui vient de s'y écrire. */
+function written(known: readonly LogLine[], { reset, lines }: { reset: boolean; lines: LogLine[] }): LogLine[] {
+  return (reset ? lines : [...known, ...lines]).slice(-LOG_LINES);
 }
 
 export function same(a: unknown, b: unknown): boolean {

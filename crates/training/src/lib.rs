@@ -34,6 +34,8 @@ pub use workshop::Workshop;
 
 /// Combien de lots ont appris les modèles livrés avec le jeu.
 pub const STEPS: u32 = 25_000;
+/// Le nombre de lignes de l'écran pour lequel la justesse d'un modèle est donnée.
+pub const LINES: u32 = 1440;
 /// Images par lot.
 const BATCH: usize = 64;
 /// Le pas d'apprentissage à son plus haut : en partant de zéro, ou d'un modèle qui sait déjà.
@@ -104,8 +106,8 @@ pub fn train(
     let files = Files::new(options);
     let mut trainer = files.begin(options)?;
     let mut workshop = Workshop::open(&options.assets, trainer.recipe().side)?;
-    let mut exam = workshop.exam(Place::Range, IN_THE_OPEN)?;
-    exam.extend(workshop.exam(Place::Arena, BEHIND_A_WALL)?);
+    let mut exam = workshop.exam(Place::Range, LINES, IN_THE_OPEN)?;
+    exam.extend(workshop.exam(Place::Arena, LINES, BEHIND_A_WALL)?);
 
     let (tutor, steps) = (trainer.tutor(), trainer.next_step().unwrap_or(options.steps)..options.steps);
     let (sender, lessons) = sync_channel(AHEAD);

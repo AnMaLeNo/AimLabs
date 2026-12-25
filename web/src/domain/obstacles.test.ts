@@ -41,7 +41,7 @@ describe("ce qui gâcherait une épreuve est dit avant", () => {
 
 describe("une épreuve sans une seule balle", () => {
   const bot = (values: { aim: boolean; fire: boolean }): RunPlayer => ({ kind: "bot", name: "Débutant", version: "0.1.0", remote: false, ...set(values) });
-  const passes = (shots: number) => [{ speed: 3, rightwards: true, success: false, onTarget: [], seen: [], falseMarks: [], shots: Array.from({ length: shots }, () => ({ at: 0, delayMs: 5, hit: null })), firstMarkMs: null }];
+  const passes = (shots: number) => [{ speed: 3, rightwards: true, success: false, onTarget: [], seen: [], beside: [], rightMarks: 0, wrongMarks: 0, shots: Array.from({ length: shots }, () => ({ at: 0, delayMs: 5, hit: null })), firstMarkMs: null }];
   const crossed = (shots: number) => ({ kind: "crossing" as const, series: [{ height: "chest" as const, distance: 5, limit: null, reach: 1.7, passes: passes(shots) }] });
 
   it("vient de son réglage éteint, s'il l'était", () => {

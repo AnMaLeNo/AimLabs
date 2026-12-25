@@ -29,11 +29,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         sink: 0.0,
         since_hit: None,
     };
-    let wall = Wall { center: Vec3::new(0.0, 2.6, -11.0), size: Vec3::new(3.0, 2.2, 0.3) };
+    // Un mur de l'arène, dont ne dépasse qu'un bras.
+    let wall = Wall { center: Vec3::new(-0.6, 1.3, -11.0), size: Vec3::new(3.0, 2.6, 0.3) };
     let scenes = [
         ("pres", vec![person("jett", 0.1, 5.0, 0.4)], vec![]),
         ("loin", vec![person("sage", -0.2, 58.0, -0.3)], vec![]),
-        ("cache", vec![person("brimstone", 0.2, 12.0, 0.2)], vec![wall]),
+        ("cache", vec![person("brimstone", 0.65, 12.0, 0.2)], vec![wall]),
         ("deux", vec![person("reyna", 0.0, 9.0, 0.1), person("cypher", 0.45, 10.0, -0.2)], vec![]),
     ];
     let eye = Vec3::new(0.0, 1.65, 0.0);
@@ -48,9 +49,12 @@ fn main() -> Result<(), Box<dyn Error>> {
             let pixels = (0..image.zones.len()).filter(|pixel| image.at(*pixel) == Some((Zone::Head, number)));
             let places: Vec<[f32; 2]> =
                 pixels.map(|pixel| [pixel % SIDE as usize, pixel / SIDE as usize].map(|at| at as f32 + 0.5)).collect();
-            let count = places.len() as f32;
-            let [x, y] = [0, 1].map(|axis| places.iter().map(|place| place[axis]).sum::<f32>() / count);
-            println!("{name}, {} : une tête de {count} pixels, en [{x:.1}, {y:.1}]", figure.agent);
+            if places.is_empty() {
+                println!("{name}, {} : la tête est cachée", figure.agent);
+                continue;
+            }
+            let [x, y] = [0, 1].map(|axis| places.iter().map(|place| place[axis]).sum::<f32>() / places.len() as f32);
+            println!("{name}, {} : une tête de {} pixels, en [{x:.1}, {y:.1}]", figure.agent, places.len());
         }
         let picture = RgbImage::from_raw(SIDE, SIDE, image.rgb).ok_or("une image d'une autre taille")?;
         picture.save(format!("{PICTURES}/{name}.png"))?;

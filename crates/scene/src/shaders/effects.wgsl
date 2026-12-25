@@ -36,7 +36,7 @@ fn sprite_vertex(@builtin(vertex_index) index: u32, @builtin(instance_index) ins
         world = point + across * corner.x * max(sprite.size, 0.0006 * distance(point, view.eye));
     } else if (sprite.kind == BLAZE) {
         let turn = mat2x2f(cos(sprite.end.x), sin(sprite.end.x), -sin(sprite.end.x), cos(sprite.end.x)) * corner;
-        world = sprite.start + (normalize(view.right) * turn.x + normalize(view.up) * turn.y) * sprite.size;
+        world = sprite.start + (normalize(view.across) * turn.x - normalize(view.down) * turn.y) * sprite.size;
     } else {
         let normal = sprite.end;
         let along = normalize(cross(normal, select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(normal.y) > 0.9)));

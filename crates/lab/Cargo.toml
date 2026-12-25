@@ -1,6 +1,6 @@
 [package]
 name = "aimlabs-lab"
-description = "Le labo : l'interface web du jeu, les programmes de visée qu'il lance, les résultats qu'il garde."
+description = "Le labo : l'interface web du jeu, les bots qu'il lance, les résultats qu'il garde."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,6 +13,8 @@ aimlabs-detector = { path = "../detector", default-features = false }
 anstream = { version = "1", default-features = false }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio", "ws"] }
 getrandom = "0.4"
+hyper = { version = "1", default-features = false, features = ["http1", "server"] }
+hyper-util = { version = "0.1", default-features = false, features = ["service", "tokio"] }
 if-addrs = "0.16"
 jpeg-encoder = { version = "0.7", features = ["simd"] }
 rust-embed = { version = "8.14", features = ["mime-guess"] }

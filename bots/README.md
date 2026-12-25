@@ -1,14 +1,27 @@
-# Les programmes de visée
+# Les bots
 
-Un programme de visée (un *bot*) reçoit les images du jeu et lui répond par des décisions : tourner la vue, tirer. Chacun a son dossier ici ; le labo les y trouve et sait les lancer.
+Un *bot*, ou programme de visée, reçoit les images du jeu et lui répond par des décisions : tourner la vue, tirer. Chacun a son dossier ici ; le labo les y trouve et sait les lancer.
 
 | Dossier | Ce qu'il fait |
 |---|---|
 | `debutant/` | Trouve les têtes sans réseau de neurones, vise ou tire. **C'est l'exemple à lire en premier** |
+| `tireur/` | Ne touche jamais la vue : il tire à l'instant où le réticule passe au milieu de la cible, que ce soit ta main ou elle qui bouge |
+| `viseur/` | Amène le réticule sur la cible la plus proche et l'y garde, même quand elle change de sens ; il tire si tu le lui permets |
+
+Les deux derniers voient avec le détecteur du dépôt. Leur décision tient dans un seul fichier, `trigger.rs` et `aim.rs`, séparé de la connexion au jeu : c'est ce qui permet de l'essayer sans lui.
 
 ## En écrire un
 
-`cargo run --release -- new-bot mon-bot` copie `debutant/` sous ce nom. Il ne reste qu'à réécrire `src/main.rs`, et la phrase de `bot.toml` qui le décrit. Le squelette :
+`cargo run --release -- new-bot mon-bot`, ou l'interface, copie `debutant/` sous ce nom. Il ne reste qu'à réécrire `src/main.rs`, et la phrase de `bot.toml` qui le décrit. Quand tu le changes, augmente la version de son `Cargo.toml` : l'interface classe chaque version à part, et tu verras si tu progresses.
+
+**Avec un réseau de neurones**, inspire-toi de `viseur/`. Le crate `aimlabs-tracking` fait ce que ces programmes ont en commun :
+
+* `Eye` regarde une image avec le détecteur et le modèle choisi dans l'interface ;
+* `People` reconnaît les gens d'une image à l'autre. Pour chacun, `zone(part, time)` dit où sera sa tête ou son corps à cet instant, et `zone.miss(aim)` à combien du milieu on passe en regardant là ;
+* `Path` mesure une trajectoire, celle de la main du joueur par exemple ;
+* `rehearsal` joue une épreuve entière en temps simulé, avec les retards d'un vrai programme et un œil calculé. C'est de loin la façon la plus rapide de mettre au point une décision : `cargo test --release -p tireur -- --ignored --nocapture` donne en quelques secondes ce que vaut un changement, sans carte graphique.
+
+**Sans**, le squelette suffit :
 
 ```rust
 use aimlabs_bridge::{Bot, Result, Vision};
@@ -49,30 +62,32 @@ run = ["cargo", "run", "--release", "--quiet", "-p", "tireur"]
 
 ## Le lancer
 
-Du labo : la liste des programmes, bouton Lancer. D'un terminal :
+De l'interface : la liste des bots, bouton Lancer. Il se compile d'abord, et le journal montre ce que dit cargo. D'un terminal :
 
 ```sh
 cargo run --release -p debutant                          # le jeu est sur cette machine
 cargo run --release -p debutant -- --game 192.168.1.181  # ou ailleurs (port 7777 si on ne le dit pas)
+cargo run --release -p debutant -- --help                # ses options, et ce qu'on peut y régler
 ```
 
-Sans `--game`, le programme regarde la variable `AIMLABS_GAME`, puis cette machine. Il attend le jeu s'il n'est pas lancé et se reconnecte s'il redémarre.
+Sans `--game`, le bot regarde la variable `AIMLABS_GAME`, puis cette machine. Il attend le jeu s'il n'est pas lancé et se reconnecte s'il redémarre.
 
 **D'une autre machine**, avec le dépôt et Rust sur celle-ci :
 
-1. dans les réglages du jeu, permets les programmes d'une autre machine : l'interface montre alors l'adresse à donner à `--game` ;
-2. sur un Mac, l'app qui lance le programme (le Terminal) doit avoir droit au réseau local : Réglages Système, Confidentialité et sécurité, Réseau local. Sans ce droit, le jeu paraît injoignable alors que tout le reste marche.
+1. dans les réglages du jeu, permets les bots d'une autre machine : l'interface montre alors l'adresse à donner à `--game` ;
+2. sur un Mac, l'app qui lance le bot (le Terminal) doit avoir droit au réseau local : Réglages Système, Confidentialité et sécurité, Réseau local. Sans ce droit, le jeu paraît injoignable alors que tout le reste marche.
 
-Les images voyagent alors compressées, mais sans perte : le programme voit exactement les mêmes pixels.
+Les images voyagent alors compressées, mais sans perte : le bot voit exactement les mêmes pixels.
 
 ## Dans un autre langage
 
-Le pont est une connexion TCP et une vingtaine de messages, décrits dans [`crates/bridge/src/wire.rs`](../crates/bridge/src/wire.rs). Un programme complet en Python, sans rien installer : il tire quand le pixel sous le réticule est rouge.
+Le pont est une connexion TCP et quelques messages, décrits dans [`crates/bridge/src/wire.rs`](../crates/bridge/src/wire.rs). Un bot complet en Python, sans rien installer : il tire quand le pixel sous le réticule est rouge. Enregistre-le sous `bots/python.py` :
 
 ```python
-import json, socket, struct
+import json, os, socket, struct
 
-game = socket.create_connection(("127.0.0.1", 7777))
+host, port = os.environ.get("AIMLABS_GAME", "127.0.0.1:7777").split(":")   # le labo dit où est le jeu
+game = socket.create_connection((host, int(port)))
 game.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
 
 def send(kind, body=b""):
@@ -88,7 +103,7 @@ def read(count):
     return bytes(data)
 
 send(1, json.dumps({                                              # Hello
-    "protocol": 1, "name": "Python", "version": "1", "host": socket.gethostname(), "params": [],
+    "protocol": 2, "name": "Python", "version": "1", "host": socket.gethostname(), "params": [],
     "vision": {"region": [64, 64], "image": [0, 0], "encoding": "raw", "maxRate": 0},
 }).encode())
 
@@ -109,5 +124,15 @@ while True:
     elif kind == 20:                                              # Goodbye
         raise SystemExit(json.loads(body))
 ```
+
+Pour que le labo le montre et le lance, décris-le dans `bots/python.toml`, à côté :
+
+```toml
+name = "Python"
+description = "Tire quand le pixel sous le réticule est rouge."
+run = ["python3", "bots/python.py"]
+```
+
+**Pas de dossier pour lui dans `bots/`** : cargo prend chacun de ces dossiers pour un programme en Rust, et s'il en trouve un sans `Cargo.toml`, il ne compile plus rien, ni les autres bots ni le jeu. Le labo le dit quand cela arrive. Un programme en plusieurs fichiers se range donc où tu veux ailleurs, et `run` le lance de là.
 
 À travers le réseau, demande `"encoding": "qoi"` : l'image arrive en bandes, chacune un fichier [QOI](https://qoiformat.org), que presque tous les langages savent lire. En brut, un carré de 384 pixels ne tient pas à 500 images par seconde sur un réseau à 1 Gb/s.

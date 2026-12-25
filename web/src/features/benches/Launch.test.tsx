@@ -1,5 +1,6 @@
-import { act, cleanup, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { expect, it } from "vitest";
 
 import { RequestError } from "../../api/http";
@@ -7,21 +8,27 @@ import type { BenchConfig, GameSnapshot } from "../../api/types";
 import { DEFAULTS } from "../../domain/bench";
 import { BOT, fakeLive, GAME, LAB, run, serve, show } from "../../test/world";
 import { Launch } from "./Launch";
+import type { Aimer } from "./useDraft";
 
 function open(snapshot: GameSnapshot | null, bench: BenchConfig = DEFAULTS.crossing, plan: unknown = { trials: 96, seconds: 176 }) {
   const asked = serve({ "GET /api/lab": LAB, "POST /api/bench/plan": plan, "GET /api/runs": [run({ id: "x" }), run({ id: "y", bench: { ...DEFAULTS.crossing, weapon: "vandal" }, headline: { value: 99, unit: "metresPerSecond" } })], "POST /api/game": null });
   const world = fakeLive();
-  show(<Launch bench={bench} onStarted={() => {}} />, world.live);
+  show(<Prepared bench={bench} />, world.live);
   act(() => world.say(snapshot));
   return { ...world, asked, user: userEvent.setup() };
+}
+
+function Prepared({ bench }: { bench: BenchConfig }) {
+  const [aimer, setAimer] = useState<Aimer>("bot");
+  return <Launch bench={bench} aimer={aimer} onAimer={setAimer} onStarted={() => {}} />;
 }
 
 it("lance l'épreuve telle qu'elle est préparée, ou la fait passer au jeu", async () => {
   const { asked, user } = open({ ...GAME, bot: BOT });
   await user.click(screen.getByRole("button", { name: "Lancer l’épreuve" }));
-  await waitFor(() => expect(asked.at(-1)?.body).toEqual({ do: "startBench", with: { bench: DEFAULTS.crossing, oracle: false } }));
+  await waitFor(() => expect(asked.at(-1)?.body).toEqual({ do: "startBench", with: { bench: DEFAULTS.crossing, player: "bot" } }));
   await user.click(screen.getByRole("button", { name: "Mesurer le plafond" }));
-  await waitFor(() => expect(asked.at(-1)?.body).toEqual({ do: "startBench", with: { bench: DEFAULTS.crossing, oracle: true } }));
+  await waitFor(() => expect(asked.at(-1)?.body).toEqual({ do: "startBench", with: { bench: DEFAULTS.crossing, player: "oracle" } }));
 });
 
 it("dit combien d'essais elle demande et combien de temps, d'après le jeu", async () => {
@@ -38,13 +45,33 @@ it("ne lance pas ce que le jeu ne peut pas jouer, et montre sa phrase", async ()
   expect(screen.getByRole("button", { name: "Mesurer le plafond" })).toBeDisabled();
 });
 
-it("dit qui passera l'épreuve : un bot tire sans viser, une personne vise", () => {
+it("tirer sans viser est l'affaire d'un bot : on ne choisit pas, et s'il n'est pas là on l'attend", () => {
   open(GAME);
+  expect(screen.queryByRole("radio", { name: "Toi, à la souris" })).not.toBeInTheDocument();
   expect(screen.getByText("Le premier bot qui se connecte")).toBeVisible();
   expect(screen.getByText(/Aucun bot n’est connecté/)).toBeVisible();
-  cleanup();
-  open(GAME, DEFAULTS.aim);
-  expect(screen.getByText("Toi, à la souris")).toBeVisible();
+});
+
+it("viser, on choisit qui : un bot qui part ne met pas la personne à sa place", async () => {
+  const { asked, say, user } = open({ ...GAME, bot: BOT }, DEFAULTS.aim);
+  const launched = async (player: string) => {
+    await user.click(screen.getByRole("button", { name: "Lancer l’épreuve" }));
+    await waitFor(() => expect(asked.at(-1)?.body).toEqual({ do: "startBench", with: { bench: DEFAULTS.aim, player } }));
+  };
+  act(() => say(GAME));
+  await launched("bot");
+  act(() => say({ ...GAME, bot: BOT }));
+  await user.click(screen.getByRole("radio", { name: "Toi, à la souris" }));
+  await launched("human");
+});
+
+it("dit pourquoi la dernière épreuve s'est arrêtée toute seule, et mène à ce qu'elle a mesuré", () => {
+  const stopped = { at: 1, bench: DEFAULTS.crossing, player: "bot", why: { kind: "botLeft", name: "Tireur" }, run: "partiel" } as const;
+  const { say } = open({ ...GAME, stopped });
+  expect(screen.getByText(/« Tireur » s’est déconnecté/)).toBeVisible();
+  expect(screen.getByRole("link", { name: "Voir ce qu’elle a mesuré" })).toHaveAttribute("href", "/resultats/partiel");
+  act(() => say({ ...GAME, stopped: { ...stopped, why: { kind: "stopped" } } }));
+  expect(screen.queryByRole("link", { name: "Voir ce qu’elle a mesuré" })).not.toBeInTheDocument();
 });
 
 it("ne lance rien quand rien ne pourrait réussir, et propose d'y remédier", async () => {

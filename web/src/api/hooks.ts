@@ -5,7 +5,7 @@ import { benchKey } from "../domain/bench";
 import { request, RequestError } from "./http";
 import type { Live, LiveState, News } from "./live";
 import type { Section } from "./sections";
-import type { BehaviorReport, BenchConfig, BenchPlan, GameCommand, LabInfo, Reference, ReferenceChoice, Run, RunSummary, SessionSummary, TrainingRequest } from "./types";
+import type { BehaviorReport, BenchConfig, BenchPlan, GameCommand, LabInfo, NewBot, Reference, ReferenceChoice, Run, RunSummary, SessionSummary, TrainingRequest } from "./types";
 
 // ------------------------------------------------------------------------------------------------ le direct
 
@@ -29,11 +29,6 @@ export function useLive<T>(select: (state: LiveState) => T): T {
 /** Pendant une épreuve, le terrain, l'arme, les règles et les paramètres du bot sont figés : le jeu refuse d'y toucher. */
 export function useBenchRunning(): boolean {
   return useLive(({ snapshot }) => snapshot?.bench != null);
-}
-
-/** Personne ne joue et aucun bot ne regarde : le jeu se repose, et sa cadence ne dit rien de ce dont il est capable. */
-export function useResting(): boolean {
-  return useLive(({ snapshot }) => snapshot !== null && !snapshot.playing && snapshot.bot === null && snapshot.bench === null);
 }
 
 export interface Setting<T> {
@@ -74,6 +69,10 @@ export function useStartBot() {
   return useRequest({ mutationFn: (id: string) => request<void>("POST", `/api/bots/${encodeURIComponent(id)}/start`) });
 }
 
+export function useCreateBot() {
+  return useRequest({ mutationFn: (bot: NewBot) => request<void>("POST", "/api/bots", bot) });
+}
+
 export function useStopBot() {
   return useRequest({ mutationFn: () => request<void>("POST", "/api/bots/stop") });
 }
@@ -92,7 +91,12 @@ export function useDeleteModel() {
 
 // ------------------------------------------------------------------------------------------------ le labo
 
-const labQuery = { queryKey: ["lab"], queryFn: () => request<LabInfo>("GET", "/api/lab"), staleTime: Infinity };
+const labQuery = {
+  queryKey: ["lab"],
+  queryFn: () => request<LabInfo>("GET", "/api/lab"),
+  staleTime: Infinity,
+  retry: (count: number, failure: Error) => count < 1 && refusalOf(failure, 401) === null,
+};
 
 /** Ce que le labo dit de lui-même : au chargement, puis par le direct quand ses adresses changent. */
 export function useLab(): LabInfo | undefined {
@@ -100,10 +104,22 @@ export function useLab(): LabInfo | undefined {
   return useLive(({ lab }) => lab) ?? data;
 }
 
-/** Pourquoi il refuse d'ouvrir l'interface à ce navigateur. Le direct ne peut pas le dire : la demande, si. */
+/**
+ * Pourquoi il refuse d'ouvrir l'interface à ce navigateur. Quand le code change, le direct se ferme sans pouvoir le dire :
+ * chaque fois qu'il ne se rouvre pas, on le demande.
+ */
 export function useLocked(): string | null {
-  const { error } = useQuery(labQuery);
+  const { error, refetch } = useQuery(labQuery);
+  const retryAt = useLive((state) => state.retryAt);
+  useEffect(() => {
+    if (retryAt !== null) void refetch();
+  }, [retryAt, refetch]);
   return refusalOf(error, 401);
+}
+
+/** Un nouveau code pour les autres machines : elles sortent toutes, sauf celle qui le demande. */
+export function useRenewCode() {
+  return useRequest({ mutationFn: () => request<void>("POST", "/api/lab/code") });
 }
 
 /** Ce que demande une épreuve, calculé par le jeu : ses essais et sa durée, ou pourquoi elle ne peut pas se jouer. */
@@ -156,6 +172,8 @@ export function useKeptUpToDate(): void {
         queries.setQueryData<SessionSummary[]>(["sessions"], (list) => list && withSession(list, news));
         if (news.kind !== "sessionSaved") return;
         void queries.invalidateQueries({ queryKey: ["session", news.session.id] });
+        // Celle qui s'enregistre donne des nouvelles toutes les deux secondes, et ne peut pas faire partie de la référence.
+        if (news.session.ongoing) return;
         // Une autre référence en fait juger des dizaines à nouveau, une par une : une lecture en cours les vaut toutes.
         void queries.invalidateQueries({ queryKey: ["reference"] }, { cancelRefetch: false });
       }),

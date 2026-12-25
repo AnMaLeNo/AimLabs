@@ -1,13 +1,17 @@
 import { useState } from "react";
 import { useLocation } from "react-router";
 
-import type { BenchConfig } from "../../api/types";
+import type { BenchConfig, BenchPlayer } from "../../api/types";
 import { BENCH_KINDS, type BenchKind, canonical, type Config, DEFAULTS } from "../../domain/bench";
 
 const STORED = "aimlabs.epreuves";
 
+/** Qui peut viser : un bot, ou la personne. Tirer sans viser est l'affaire d'un bot. */
+export type Aimer = Exclude<BenchPlayer, "oracle">;
+
 interface Drafts {
   kind: BenchKind;
+  aimer: Aimer;
   benches: { [K in BenchKind]: Config<K> };
 }
 
@@ -21,6 +25,7 @@ function stored(): Drafts {
   }
   return {
     kind: BENCH_KINDS.find((kind) => kind === known.kind) ?? "crossing",
+    aimer: known.aimer === "human" ? "human" : "bot",
     benches: {
       crossing: { ...DEFAULTS.crossing, ...known.benches?.crossing },
       situations: { ...DEFAULTS.situations, ...known.benches?.situations },
@@ -30,13 +35,17 @@ function stored(): Drafts {
 }
 
 function withBench(drafts: Drafts, bench: BenchConfig): Drafts {
-  return { kind: bench.kind, benches: { ...drafts.benches, [bench.kind]: canonical(bench) } };
+  return { ...drafts, kind: bench.kind, benches: { ...drafts.benches, [bench.kind]: canonical(bench) } };
 }
 
-/** L'épreuve qu'on prépare. Une autre page peut en proposer une (« Repasser cette épreuve ») : elle prend sa place. */
+/** L'épreuve qu'on prépare. Une autre page peut en proposer une (« Repasser cette épreuve ») : elle prend sa place, et qui l'avait passée aussi. */
 export function useDraft() {
-  const { state } = useLocation() as { state: { bench?: BenchConfig } | null };
-  const [drafts, setDrafts] = useState(() => (state?.bench ? withBench(stored(), state.bench) : stored()));
+  const { state } = useLocation() as { state: { bench?: BenchConfig; player?: BenchPlayer } | null };
+  const [drafts, setDrafts] = useState(() => {
+    const known = stored();
+    const aimer = state?.player === "human" || state?.player === "bot" ? state.player : known.aimer;
+    return state?.bench ? withBench({ ...known, aimer }, state.bench) : known;
+  });
 
   function keep(next: Drafts) {
     setDrafts(next);
@@ -47,5 +56,7 @@ export function useDraft() {
     bench: drafts.benches[drafts.kind] as BenchConfig,
     setBench: (bench: BenchConfig) => keep(withBench(drafts, bench)),
     setKind: (kind: BenchKind) => keep({ ...drafts, kind }),
+    aimer: drafts.aimer,
+    setAimer: (aimer: Aimer) => keep({ ...drafts, aimer }),
   };
 }
