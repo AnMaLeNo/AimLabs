@@ -34,11 +34,19 @@ fn the_fast_engine_sees_what_the_processor_sees() {
                 for (found, expected) in person.aim().into_iter().zip(expected_person.aim()) {
                     assert_close(found, expected, 0.1, &what);
                 }
-                let y = person.aim()[1];
-                let (span, expected) = (seen.row(person, y), expected.row(expected_person, y));
-                let (span, expected) = (span.unwrap(), expected.unwrap());
-                assert_close(span.left, expected.left, 0.2, &what);
-                assert_close(span.right, expected.right, 0.2, &what);
+                // Là où le réseau hésite sur plusieurs pixels de suite, un rien déplace le bord.
+                let rows = expected_person.body.y as u32..(expected_person.body.y + expected_person.body.height) as u32;
+                let same = rows.clone().filter(|y| {
+                    let y = *y as f32;
+                    match (seen.row(person, y), expected.row(expected_person, y)) {
+                        (Some(found), Some(expected)) => {
+                            (found.left - expected.left).abs() < 0.2 && (found.right - expected.right).abs() < 0.2
+                        }
+                        (found, expected) => found == expected,
+                    }
+                });
+                let share = same.count() as f32 / rows.len() as f32;
+                assert!(share > 0.95, "{what} : les mêmes bords sur {:.0} % des lignes seulement", 100.0 * share);
             }
             assert_close(seen.center().person, expected.center().person, 0.02, &what);
             assert_close(seen.center().head, expected.center().head, 0.02, &what);
