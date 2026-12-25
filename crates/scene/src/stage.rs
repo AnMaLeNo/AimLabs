@@ -101,10 +101,10 @@ impl Stage {
 impl Strikes {
     /// Combien de coups ont précédé celui que montrent les mains.
     fn follow(&mut self, hands: Option<&Hands>) -> usize {
-        if let Some(hands) = hands.filter(|hands| hands.gesture == Gesture::Fire) {
-            if self.last.replace(hands.since).is_some_and(|last| last != hands.since) {
-                self.count += 1;
-            }
+        if let Some(hands) = hands.filter(|hands| hands.gesture == Gesture::Fire)
+            && self.last.replace(hands.since).is_some_and(|last| last != hands.since)
+        {
+            self.count += 1;
         }
         self.count
     }

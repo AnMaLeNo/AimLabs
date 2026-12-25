@@ -72,22 +72,18 @@ fn main() {
     shoot(play.step(0.0, Vec2::ZERO, false));
     let first = start.elapsed();
     let start = Instant::now();
-    let mut worst = Duration::ZERO;
-    // Combien de modèles manquaient encore, et depuis quand : ce qu'on regarde arrive d'abord.
-    let mut arrivals: Vec<(usize, Duration)> = Vec::new();
+    let (mut worst, mut wanted, mut half) = (Duration::ZERO, 0, None);
     let loaded = loop {
         let (_, total, missing) = shoot(play.step(0.001, Vec2::ZERO, false));
         worst = worst.max(total);
-        if arrivals.last().is_none_or(|last| last.0 != missing) {
-            arrivals.push((missing, start.elapsed()));
+        wanted = wanted.max(missing);
+        if missing <= wanted / 2 {
+            half.get_or_insert_with(|| start.elapsed());
         }
         if missing == 0 {
             break start.elapsed();
         }
     };
-    if std::env::var_os("ARRIVALS").is_some() {
-        println!("{arrivals:.2?}");
-    }
 
     // Le joueur balaie la scène du regard et tire de temps en temps.
     let mut spans = Vec::new();
@@ -108,7 +104,11 @@ fn main() {
 
     let gpu = camera.app.world().resource::<RenderAdapterInfo>().name.clone();
     println!("{gpu}, {stage:?}, {}x{} : {:.0} images/s", size.x, size.y, images as f64 / elapsed.as_secs_f64());
-    println!("  ouverture {opened:.1?}, première image {first:.1?}, modèles {loaded:.2?} (pire image {worst:.1?})");
+    println!("  ouverture {opened:.1?}, première image {first:.1?}");
+    println!(
+        "  {wanted} modèles en {loaded:.2?}, la moitié en {:.2?}, pire image {worst:.1?}",
+        half.unwrap_or_default()
+    );
     let show = |name, mut values: Vec<Duration>| {
         values.sort();
         let at = |part: f64| values[((values.len() - 1) as f64 * part) as usize].as_secs_f64() * 1e3;
@@ -134,7 +134,9 @@ fn shoot(
     app.update();
     let prepared = start.elapsed();
     let done = done.clone();
-    square.slice(..).map_async(MapMode::Read, move |_| drop(done.send(())));
+    square.slice(..).map_async(MapMode::Read, move |_| {
+        let _ = done.send(());
+    });
     device.wgpu_device().poll(PollType::wait_indefinitely()).expect("la carte graphique répond");
     ready.recv().expect("le carré");
     let total = start.elapsed();

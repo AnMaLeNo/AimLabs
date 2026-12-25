@@ -98,7 +98,7 @@ impl Picture {
     }
 
     /// La même image, au moins aussi grande que `other`.
-    fn as_large_as(self, other: &Self) -> Self {
+    fn enlarged_to(self, other: &Self) -> Self {
         if self.width * self.height >= other.width * other.height {
             return self;
         }
@@ -153,7 +153,7 @@ pub(crate) fn relief(normal: Option<Picture>, orm: Option<&Picture>) -> Texture 
     const FLAT: u16 = 0x8080;
     let plain = Picture::plain([FULL; 4]);
     let orm = orm.unwrap_or(&plain);
-    let mut relief = normal.unwrap_or_else(|| Picture::plain([FLAT, FLAT, FULL, FULL])).as_large_as(orm);
+    let mut relief = normal.unwrap_or_else(|| Picture::plain([FLAT, FLAT, FULL, FULL])).enlarged_to(orm);
     relief.combine(orm, |pixel, orm| *pixel = [pixel[0], FULL - pixel[1], orm[1], orm[2]]);
     relief.into_texture(false, |pixel| pixel.map(to_byte))
 }

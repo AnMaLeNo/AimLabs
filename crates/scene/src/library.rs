@@ -34,13 +34,16 @@ pub(crate) struct Library {
 /// Un modèle en route, puis arrivé ; vide s'il n'a pas pu être lu.
 type Slot<T> = Arc<OnceLock<Option<Arc<T>>>>;
 
+/// Une matière de cette taille, une fois envoyée à la carte graphique.
+type MaterialSlot = Arc<OnceLock<Arc<wgpu::BindGroup>>>;
+
 /// Ce que les fils de chargement se partagent.
 struct Shelf {
     catalog: Catalog,
     uploader: Uploader,
     layouts: Arc<Layouts>,
     /// Plusieurs personnages ont la même matière : elle n'est lue qu'une fois par taille.
-    materials: Mutex<HashMap<(String, usize), Arc<OnceLock<Arc<wgpu::BindGroup>>>>>,
+    materials: Mutex<HashMap<(String, usize), MaterialSlot>>,
     troubles: Mutex<Vec<String>>,
     /// Les modèles demandés dont aucun fil ne s'occupe encore.
     waiting: Mutex<Vec<Request>>,

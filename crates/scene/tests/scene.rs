@@ -14,7 +14,7 @@ use image::{Rgba, RgbaImage};
 use support::Camera;
 
 fn catalog() -> Catalog {
-    Catalog::open(support::ASSETS).unwrap()
+    Catalog::open(support::ASSETS).expect("le catalogue du dépôt")
 }
 
 fn figure(agent: &str, position: Vec3, pose: Pose) -> Figure {
