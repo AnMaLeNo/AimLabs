@@ -185,8 +185,19 @@ mod tests {
             usage: TextureUsages::COPY_DST,
             view_formats: &[],
         };
-        assert!(uploader.reserve(|device| device.create_texture(&endless)).is_err());
         let small = Texture { width: 2, height: 2, srgb: false, levels: vec![vec![0; 16], vec![0; 4]] };
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    for _ in 0..50 {
+                        assert!(uploader.texture(&small).is_ok(), "le refus d'un autre fil ne le regarde pas");
+                    }
+                });
+            }
+            for _ in 0..50 {
+                assert!(uploader.reserve(|device| device.create_texture(&endless)).is_err());
+            }
+        });
         assert!(uploader.texture(&small).is_ok(), "la suite passe");
     }
 }
