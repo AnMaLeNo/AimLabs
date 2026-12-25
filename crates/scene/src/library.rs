@@ -224,7 +224,7 @@ impl Shelf {
         let (model, skin) = self.send(assembly, PLAIN)?;
         let neutral = Bound::new(&model.rig, Clip::new(glb.keys(&agent.neutral)?));
         let idle = Clip::new(glb.keys(&agent.idle.clip)?);
-        let binding = model.rig.bind_without_what_is_put_away(&idle, &neutral.binding);
+        let binding = model.rig.bind_idle(&idle, &neutral.binding);
         Ok(Body {
             neutral: model.rig.carry(&neutral.pose(&model.rig, 0.0)),
             idle: Bound { clip: idle, binding },

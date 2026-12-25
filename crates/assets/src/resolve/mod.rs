@@ -190,3 +190,21 @@ fn ground(glb: &Glb, model: &Model, pose: Option<String>, on_its_side: bool) -> 
     let translation = Vec3::new(0.0, -lowest, 0.0);
     Ok(Ground { pose, placement: Placement { translation, rotation, ..Placement::default() } })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Catalog;
+
+    /// Les armes du dépôt sont posées là où ce code les poserait aujourd'hui.
+    #[test]
+    fn a_weapon_lies_where_the_catalog_says() {
+        let catalog = Catalog::open(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/ka")).unwrap();
+        for (id, weapon) in &catalog.weapons {
+            let glb = Glb::open(catalog.path(&weapon.model.file)).unwrap();
+            let found = ground(&glb, &weapon.model, weapon.ground.pose.clone(), weapon.held.is_some()).unwrap();
+            let gap = found.placement.translation.distance(weapon.ground.placement.translation);
+            assert!(gap < 1e-5 && found.placement.rotation == weapon.ground.placement.rotation, "{id} : {gap} m");
+        }
+    }
+}

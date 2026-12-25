@@ -104,7 +104,7 @@ impl Canvas {
 
 impl Scene {
     /// Où en sont les modèles que demande la dernière image, celle du dernier `App::update`. À lire avant de mesurer quoi que
-    /// ce soit sur elle : à la place d'un personnage qui manque, elle montre un mannequin.
+    /// ce soit : à la place d'un personnage qui manque, on ne voit qu'un mannequin.
     pub fn readiness(&self) -> Readiness {
         self.stage.readiness()
     }

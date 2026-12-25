@@ -26,6 +26,7 @@ wgpu = { version = "30.0.2", default-features = false, features = ["std", "wgsl"
 
 [dev-dependencies]
 image = { version = "0.25", default-features = false, features = ["png"] }
+tempfile = "3"
 
 [lints]
 workspace = true
