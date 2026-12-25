@@ -48,8 +48,12 @@ pub struct Recipe {
 }
 
 impl Recipe {
+    /// Combien de lots ont appris les modèles livrés.
+    pub const STEPS: u32 = 25_000;
+
+    /// Celle des modèles livrés.
     pub fn new(name: impl Into<String>, size: Size) -> Self {
-        Self { name: name.into(), size, side: 256, batch: 32, steps: 20_000, rate: 2e-3, seed: 1 }
+        Self { name: name.into(), size, side: 256, batch: 64, steps: Self::STEPS, rate: 3e-3, seed: 1 }
     }
 
     /// Le pas d'apprentissage du lot numéro `step`.

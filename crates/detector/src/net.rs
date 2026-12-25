@@ -17,9 +17,15 @@ impl Net {
     /// `weights` : sans normalisation (voir [`Weights::folded`]).
     pub fn new(plan: &Plan, weights: &[Weights], device: &Device) -> Self {
         let layer = |(layer, weights): (&Layer, &Weights)| {
-            let kernel = TensorData::new(weights.kernel.clone(), layer.kernel_shape());
+            let (size, places) = (layer.kernel, layer.kernel * layer.kernel);
+            // Pour chaque sortie et chaque place du noyau, ses entrées à la suite : l'ordre où les convolutions les lisent.
+            // Rangé autrement, le noyau serait recopié à chaque image.
+            let kernel = weights.kernel.chunks_exact(layer.inputs * places);
+            let kernel =
+                kernel.flat_map(|output| (0..places).flat_map(|place| output.iter().skip(place).step_by(places)));
+            let kernel = TensorData::new(kernel.copied().collect(), [layer.outputs, size, size, layer.inputs]);
             let bias = TensorData::new(weights.bias.clone(), [layer.outputs]);
-            (Tensor::from_data(kernel, device), Tensor::from_data(bias, device))
+            (channels_first(Tensor::from_data(kernel, device)), Tensor::from_data(bias, device))
         };
         Self { plan: plan.clone(), layers: plan.layers.iter().zip(weights).map(layer).collect() }
     }

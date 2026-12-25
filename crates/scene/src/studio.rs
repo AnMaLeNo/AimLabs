@@ -41,9 +41,12 @@ pub struct StudioScene {
     pub pitch: f32,
     /// En pixels : voir [`aimlabs_core::view::focal`] pour celle du jeu.
     pub focal: f32,
+    /// Ce que montre le milieu de l'image, en pixels depuis le réticule, à droite puis en bas. Zéro : le réticule, comme pour un
+    /// programme de visée.
+    pub center: Vec2,
     pub figures: Vec<Figure>,
     pub walls: Vec<Wall>,
-    /// Les bras et l'arme du joueur, là où ils passent dans le milieu de l'écran.
+    /// Les bras et l'arme du joueur, là où ils passent dans l'image.
     pub hands: Option<Hands>,
     pub look: Look,
 }
@@ -175,6 +178,7 @@ impl Studio {
                     eye: scene.eye,
                     rotation: Quat::from_euler(EulerRot::YXZ, scene.yaw, scene.pitch, 0.0),
                     half_field: Vec2::splat(self.side as f32 / 2.0 / scene.focal),
+                    off_axis: scene.center * Vec2::new(1.0, -1.0) / scene.focal,
                 },
                 figures: &scene.figures,
                 walls: &scene.walls,

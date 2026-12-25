@@ -176,6 +176,7 @@ fn studio(catalog: Catalog) -> RgbaImage {
                 yaw: 0.03,
                 pitch: -0.1,
                 focal: (100.0 * -near.z).min(700.0),
+                center: Vec2::ZERO,
                 figures,
                 walls,
                 hands: (index % 4 == 3).then_some(hands),

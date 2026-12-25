@@ -110,6 +110,9 @@ pub(crate) struct Camera {
     pub rotation: Quat,
     /// La tangente des demi-champs, en largeur et en hauteur.
     pub half_field: Vec2,
+    /// De combien le milieu de l'image s'écarte de l'axe du regard, à droite et en haut, en tangentes aussi. Nul quand l'image
+    /// est tout l'écran ; autrement, elle en montre un autre morceau que le milieu, étiré comme il l'est sur l'écran.
+    pub off_axis: Vec2,
 }
 
 impl From<Affine3A> for Placement {
@@ -136,16 +139,19 @@ impl Camera {
     /// Une partie au moins de cette boule peut être dans le champ.
     pub fn sees(&self, ball: &Ball) -> bool {
         let center = self.rotation.inverse() * (ball.center - self.eye);
-        // De côté, le bord du champ est un plan penché : la boule le touche d'un peu plus loin que son rayon.
-        let reach = ball.radius * (self.half_field * self.half_field + 1.0).map(f32::sqrt);
-        let edge = -center.z * self.half_field + reach;
-        -center.z > -ball.radius && center.truncate().abs().cmple(edge).all()
+        // Un bord du champ est un plan penché : la boule le touche d'un peu plus loin que son rayon.
+        let within = |edge: Vec2, outward: f32| {
+            let reach = ball.radius * (edge * edge + 1.0).map(f32::sqrt);
+            (outward * (center.truncate() + center.z * edge)).cmple(reach).all()
+        };
+        let (first, last) = (self.off_axis - self.half_field, self.off_axis + self.half_field);
+        -center.z > -ball.radius && within(first, -1.0) && within(last, 1.0)
     }
 
     /// Le rayon qui va de l'œil au milieu de l'image, un mètre devant lui, et de là à son bord droit et à son bord haut.
     fn axes(&self) -> [Vec3; 3] {
         let Vec2 { x, y } = self.half_field;
-        [self.rotation * Vec3::NEG_Z, self.rotation * Vec3::X * x, self.rotation * Vec3::Y * y]
+        [self.rotation * self.off_axis.extend(-1.0), self.rotation * Vec3::X * x, self.rotation * Vec3::Y * y]
     }
 
     /// La profondeur du sol dans l'image, qui y varie comme un plan : ce qu'elle gagne du milieu au bord droit, puis au bord
@@ -161,7 +167,8 @@ impl Camera {
 
     pub fn clip_from_view(&self) -> Mat4 {
         let Vec2 { x, y } = self.half_field.recip();
-        Mat4::from_cols(x * Vec4::X, y * Vec4::Y, -Vec4::W, NEAR * Vec4::Z)
+        let middle = self.off_axis / self.half_field;
+        Mat4::from_cols(x * Vec4::X, y * Vec4::Y, Vec4::new(middle.x, middle.y, 0.0, -1.0), NEAR * Vec4::Z)
     }
 }
 
@@ -289,7 +296,8 @@ mod tests {
 
     fn camera(yaw: f32, pitch: f32) -> Camera {
         let rotation = Quat::from_euler(EulerRot::YXZ, yaw, pitch, 0.0);
-        Camera { eye: Vec3::new(1.0, 1.65, 2.0), rotation, half_field: Vec2::new(16.0 / 9.0, 1.0) * 0.767 }
+        let half_field = Vec2::new(16.0 / 9.0, 1.0) * 0.767;
+        Camera { eye: Vec3::new(1.0, 1.65, 2.0), rotation, half_field, off_axis: Vec2::ZERO }
     }
 
     /// Des directions réparties dans tous les sens.
@@ -307,6 +315,8 @@ mod tests {
         let (mut on_screen, mut left_out) = (0, 0);
         for turn in 0..40 {
             let camera = camera(turn as f32 / 40.0 * TAU, 0.3 * (turn as f32).sin());
+            // L'écran entier, puis des morceaux d'un écran plus grand.
+            let camera = Camera { off_axis: Vec2::from_angle(turn as f32) * 0.4 * (turn % 4) as f32, ..camera };
             for place in directions().map(|direction| camera.eye + direction * 6.0) {
                 let ball = Ball { center: place, radius: 1.35 };
                 let clip = camera.clip_from_view() * camera.view_from_world();

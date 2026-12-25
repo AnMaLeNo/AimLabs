@@ -12,9 +12,9 @@ const CROWD: usize = 32;
 /// Un sommet moins sûr que cela n'est pas retenu : un logarithme de cote, soit une probabilité de 0,35. Plus bas, quelqu'un
 /// dont on voit mal où est la tête en aurait deux.
 const FAINTEST: f32 = -0.62;
-/// Pour exister sans sommet, il faut être aussi sûr que cela en l'un de ses points au moins : une probabilité de 0,95. Plus
-/// bas, le réseau voit des gens dans les mains du joueur.
-const SURE: f32 = 2.944;
+/// Pour exister sans sommet, il faut que ses points disent en moyenne aussi fort que cela qu'il y a quelqu'un : une probabilité
+/// de 0,88. Quand le réseau se trompe sur les mains du joueur, c'est par taches où quelques points sont sûrs et le reste hésite.
+const SURE: f32 = 2.0;
 
 /// Lit les sorties du réseau, l'une après l'autre, sans rien allouer une fois lancé.
 #[derive(Debug, Default)]
@@ -57,8 +57,9 @@ impl Decoder {
         self.gather_strays(maps);
         self.people.clear();
         for (number, anchor) in self.anchors.iter().enumerate() {
-            if anchor.is_summit || anchor.score >= SURE {
-                self.people.push(anchor.person(maps, &self.owners, number as u8));
+            let number = number as u8;
+            if anchor.is_summit || anchor.sureness(maps, &self.owners, number) >= SURE {
+                self.people.push(anchor.person(maps, &self.owners, number));
             }
         }
         let reticle = (maps.grid * CELL) as f32 / 2.0;
@@ -266,6 +267,13 @@ impl Anchor {
         let cells = (top..=bottom).flat_map(move |y| (left..=right).map(move |x| [x, y]));
         let own = cells.filter(move |cell| owners[index(maps.grid, *cell)] == number);
         own.flat_map(points_of).filter(move |(x, y)| maps.point(PERSON, *x, *y) > 0.0)
+    }
+
+    /// Ce que disent ses points, en moyenne : un logarithme de cote.
+    fn sureness(&self, maps: Maps, owners: &[u8], number: u8) -> f32 {
+        let values = self.surface(maps, owners, number).map(|(x, y)| maps.point(PERSON, x, y));
+        let (sum, count) = values.fold((0.0, 0.0), |(sum, count), value| (sum + value, count + 1.0));
+        sum / count
     }
 
     /// Sa tête, d'après les points qui en sont une : la même ellipse que celle que le réseau apprend à donner.

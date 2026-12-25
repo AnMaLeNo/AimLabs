@@ -8,7 +8,7 @@ use aimlabs_core::hit::Zone;
 use aimlabs_core::shape::Shape;
 use aimlabs_core::sim::Wall;
 use aimlabs_scene::{Figure, Look, Pose, Studio, StudioImage, StudioScene};
-use glam::{EulerRot, Quat, Vec3};
+use glam::{EulerRot, Quat, Vec2, Vec3};
 
 const ASSETS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/ka");
 const SIDE: u32 = 256;
@@ -54,8 +54,8 @@ fn disagreements(scene: &StudioScene, shapes: &HashMap<String, Shape>, image: &S
     let (mut wrong, mut seen) = (0, 0);
     for y in 0..SIDE as i32 {
         for x in 0..SIDE as i32 {
-            let half = SIDE as f32 / 2.0;
-            let way = Vec3::new(x as f32 + 0.5 - half, half - y as f32 - 0.5, -scene.focal);
+            let [right, down] = [x, y].map(|at| at as f32 + 0.5 - SIDE as f32 / 2.0);
+            let way = Vec3::new(scene.center.x + right, -scene.center.y - down, -scene.focal);
             let expected = touched(scene, shapes, rotation * way);
             seen += usize::from(expected.is_some());
             let around = (-1..=1).flat_map(|dy| (-1..=1).map(move |dx| (x + dx, y + dy)));
@@ -90,6 +90,7 @@ fn every_pixel_shows_what_a_bullet_would_hit() {
                 yaw: 0.05,
                 pitch: -0.1,
                 focal: 60.0 * -near.z,
+                center: Vec2::new(40.0, -25.0) * (index % 3) as f32,
                 figures: vec![
                     figure(other, near + Vec3::new(-0.7, 0.0, -1.0), -turned),
                     figure(&agents[index], near, turned),

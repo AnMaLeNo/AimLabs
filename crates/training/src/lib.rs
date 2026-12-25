@@ -32,14 +32,11 @@ use aimlabs_lab::{ModelHeader, TrainingProgress};
 pub use scenes::Place;
 pub use workshop::Workshop;
 
-/// Combien de lots ont appris les modèles livrés avec le jeu.
-pub const STEPS: u32 = 25_000;
+/// Combien de lots de 64 images ont appris les modèles livrés avec le jeu.
+pub const STEPS: u32 = Recipe::STEPS;
 /// Le nombre de lignes de l'écran pour lequel la justesse d'un modèle est donnée.
 pub const LINES: u32 = 1440;
-/// Images par lot.
-const BATCH: usize = 64;
-/// Le pas d'apprentissage à son plus haut : en partant de zéro, ou d'un modèle qui sait déjà.
-const RATE: f64 = 3e-3;
+/// Le pas d'apprentissage à son plus haut, en partant d'un modèle qui sait déjà : trois fois moins qu'en partant de zéro.
 const GENTLE_RATE: f64 = 1e-3;
 /// Lots préparés d'avance pendant que la carte apprend.
 const AHEAD: usize = 4;
@@ -109,12 +106,13 @@ pub fn train(
     let mut exam = workshop.exam(Place::Range, LINES, IN_THE_OPEN)?;
     exam.extend(workshop.exam(Place::Arena, LINES, BEHIND_A_WALL)?);
 
-    let (tutor, steps) = (trainer.tutor(), trainer.next_step().unwrap_or(options.steps)..options.steps);
+    let (tutor, batch) = (trainer.tutor(), trainer.recipe().batch as u64);
+    let steps = trainer.next_step().unwrap_or(options.steps)..options.steps;
     let (sender, lessons) = sync_channel(AHEAD);
     let end = thread::scope(|scope| {
         scope.spawn(move || {
             for step in steps {
-                let lesson = lesson(&mut workshop, &tutor, step);
+                let lesson = lesson(&mut workshop, &tutor, batch, step);
                 let last = lesson.is_err();
                 if sender.send(lesson).is_err() || last {
                     break;
@@ -137,9 +135,9 @@ pub fn train(
 }
 
 /// Dessine les images du lot numéro `step`, et prépare ce que le réseau devrait en dire.
-fn lesson(workshop: &mut Workshop, tutor: &Tutor, step: u32) -> Result<Batch, Error> {
-    let first = u64::from(step) * BATCH as u64;
-    Ok(tutor.prepare(step, &workshop.lessons(first..first + BATCH as u64)?))
+fn lesson(workshop: &mut Workshop, tutor: &Tutor, batch: u64, step: u32) -> Result<Batch, Error> {
+    let first = u64::from(step) * batch;
+    Ok(tutor.prepare(step, &workshop.lessons(first..first + batch)?))
 }
 
 /// Apprend les lots qui arrivent, jusqu'au dernier ou jusqu'à ce que `progress` dise d'arrêter.
@@ -200,8 +198,10 @@ impl Files {
     fn begin(&self, options: &Options) -> Result<Trainer, Error> {
         let from = options.from.as_deref().map(|name| Model::find(name, &options.models)).transpose()?;
         let size = from.as_ref().map_or(options.size, |model| model.card().size);
-        let rate = if from.is_some() { GENTLE_RATE } else { RATE };
-        let recipe = Recipe { steps: options.steps, batch: BATCH, rate, ..Recipe::new(&options.name, size) };
+        let mut recipe = Recipe { steps: options.steps, ..Recipe::new(&options.name, size) };
+        if from.is_some() {
+            recipe.rate = GENTLE_RATE;
+        }
         // Un fichier abîmé, ou d'une autre version du programme, ne se reprend pas : on recommence.
         match Trainer::resume(&self.unfinished, Engine::Cuda) {
             Ok(trainer) if *trainer.recipe() == recipe && trainer.from() == from.as_ref().map(Model::card) => {
