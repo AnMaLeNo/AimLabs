@@ -47,19 +47,18 @@ fn fogged(color: vec3f, world: vec3f) -> vec3f {
 }
 
 // De la lumière à la couleur de l'écran, par la courbe ACES ajustée par Stephen Hill (à l'exposition 0,6, une lumière de 1 y
-// entre telle quelle, comme dans three.js), puis un grain d'un demi-niveau qui efface les bandes des dégradés.
-fn shown(light: vec3f, pixel: vec2f) -> vec3f {
+// entre telle quelle, comme dans three.js). Sans le grain habituel contre les bandes des dégradés : des pixels voisins égaux
+// se compressent trois à sept fois mieux, et l'image part aussi par le réseau. C'est au jeu de les adoucir sur l'écran.
+fn shown(light: vec3f) -> vec3f {
     let exposed = mat3x3f(
         0.59719, 0.07600, 0.02840,
         0.35458, 0.90834, 0.13383,
         0.04823, 0.01566, 0.83777,
     ) * (light * view.exposure / 0.6);
     let curved = (exposed * (exposed + 0.0245786) - 0.000090537) / (exposed * (0.983729 * exposed + 0.4329510) + 0.238081);
-    let color = saturate(mat3x3f(
+    return saturate(mat3x3f(
         1.60475, -0.10208, -0.00327,
         -0.53108, 1.10813, -0.07276,
         -0.07367, -0.00605, 1.07602,
     ) * curved);
-    let grain = fract(52.9829189 * fract(dot(pixel, vec2f(0.06711056, 0.00583715)))) - 0.5;
-    return color + grain / 255.0 * 2.0 * sqrt(color);
 }

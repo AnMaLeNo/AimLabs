@@ -12,7 +12,7 @@ fn sky_vertex(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
 
 @fragment
 fn sky_fragment(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
-    return vec4f(shown(sky(normalize(ray_at(pixel.xy))), pixel.xy), 1.0);
+    return vec4f(shown(sky(normalize(ray_at(pixel.xy)))), 1.0);
 }
 
 const TILE: f32 = 2.0;
@@ -47,7 +47,7 @@ fn ground_fragment(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
     let world = vec3f(view.eye.x + way.x, 0.0, view.eye.z + way.y);
     let up = vec3f(0.0, 1.0, 0.0);
     let light = view.sun * saturate(view.toward_sun.y) * sunlit(world, up) + view.ambient_above;
-    return vec4f(shown(fogged(tint * light, world), pixel.xy), 1.0);
+    return vec4f(shown(fogged(tint * light, world)), 1.0);
 }
 
 // Part d'un pixel centré ici, large de `footprint`, que couvrent les lignes posées sur les entiers.
@@ -88,5 +88,5 @@ fn wall_vertex(@builtin(vertex_index) index: u32, @builtin(instance_index) wall:
 fn wall_fragment(in: WallVertex) -> @location(0) vec4f {
     let facing = saturate(dot(in.normal, view.toward_sun));
     let light = view.sun * facing * sunlit(in.world, in.normal) + ambient(in.normal);
-    return vec4f(shown(fogged(view.walls * light, in.world), in.clip.xy), 1.0);
+    return vec4f(shown(fogged(view.walls * light, in.world)), 1.0);
 }

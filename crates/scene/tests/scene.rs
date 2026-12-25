@@ -222,8 +222,8 @@ fn the_studio_draws_the_middle_of_what_the_player_sees() {
     gaps.sort_unstable();
     let at = |part: f32| gaps[(part * (gaps.len() - 1) as f32) as usize];
     println!("écart de couleur : médiane {}, 99 % {}, pire {}", at(0.5), at(0.99), at(1.0));
-    // Le grain n'est pas au même endroit, et les cases des deux cartes des ombres ne tombent pas au même endroit non plus.
-    assert!(at(0.5) <= 1 && at(0.99) <= 6, "médiane {}, 99 % {}", at(0.5), at(0.99));
+    // Les cases des deux cartes des ombres ne tombent pas au même endroit.
+    assert!(at(0.5) == 0 && at(0.99) <= 6, "médiane {}, 99 % {}", at(0.5), at(0.99));
 }
 
 /// Dans la vitrine tout le monde bouge : la forme que la scène donne au jeu est celle qu'elle dessine.
