@@ -16,7 +16,7 @@ pub(crate) type Slots<T> = HashMap<String, Slot<T>>;
 /// armes au sol de la vitrine.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Readiness {
-    /// Tout ce qu'elle demande est dessiné.
+    /// Ils sont tous chargés : les images suivantes les montrent.
     Ready,
     /// Autant de modèles sont encore en route : des mannequins tiennent la place des personnages.
     Loading(usize),
