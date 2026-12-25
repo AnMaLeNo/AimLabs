@@ -22,7 +22,7 @@ impl Triangle {
         Self { corner: a, sides: [b - a, c - a], zone }
     }
 
-    fn corners(&self) -> [Vec3; 3] {
+    pub fn corners(&self) -> [Vec3; 3] {
         [self.corner, self.corner + self.sides[0], self.corner + self.sides[1]]
     }
 

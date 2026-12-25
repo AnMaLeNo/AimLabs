@@ -95,6 +95,11 @@ impl Shape {
         self.tree.ray(origin, direction)
     }
 
+    /// Ses triangles, dans un ordre quelconque, avec la partie du corps de chacun : de quoi le dessiner.
+    pub fn triangles(&self) -> impl Iterator<Item = ([Vec3; 3], Zone)> + '_ {
+        self.tree.triangles().iter().map(|triangle| (triangle.corners(), triangle.zone))
+    }
+
     /// Des pieds au sommet de la tête, en mètres.
     pub fn height(&self) -> f32 {
         self.height
@@ -344,6 +349,17 @@ mod tests {
             let y = 0.86 + 0.6 * step as f32 / 1000.0;
             assert!(body.front(0.0, y).is_some(), "le milieu du corps est percé à {y} m");
         }
+    }
+
+    #[test]
+    fn its_triangles_make_the_same_shape_again() {
+        let body = Shape::mannequin();
+        let (corners, zones): (Vec<[Vec3; 3]>, Vec<Zone>) = body.triangles().unzip();
+        let indices: Vec<u32> = (0..3 * corners.len() as u32).collect();
+        let again = Shape::new(corners.as_flattened(), indices.as_chunks().0, &zones);
+        assert!((again.height() - body.height()).abs() < 1e-6);
+        assert_eq!(again.front(0.0, 1.68), Some(Zone::Head));
+        assert_eq!(again.front(0.3, 1.14), Some(Zone::Arm));
     }
 
     #[test]
