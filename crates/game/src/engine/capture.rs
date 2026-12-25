@@ -11,7 +11,10 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use aimlabs_bridge::Server;
-use wgpu::{Buffer, BufferDescriptor, BufferUsages, CommandEncoder, Device, MapMode, PollType, Queue, SubmissionIndex};
+use wgpu::{
+    Buffer, BufferDescriptor, BufferUsages, CommandBuffer, CommandEncoderDescriptor, Device, MapMode, PollType, Queue,
+    SubmissionIndex,
+};
 
 use super::cutter::{Cutter, packed_len};
 use super::screen::ScreenTexture;
@@ -114,26 +117,24 @@ impl Capture {
         std::mem::take(&mut self.progress.state.lock().unwrap_or_else(PoisonError::into_inner).finished)
     }
 
-    /// Ajoute à l'image la découpe que veut le programme.
+    /// La découpe que veut le programme, et le travail qu'elle demande à la carte graphique, à envoyer avec l'image.
     pub fn prepare(
         &mut self,
         device: &Device,
         queue: &Queue,
-        encoder: &mut CommandEncoder,
         screen: &ScreenTexture,
         cut: Option<Cut>,
-    ) -> Prepared {
-        let cut = cut.map(|cut| {
-            let packed = self.cutter.cut(device, queue, encoder, screen, &cut.cutting);
-            self.idle.extend(self.returned.try_iter());
-            // Une image d'une autre taille laisse des tampons qui ne serviront plus.
-            let size = packed_len(&cut.cutting);
-            self.idle.retain(|tray| tray.buffer.size() == size);
-            let tray = self.idle.pop().unwrap_or_else(|| Tray::new(device, size));
-            encoder.copy_buffer_to_buffer(packed, 0, &tray.buffer, 0, size);
-            (tray, cut)
-        });
-        Prepared(cut)
+    ) -> (Prepared, Option<CommandBuffer>) {
+        let Some(cut) = cut else { return (Prepared(None), None) };
+        let mut encoder = device.create_command_encoder(&CommandEncoderDescriptor { label: Some("découpe") });
+        let packed = self.cutter.cut(device, queue, &mut encoder, screen, &cut.cutting);
+        self.idle.extend(self.returned.try_iter());
+        // Une image d'une autre taille laisse des tampons qui ne serviront plus.
+        let size = packed_len(&cut.cutting);
+        self.idle.retain(|tray| tray.buffer.size() == size);
+        let tray = self.idle.pop().unwrap_or_else(|| Tray::new(device, size));
+        encoder.copy_buffer_to_buffer(packed, 0, &tray.buffer, 0, size);
+        (Prepared(Some((tray, cut))), Some(encoder.finish()))
     }
 
     /// L'image vient de partir sous ce numéro.

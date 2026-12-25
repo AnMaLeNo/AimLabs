@@ -1,5 +1,6 @@
 //! Dessine l'image de la partie, et en donne la sienne au programme de visée.
 
+mod bundle;
 mod capture;
 mod cutter;
 mod faults;
@@ -16,7 +17,6 @@ use bevy::app::{App, PluginGroup};
 use bevy::log::LogPlugin;
 use bevy::math::UVec2;
 use bevy::render::{RenderApp, RenderPlugin};
-use wgpu::CommandEncoderDescriptor;
 
 use crate::GameError;
 use crate::clock::Clock;
@@ -75,6 +75,7 @@ impl Engine {
         Faults::watch(&mut app);
         app.finish();
         app.cleanup();
+        bundle::hold(&mut app);
         let capture = Capture::new(&graphics.device, server, clock)?;
         Ok(Self { graphics, size, app, faults: Faults::default(), capture, clock })
     }
@@ -104,12 +105,10 @@ impl Engine {
         };
         let screen = ScreenTexture::from(canvas);
         let Graphics { device, queue, .. } = &self.graphics;
-        // La scène est déjà partie : la carte graphique commence pendant qu'on prépare la suite.
-        let mut encoder = device.create_command_encoder(&CommandEncoderDescriptor { label: Some("découpe") });
         // La fenêtre vient de changer de taille : cette découpe était pour l'image d'avant.
         let cut = shown.cut.filter(|_| screen.size() == self.size);
-        let prepared = self.capture.prepare(device, queue, &mut encoder, &screen, cut);
-        let index = queue.submit([encoder.finish()]);
+        let (prepared, cutting) = self.capture.prepare(device, queue, &screen, cut);
+        let index = queue.submit(bundle::take(&mut self.app).into_iter().chain(cutting));
         let sent = self.capture.sent(prepared, index, started_at, self.clock.now());
         Ok(Some(Drawn { screen, sent }))
     }
