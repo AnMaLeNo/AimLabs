@@ -5,10 +5,23 @@ Un programme de visée (un *bot*) reçoit les images du jeu et lui répond par d
 | Dossier | Ce qu'il fait |
 |---|---|
 | `debutant/` | Trouve les têtes sans réseau de neurones, vise ou tire. **C'est l'exemple à lire en premier** |
+| `tireur/` | Ne touche jamais la vue : il tire à l'instant où le réticule passe au milieu de la cible, que ce soit ta main ou elle qui bouge |
+| `viseur/` | Amène le réticule sur la cible la plus proche et l'y garde, même quand elle change de sens ; il tire si tu le lui permets |
+
+Les deux derniers voient avec le détecteur du dépôt. Leur décision tient dans un seul fichier, `trigger.rs` et `aim.rs`, séparé de la connexion au jeu : c'est ce qui permet de l'essayer sans lui.
 
 ## En écrire un
 
-`cargo run --release -- new-bot mon-bot` copie `debutant/` sous ce nom. Il ne reste qu'à réécrire `src/main.rs`, et la phrase de `bot.toml` qui le décrit. Le squelette :
+`cargo run --release -- new-bot mon-bot` copie `debutant/` sous ce nom. Il ne reste qu'à réécrire `src/main.rs`, et la phrase de `bot.toml` qui le décrit.
+
+**Avec un réseau de neurones**, inspire-toi de `viseur/`. Le crate `aimlabs-tracking` fait ce que ces programmes ont en commun :
+
+* `Eye` regarde une image avec le détecteur et le modèle choisi dans l'interface ;
+* `People` reconnaît les gens d'une image à l'autre. Pour chacun, `zone(part, time)` dit où sera sa tête ou son corps à cet instant, et `zone.miss(aim)` à combien du milieu on passe en regardant là ;
+* `Path` mesure une trajectoire, celle de la main du joueur par exemple ;
+* `rehearsal` joue une épreuve entière en temps simulé, avec les retards d'un vrai programme et un œil calculé. C'est de loin la façon la plus rapide de mettre au point une décision : `cargo test --release -p tireur -- --ignored --nocapture` donne en quelques secondes ce que vaut un changement, sans carte graphique.
+
+**Sans**, le squelette suffit :
 
 ```rust
 use aimlabs_bridge::{Bot, Result, Vision};
@@ -54,6 +67,7 @@ Du labo : la liste des programmes, bouton Lancer. D'un terminal :
 ```sh
 cargo run --release -p debutant                          # le jeu est sur cette machine
 cargo run --release -p debutant -- --game 192.168.1.181  # ou ailleurs (port 7777 si on ne le dit pas)
+cargo run --release -p debutant -- --help                # ses options, et ce qu'on peut y régler
 ```
 
 Sans `--game`, le programme regarde la variable `AIMLABS_GAME`, puis cette machine. Il attend le jeu s'il n'est pas lancé et se reconnecte s'il redémarre.
@@ -88,7 +102,7 @@ def read(count):
     return bytes(data)
 
 send(1, json.dumps({                                              # Hello
-    "protocol": 1, "name": "Python", "version": "1", "host": socket.gethostname(), "params": [],
+    "protocol": 2, "name": "Python", "version": "1", "host": socket.gethostname(), "params": [],
     "vision": {"region": [64, 64], "image": [0, 0], "encoding": "raw", "maxRate": 0},
 }).encode())
 

@@ -8,12 +8,13 @@ use aimlabs_lab::api::{AgentInfo, ModelInfo, WeaponInfo};
 use aimlabs_lab::{DEFAULT_PORT, Lab, LabOptions, ModelHeader};
 use clap::Args;
 
+use crate::french::number;
 use crate::home::Home;
 
 #[derive(Args)]
 pub struct LabArgs {
-    /// Port de l'interface ; un autre est pris s'il est occupé
-    #[arg(long, default_value_t = DEFAULT_PORT)]
+    /// Port de l'interface ; un autre est pris s'il est occupé [par défaut : 4646]
+    #[arg(long, value_name = "PORT", value_parser = number::<u16>, default_value_t = DEFAULT_PORT, hide_default_value = true)]
     port: u16,
 }
 

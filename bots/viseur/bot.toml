@@ -1,0 +1,3 @@
+name = "Viseur"
+description = "Amène le réticule sur la cible la plus proche et l'y garde, même quand elle change de sens. Il tire si tu le lui permets."
+run = ["cargo", "run", "--release", "--quiet", "-p", "viseur"]

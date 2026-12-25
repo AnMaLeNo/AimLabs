@@ -10,7 +10,7 @@
 //! 2. le jeu envoie ses images. Le programme répond [`Kind::Received`] dès qu'il en a une en entier, sans attendre de
 //!    l'avoir regardée : sans cette réponse, le jeu s'arrête après deux images ;
 //! 3. il envoie ses décisions quand il veut, puis [`Thought`] quand il en a fini avec une image (sans lui, l'interface
-//!    n'a pas de latences à montrer) ;
+//!    n'a pas de latences à montrer). S'il dessine, il annonce par [`Kind::Looking`] chaque image qu'il prend ;
 //! 4. quand le jeu n'a rien à dire pendant une seconde, il envoie [`Kind::Alive`] ; le programme répond par le même. Un
 //!    silence de [`SILENCE`] vaut une coupure, des deux côtés.
 
@@ -26,7 +26,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// Change dès qu'un message change de forme : le jeu refuse un programme qui en parle une autre.
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 pub const DEFAULT_PORT: u16 = 7777;
 
 /// Celui qui s'est tu si longtemps n'est plus là : l'autre coupe.
@@ -54,6 +54,9 @@ pub enum Kind {
     Drawing = 6,
     /// Du texte pour le journal de l'interface.
     Log = 7,
+    /// Numéro d'image (`u64`) : celle que le programme commence à regarder. Le jeu la garde jusqu'à ce qu'il y ait dessiné :
+    /// l'interface montre les dessins sur elle, et pas sur une des nombreuses images parties entre-temps.
+    Looking = 8,
 
     // Du jeu au programme.
     /// [`Welcome`], en JSON. La réponse à `Hello`.
@@ -77,6 +80,13 @@ pub enum Kind {
     Alive = 32,
 }
 
+/// Un des deux bouts du pont.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Bot,
+    Game,
+}
+
 impl Kind {
     pub fn from_u32(value: u32) -> Option<Self> {
         [
@@ -87,6 +97,7 @@ impl Kind {
             Self::Thought,
             Self::Drawing,
             Self::Log,
+            Self::Looking,
             Self::Welcome,
             Self::Frame,
             Self::Params,
@@ -99,12 +110,21 @@ impl Kind {
         .find(|kind| *kind as u32 == value)
     }
 
-    /// Longueur de la suite au plus, en octets. Au-delà, ce n'est pas le pont qui parle : personne ne doit pouvoir faire
-    /// réserver de la mémoire en annonçant n'importe quoi.
+    /// Ce genre de message est de ceux que dit ce côté-là.
+    pub fn is_said_by(self, side: Side) -> bool {
+        let number = self as u32;
+        match side {
+            _ if self == Self::Alive => true,
+            Side::Bot => number < Self::Welcome as u32,
+            Side::Game => number >= Self::Welcome as u32,
+        }
+    }
+
+    /// Longueur de la suite au plus, en octets. Au-delà, ce n'est pas le pont qui parle.
     pub fn max_len(self) -> usize {
         match self {
             Self::Alive => 0,
-            Self::Received => 8,
+            Self::Received | Self::Looking => 8,
             Self::Thought => Thought::SIZE,
             Self::Vision | Self::Rules | Self::Goodbye => 4 << 10,
             Self::Log => 16 << 10,
@@ -132,7 +152,11 @@ impl Hello {
     /// connecter, et le jeu avant de le croire.
     pub fn check(&self) -> Result<(), String> {
         if self.name.trim().is_empty() {
-            return Err("le programme n'a pas de nom".into());
+            return Err("le bot n'a pas de nom".into());
+        }
+        if let Some(text) = self.texts().find(|text| text.chars().any(char::is_control)) {
+            // Un terminal obéirait à certains de ces caractères.
+            return Err(format!("il y a un caractère de contrôle dans « {} »", printable(text)));
         }
         if [&self.name, &self.version, &self.host].into_iter().any(|text| text.chars().count() > 100) {
             return Err("son nom, sa version ou le nom de sa machine dépasse cent caractères".into());
@@ -157,6 +181,21 @@ impl Hello {
             }
         }
         Ok(())
+    }
+
+    /// Tout ce qu'il donne à lire.
+    fn texts(&self) -> impl Iterator<Item = &str> {
+        let params = self.params.iter().flat_map(|spec| {
+            let kind: Vec<&String> = match &spec.kind {
+                ParamKind::Toggle => Vec::new(),
+                ParamKind::Slider { unit, .. } => vec![unit],
+                ParamKind::Choice { options } => {
+                    options.iter().flat_map(|option| [&option.value, &option.label]).collect()
+                }
+            };
+            [&spec.id, &spec.label, &spec.help].into_iter().chain(spec.key.as_ref()).chain(kind)
+        });
+        [&self.name, &self.version, &self.host].into_iter().chain(params).map(String::as_str)
     }
 
     /// La valeur de chaque paramètre déclaré : celle qu'on propose si elle est acceptable, sinon celle d'origine.
@@ -416,13 +455,18 @@ pub fn header(kind: Kind, body_len: usize) -> [u8; HEADER_SIZE] {
     bytes
 }
 
-/// Lit l'en-tête du message suivant : son genre et la longueur de la suite.
-pub fn read_header(input: &mut impl Read) -> io::Result<(Kind, usize)> {
+/// Lit l'en-tête du message suivant : son genre et la longueur de la suite. `from` : qui est à l'autre bout ; ce qu'il n'a
+/// pas à dire est refusé avant d'en lire davantage.
+pub fn read_header(input: &mut impl Read, from: Side) -> io::Result<(Kind, usize)> {
     let mut bytes = [0; HEADER_SIZE];
     input.read_exact(&mut bytes)?;
     let kind = u32::from_le_bytes(array(&bytes, 0));
     let length = u32::from_le_bytes(array(&bytes, 4)) as usize;
     let kind = Kind::from_u32(kind).ok_or_else(|| invalid(format!("message inconnu : {kind}")))?;
+    if !kind.is_said_by(from) {
+        let whose = if from == Side::Bot { "au bot" } else { "au jeu" };
+        return Err(invalid(format!("ce n'est pas {whose} d'envoyer un message {kind:?}")));
+    }
     if length > kind.max_len() {
         return Err(invalid(format!("message {kind:?} de {length} octets, {} au plus", kind.max_len())));
     }
@@ -430,11 +474,24 @@ pub fn read_header(input: &mut impl Read) -> io::Result<(Kind, usize)> {
 }
 
 /// Lit un message entier. `body` ressert d'un message à l'autre.
-pub fn read_message(input: &mut impl Read, body: &mut Vec<u8>) -> io::Result<Kind> {
-    let (kind, length) = read_header(input)?;
-    body.resize(length, 0);
-    input.read_exact(body)?;
+pub fn read_message(input: &mut impl Read, from: Side, body: &mut Vec<u8>) -> io::Result<Kind> {
+    let (kind, length) = read_header(input, from)?;
+    read_body(input, length, body)?;
     Ok(kind)
+}
+
+/// Lit la suite d'un message. La mémoire est prise à mesure que les octets arrivent : en annoncer beaucoup n'en réserve pas.
+pub fn read_body(input: &mut impl Read, length: usize, body: &mut Vec<u8>) -> io::Result<()> {
+    body.clear();
+    match input.take(length as u64).read_to_end(body)? {
+        read if read == length => Ok(()),
+        _ => Err(io::ErrorKind::UnexpectedEof.into()),
+    }
+}
+
+/// Un texte sans aucun caractère de contrôle, fins de ligne et tabulations exceptées : de quoi l'écrire dans un terminal.
+pub fn printable(text: &str) -> String {
+    text.chars().filter(|letter| !letter.is_control() || matches!(letter, '\n' | '\t')).collect()
 }
 
 /// L'autre bout est sur une autre machine : on ne lui parle ni par la boucle locale, ni par une adresse d'ici.
@@ -498,6 +555,29 @@ mod tests {
     fn nonsense_is_refused() {
         assert!(command_from_bytes(&[255; COMMAND_SIZE]).is_err());
         assert!(command_from_bytes(&command_to_bytes(BotCommand::Turn { right: f32::NAN, up: 0.0 })).is_err());
-        assert!(read_header(&mut &b"GET / HTTP/1.1\r\n"[..]).is_err());
+        assert!(read_header(&mut &b"GET / HTTP/1.1\r\n"[..], Side::Bot).is_err());
+    }
+
+    #[test]
+    fn each_side_keeps_to_its_own_messages() {
+        let read = |kind, from| read_header(&mut &header(kind, 0)[..], from).map(|(kind, _)| kind).ok();
+        for (kind, bot, game) in [
+            (Kind::Hello, true, false),
+            (Kind::Looking, true, false),
+            (Kind::Welcome, false, true),
+            (Kind::Frame, false, true),
+            (Kind::Alive, true, true),
+        ] {
+            assert_eq!(read(kind, Side::Bot), bot.then_some(kind));
+            assert_eq!(read(kind, Side::Game), game.then_some(kind));
+        }
+    }
+
+    #[test]
+    fn announcing_much_reserves_nothing() {
+        let mut body = Vec::new();
+        let told = [&header(Kind::Frame, 64 << 20)[..], &[7; 100]].concat();
+        assert!(read_message(&mut &told[..], Side::Game, &mut body).is_err());
+        assert!(body.capacity() < 64 << 10, "{} octets", body.capacity());
     }
 }
