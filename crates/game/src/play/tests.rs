@@ -333,8 +333,11 @@ fn a_bot_that_leaves_ends_its_bench_and_the_result_says_so() {
     let home = Home::new();
     let mut play = home.play(40.0);
     let gone = Interruption::BotLeft { name: "Veilleur".into() };
+    // Assez longue pour ne pas finir d'elle-même pendant qu'il s'en va.
+    let speeds = CrossingSpeeds::Fixed { passes: 200, speed: 10.0 };
+    let endless = BenchConfig::Crossing(CrossingConfig { speeds, ..CrossingConfig::default() });
     for measured in [false, true] {
-        launch(&mut play, crossing(), BenchPlayer::Bot);
+        launch(&mut play, endless.clone(), BenchPlayer::Bot);
         settle(&mut play);
         let bot = watcher(&play);
         until(&mut play, |play| {
