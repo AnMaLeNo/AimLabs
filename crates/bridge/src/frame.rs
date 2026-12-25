@@ -16,6 +16,24 @@ pub struct Frame {
 }
 
 impl Frame {
+    /// Une image fabriquée, sans jeu : de quoi essayer une détection dans un test, ou sur une capture.
+    ///
+    /// # Panics
+    /// S'il n'y a pas trois octets par pixel.
+    pub fn new(image: ImageGeometry, view: Angles, pixels: Vec<u8>) -> Self {
+        assert_eq!(pixels.len(), 3 * image.width as usize * image.height as usize, "il faut trois octets par pixel");
+        let header = FrameHeader {
+            width: image.width as u16,
+            height: image.height as u16,
+            focal: image.focal,
+            armed: true,
+            yaw: view.yaw,
+            pitch: view.pitch,
+            ..FrameHeader::default()
+        };
+        Self { header, truth: None, pixels: pixels.into() }
+    }
+
     /// Son numéro : il croît, avec des trous là où des images ont été sautées.
     pub fn id(&self) -> u64 {
         self.header.id
@@ -42,6 +60,11 @@ impl Frame {
     /// Les pixels, ligne par ligne depuis le haut : trois octets chacun, rouge, vert, bleu.
     pub fn pixels(&self) -> &[u8] {
         &self.pixels
+    }
+
+    /// Les lignes de l'image depuis le haut, trois octets par pixel.
+    pub fn rows(&self) -> impl DoubleEndedIterator<Item = &[u8]> + ExactSizeIterator {
+        self.pixels.chunks_exact(3 * usize::from(self.header.width).max(1))
     }
 
     /// Le rouge, le vert et le bleu du pixel de la colonne `x` et de la ligne `y`.
@@ -139,11 +162,10 @@ impl Angles {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::buffers::Buffers;
 
     fn frame(yaw: f32, pitch: f32) -> Frame {
-        let header = FrameHeader { width: 384, height: 256, focal: 940.0, yaw, pitch, ..FrameHeader::default() };
-        Frame { header, truth: None, pixels: Buffers::default().take(384 * 256 * 3) }
+        let image = ImageGeometry { width: 384, height: 256, focal: 940.0 };
+        Frame::new(image, Angles { yaw, pitch }, vec![0; 384 * 256 * 3])
     }
 
     fn assert_close(left: [f32; 2], right: [f32; 2], within: f32) {

@@ -25,6 +25,12 @@ pub(crate) struct Buffer {
     home: Buffers,
 }
 
+impl From<Vec<u8>> for Buffer {
+    fn from(bytes: Vec<u8>) -> Self {
+        Self { bytes, home: Buffers::default() }
+    }
+}
+
 impl Deref for Buffer {
     type Target = [u8];
 

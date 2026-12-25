@@ -34,6 +34,7 @@ pub mod wire;
 
 pub use aimlabs_core::bot::{BotCommand, DrawnShape, ImageGeometry, TimedCommand, Tone, Truth, TruthTarget};
 pub use aimlabs_core::hit::Zone;
+pub use aimlabs_core::params::{ParamKind, ParamOption, ParamSpec, ParamValue};
 pub use aimlabs_core::settings::Rules;
 pub use bot::Bot;
 pub use frame::{Angles, Frame};

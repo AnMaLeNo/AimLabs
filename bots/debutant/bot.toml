@@ -1,0 +1,3 @@
+name = "Débutant"
+description = "Trouve les têtes sans réseau de neurones : ce qui dépasse de l'horizon et n'est pas lisse. L'exemple à lire pour écrire le sien."
+run = ["cargo", "run", "--release", "--quiet", "-p", "debutant"]
