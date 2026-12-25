@@ -22,7 +22,7 @@ export function TopBar() {
     <header className="relative flex h-[3.1rem] items-stretch gap-1 border-b-2 border-horizon bg-sky pl-4 max-md:pl-1 max-sm:h-12 max-sm:pl-3">
       <NavLink to="/" className="mr-4 flex shrink-0 items-center gap-2 text-lg font-[720] tracking-[-0.01em] max-lg:mr-2 sm:max-md:hidden">
         <Icon name="target" />
-        <span className="narrow">AimLabs</span>
+        <span className={cx("narrow", happening && "max-sm:sr-only")}>AimLabs</span>
       </NavLink>
       <nav aria-label="Pages" className="flex shrink-0 items-stretch max-sm:hidden">
         {PAGES.map(({ path, name, icon }) => (
@@ -55,7 +55,7 @@ export function TopBar() {
           {happening?.kind === "stopped" && <Stopped {...happening} />}
         </div>
         <GameState crowded={happening !== null} />
-        <Hand />
+        <Hand crowded={happening !== null} />
       </div>
     </header>
   );
@@ -131,7 +131,10 @@ function Stopped({ bench: { bench, why }, onDismiss }: { bench: StoppedBench; on
     <>
       <Link to="/epreuves" title="Voir pourquoi" className={EVENT}>
         <span className="truncate">
-          <strong className="font-[620]">{BENCH_TEXTS[bench.kind].short}</strong> : arrêt, {stopRemark(why)}
+          <span className="max-sm:sr-only">
+            <strong className="font-[620]">{BENCH_TEXTS[bench.kind].short}</strong> :
+          </span>{" "}
+          {stopRemark(why)}
         </span>
         <Icon name="right" className="shrink-0" />
       </Link>
@@ -189,7 +192,7 @@ function Pulse({ crowded }: { crowded: boolean }) {
 }
 
 /** Qui tient la souris : le jeu, ou l'interface. */
-function Hand() {
+function Hand({ crowded }: { crowded: boolean }) {
   const playing = useLive(({ snapshot, connection }) => (connection === "lost" ? null : (snapshot?.playing ?? null)));
   const embedded = useLab()?.embedded ?? false;
   const command = useCommand();
@@ -220,7 +223,7 @@ function Hand() {
       ) : (
         <Button look="action" onClick={() => command.mutate({ do: "resume" })}>
           Reprendre
-          {embedded && <Kbd className="max-md:hidden">Échap</Kbd>}
+          {embedded && <Kbd className={crowded ? "max-lg:hidden" : "max-md:hidden"}>Échap</Kbd>}
         </Button>
       )}
     </div>

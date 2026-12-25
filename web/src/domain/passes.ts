@@ -94,7 +94,7 @@ export function passDomain(series: readonly CrossingSeries[], view: PassView): [
   const places = series.flatMap(({ passes }) =>
     passes.flatMap((pass) => {
       const move = place(pass, view);
-      return [...pass.beside.flatMap(({ from, to }) => [from, to]), ...pass.shots.map(({ at }) => at)].map(move);
+      return pass.shots.map(({ at }) => move(at));
     }),
   );
   if (view.unit === "milliseconds") {

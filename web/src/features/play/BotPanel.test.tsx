@@ -103,7 +103,7 @@ it("connecté, montre ses paramètres et les lui transmet", async () => {
 it("pendant une épreuve, ses paramètres ne bougent plus", () => {
   const { say, state } = open();
   state({ kind: "running" });
-  const bench = { bench: DEFAULTS.crossing, progress: 0, remainingSeconds: 60, step: { kind: "settling" }, done: 0, succeeded: 0 } as const;
+  const bench = { bench: DEFAULTS.crossing, player: "bot", progress: 0, remainingSeconds: 60, step: { kind: "settling" }, done: 0, succeeded: 0 } as const;
   act(() => say({ ...GAME, playing: true, bot: BOT, bench }));
   expect(screen.getByRole("switch", { name: "Anticiper" })).toBeDisabled();
   expect(screen.getByRole("switch", { name: "Armé le temps de l’épreuve" })).toBeDisabled();

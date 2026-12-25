@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { PlayerSummary, RunSummary } from "../api/types";
 import { GAME, run } from "../test/world";
 import { DEFAULTS } from "./bench";
-import { rankRuns, remarksOf, sameRate, whyStopped } from "./ranking";
+import { rankRuns, remarksOf, sameRate, unlike, whyStopped } from "./ranking";
 
 const bot = (name: string, version = "1", changed: string[] = [], remote = false): PlayerSummary => ({ kind: "bot", name, version, changed, remote });
 const speed = (value: number) => ({ value, unit: "metresPerSecond" as const });
@@ -54,19 +54,23 @@ describe("ne met ensemble que ce qui a été obtenu dans les mêmes conditions",
     expect(lines({}, {})).toEqual([["", "10"]]);
   });
 
-  it("un réglage changé sépare, et dit lequel ; l'autre ligne a celui d'origine", () => {
+  it("un réglage changé sépare, et dit lequel ; ce qui n'est pas dit est d'origine", () => {
     expect(lines({ headline: speed(50), player: bot("Tireur", "1", ["Marge : 0,3"]) }, {}, { headline: speed(30), player: bot("Tireur", "1", ["Marge : 0,8", "Anticiper : non"]) })).toEqual([
-      ["Marge : 0,3, Anticiper : d’origine", "0"],
-      ["Marge : d’origine, Anticiper : d’origine", "1"],
-      ["Marge : 0,8, Anticiper : non", "2"],
+      ["Marge\u00a0: 0,3", "0"],
+      ["réglages d’origine", "1"],
+      ["Marge\u00a0: 0,8, Anticiper\u00a0: non", "2"],
     ]);
   });
 
-  it("ne répète pas un réglage que toutes les lignes partagent", () => {
+  it("ne répète pas un réglage que toutes les lignes de ce bot partagent, et compte ceux qui seraient trop longs à lire", () => {
     const fire = "Tirer : oui";
     expect(lines({ headline: speed(50), player: bot("Tireur", "1", [fire]) }, { player: bot("Tireur", "1", [fire, "Marge : 0,3"]) })).toEqual([
-      ["Marge : d’origine", "0"],
-      ["Marge : 0,3", "1"],
+      ["", "0"],
+      ["Marge\u00a0: 0,3", "1"],
+    ]);
+    expect(lines({ headline: speed(50) }, { player: bot("Tireur", "1", ["A : 1", "B : 2", "C : 3", "D : 4"]) })).toEqual([
+      ["réglages d’origine", "0"],
+      ["4 réglages changés", "1"],
     ]);
     // Un autre bot n'a pas les mêmes réglages : les siens ne disent rien de celui-ci.
     expect(lines({ headline: speed(50), player: bot("Tireur", "1", [fire]) }, { player: bot("Viseur") })).toEqual([
@@ -75,29 +79,19 @@ describe("ne met ensemble que ce qui a été obtenu dans les mêmes conditions",
     ]);
   });
 
-  it("une autre machine, une image réduite, un autre écran ou une autre carte aussi", () => {
-    expect(lines({ headline: speed(50), player: bot("Tireur", "1", [], true) }, {})).toEqual([
-      ["autre machine", "0"],
-      ["", "1"],
-    ]);
-    expect(lines({ headline: speed(50), rules: { ...rules, vision: "low" } }, {})).toEqual([
-      ["image à 360 lignes", "0"],
-      ["", "1"],
-    ]);
-    expect(lines({ headline: speed(50), view: [2560, 1440] }, {})).toEqual([
-      ["2560 × 1440", "0"],
-      ["1920 × 1080", "1"],
-    ]);
-    expect(lines({ headline: speed(50), gpu: "Apple M5" }, {})).toEqual([
-      ["Apple M5", "0"],
-      ["RTX 3080", "1"],
-    ]);
+  it("une autre machine, une image réduite, un autre écran ou une autre carte aussi ; seule la ligne à part le dit", () => {
+    const apart = (change: Partial<RunSummary>, trait: string) => expect(lines({ headline: speed(50), ...change }, {})).toEqual([[trait, "0"], ["", "1"]]);
+    apart({ player: bot("Tireur", "1", [], true) }, "autre machine");
+    apart({ rules: { ...rules, vision: "low" } }, "image à 360 lignes");
+    apart({ view: [2560, 1440] }, "2560 × 1440");
+    // Une autre carte, c'est une autre machine : son écran et sa cadence vont avec.
+    apart({ gpu: "Apple M5", view: [2560, 1664], fps: 231 }, "sur Apple M5");
   });
 
   it("une cadence un peu différente ne sépare pas, une tout autre si", () => {
     expect(lines({ fps: 412 }, { fps: 398 })).toEqual([["", "10"]]);
     expect(lines({ headline: speed(50), fps: 402 }, { fps: 58 })).toEqual([
-      ["402\u00a0i/s", "0"],
+      ["", "0"],
       ["58\u00a0i/s", "1"],
     ]);
   });
@@ -118,7 +112,7 @@ it("deux cadences se valent quand un bot n'y perd pas plus d'une demi-millisecon
 });
 
 it("dit pourquoi une épreuve n'est pas allée au bout", () => {
-  expect(whyStopped({ kind: "botLeft", name: "Tireur" })).toBe("L’épreuve s’est arrêtée avant la fin : « Tireur » s’est déconnecté.");
+  expect(whyStopped({ kind: "botLeft", name: "Tireur" })).toBe("L’épreuve s’est arrêtée avant la fin : «\u00a0Tireur\u00a0» s’est déconnecté.");
   expect(whyStopped({ kind: "gameFailed", why: "La carte graphique ne répond plus." })).toBe("L’épreuve s’est arrêtée : le jeu n’a pas pu continuer. La carte graphique ne répond plus.");
   expect(remarksOf(run({ interrupted: { kind: "botLeft", name: "Tireur" } }))).toEqual(["partiel, bot parti"]);
 });
@@ -126,6 +120,17 @@ it("dit pourquoi une épreuve n'est pas allée au bout", () => {
 it("dans une liste, dit d'un bot le réglage changé, ou combien", () => {
   const remarks = (...changed: string[]) => remarksOf(run({ player: bot("Tireur", "1", changed) }));
   expect(remarks()).toEqual([]);
-  expect(remarks("Marge : 0,3")).toEqual(["Marge : 0,3"]);
+  expect(remarks("Marge : 0,3")).toEqual(["Marge\u00a0: 0,3"]);
   expect(remarks("Marge : 0,3", "Anticiper : non")).toEqual(["2 réglages changés"]);
+});
+
+it("entre deux résultats, dit en deux mots ce qui n'était pas pareil", () => {
+  const own = run({ player: bot("Tireur", "1") });
+  const other = (change: Partial<RunSummary>) => unlike(run({ player: bot("Tireur", "1"), ...change }), own);
+  expect(other({ fps: 412 })).toEqual([]);
+  expect(other({ player: bot("Tireur", "1", ["Marge : 0,3"], true) })).toEqual(["autres réglages", "autre machine"]);
+  expect(other({ gpu: "NVIDIA GeForce RTX 4090", fps: 900 })).toEqual(["sur RTX 4090"]);
+  expect(other({ view: [2560, 1440], fps: 240 })).toEqual(["2560 × 1440", "240\u00a0i/s"]);
+  // D'un autre bot, ou d'une autre version, les réglages ne se comparent pas.
+  expect(other({ player: bot("Viseur", "1", ["Douceur : 0,5"]) })).toEqual([]);
 });

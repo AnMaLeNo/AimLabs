@@ -64,6 +64,7 @@ export const GAME: GameSnapshot = {
   place: { x: 0, z: 0, yaw: 0 },
   view: [1920, 1080],
   verticalFov: 75,
+  keyboard: {},
   gpu: "",
   fps: 400,
   resting: false,

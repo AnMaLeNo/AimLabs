@@ -6,7 +6,7 @@ import { BENCH_TEXTS, benchKey, counts, headlineOf, headlineText, playerName } f
 import { duration, plural, when } from "../../domain/format";
 import { silence } from "../../domain/obstacles";
 import { sightOf } from "../../domain/plan";
-import { traitsOf, whyStopped } from "../../domain/ranking";
+import { unlike, whyStopped } from "../../domain/ranking";
 import { buttonClass, ConfirmButton } from "../../ui/Button";
 import { Icon } from "../../ui/icons";
 import { Empty, Notice } from "../../ui/Notice";
@@ -122,8 +122,7 @@ function Neighbours({ run }: { run: Run }) {
   const best = others.find(({ id }) => id !== previous?.id);
   const ceiling = same.find(({ player, id }) => player.kind === "oracle" && id !== run.id);
   const own = runs.find(({ id }) => id === run.id);
-  /** Sa version, et ce qui n'était pas pareil : un écart peut venir de là. */
-  const unlike = (other: RunSummary) => [other.player.kind === "bot" && other.player.version, ...(own ? traitsOf(other, [own, other]) : [])].filter(Boolean).join(", ");
+  const detail = (other: RunSummary) => [other.player.kind === "bot" && other.player.version, ...(own ? unlike(other, own) : [])].filter(Boolean).join(", ");
   return (
     <section>
       <h2 className="mb-1 text-base">À la même épreuve</h2>
@@ -131,8 +130,8 @@ function Neighbours({ run }: { run: Run }) {
         {others.length === 0 ? "Aucun autre résultat pour l’instant : rien à quoi le comparer." : rank > 0 ? `${rank === 1 ? "Le meilleur" : `${rank}e`} sur ${ranked.length}.` : `${plural(others.length, "autre résultat", "autres résultats")}.`}
       </p>
       <ul className="mt-1.5 space-y-1.5">
-        {previous && <Against run={run} other={previous} name={`Le précédent de ${playerName(run.player)}`} detail={unlike(previous)} />}
-        {best && <Against run={run} other={best} name={rank === 1 ? "Le suivant" : "Le meilleur"} detail={[playerName(best.player), unlike(best)].filter(Boolean).join(" ")} />}
+        {previous && <Against run={run} other={previous} name={`Le précédent de ${playerName(run.player)}`} detail={detail(previous)} />}
+        {best && <Against run={run} other={best} name={rank === 1 ? "Le suivant" : "Le meilleur"} detail={[playerName(best.player), detail(best)].filter(Boolean).join(" ")} />}
         {ceiling && <Against run={run} other={ceiling} name="Le plafond" detail="" />}
       </ul>
     </section>

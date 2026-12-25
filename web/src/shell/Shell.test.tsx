@@ -36,7 +36,7 @@ function open({ path = "/reglages", lab = {}, snapshot = GAME }: { path?: string
   return { ...world, asked, user: userEvent.setup() };
 }
 
-const bench = { bench: DEFAULTS.crossing, progress: 0.4, remainingSeconds: 60, step: { kind: "settling" }, done: 10, succeeded: 7 } as const;
+const bench = { bench: DEFAULTS.crossing, player: "bot", progress: 0.4, remainingSeconds: 60, step: { kind: "settling" }, done: 10, succeeded: 7 } as const;
 
 describe("les chiffres mènent aux pages", () => {
   it("de partout", async () => {
@@ -96,25 +96,26 @@ describe("ce qui survient se loge dans la barre", () => {
   });
 
   it("une épreuve qu'on passe à la souris se reprend quand le jeu est en pause", async () => {
-    const { asked, say, user } = open({ path: "/epreuves", snapshot: { ...GAME, playing: false, bench } });
+    const aimed = { ...bench, bench: DEFAULTS.aim, player: "human" } as const;
+    const { asked, say, user } = open({ path: "/epreuves", snapshot: { ...GAME, playing: false, bench: aimed } });
     await user.click(screen.getByRole("button", { name: "Reprendre" }));
     await waitFor(() => expect(asked.at(-1)?.body).toEqual({ do: "resume" }));
-    act(() => say({ ...GAME, playing: true, bench }));
+    act(() => say({ ...GAME, playing: true, bench: aimed }));
     expect(screen.queryByRole("button", { name: /Reprendre|pause/ })).not.toBeInTheDocument();
   });
 
   it("une épreuve qui s'arrête toute seule sans rien laisser le dit, celle qu'on arrête non", async () => {
     const stopped = { at: 5, bench: DEFAULTS.crossing, player: "bot", why: { kind: "modelMissing", why: "Fichier abîmé." }, run: null } as const;
     const { say, user } = open({ snapshot: { ...GAME, stopped: { ...stopped, why: { kind: "stopped" } } } });
-    expect(screen.queryByRole("link", { name: /arrêt/ })).not.toBeInTheDocument();
+    expect(screen.queryByTitle("Voir pourquoi")).not.toBeInTheDocument();
     act(() => say({ ...GAME, stopped }));
-    await user.click(screen.getByRole("link", { name: "Traversée : arrêt, modèle manquant" }));
+    await user.click(screen.getByRole("link", { name: "Traversée : modèle manquant" }));
     expect(screen.getByText("page /epreuves")).toBeVisible();
     await user.keyboard("[Digit1]");
-    expect(screen.queryByRole("link", { name: /arrêt/ })).not.toBeInTheDocument();
+    expect(screen.queryByTitle("Voir pourquoi")).not.toBeInTheDocument();
     // Son résultat partiel l'annonce déjà.
     act(() => say({ ...GAME, stopped: { ...stopped, at: 9, run: "partiel" } }));
-    expect(screen.queryByRole("link", { name: /arrêt/ })).not.toBeInTheDocument();
+    expect(screen.queryByTitle("Voir pourquoi")).not.toBeInTheDocument();
   });
 });
 

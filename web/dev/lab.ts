@@ -84,8 +84,8 @@ const SETTINGS: Settings = {
   window: null,
 };
 
-/** Un clavier français, sur la machine du jeu : `KeyW` y est la touche « Z ». Le jeu ne le dit pas encore, voir `src/api/awaited.ts`. */
-const AZERTY = { keyboard: { KeyQ: "a", KeyW: "z", KeyA: "q", KeyZ: "w", KeyM: ",", Semicolon: "m", Comma: ";", Period: ":", Slash: "!", Digit1: "&", Digit2: "é", Digit3: '"', Digit4: "'", Digit5: "(", Digit6: "-" } };
+/** Un clavier français, sur la machine du jeu : `KeyW` y est la touche « Z ». */
+const AZERTY: Record<string, string> = { KeyQ: "a", KeyW: "z", KeyA: "q", KeyZ: "w", KeyM: ",", Semicolon: "m", Comma: ";", Period: ":", Slash: "!", Digit1: "&", Digit2: "é", Digit3: '"', Digit4: "'", Digit5: "(", Digit6: "-" };
 
 const CODES = ["k3m9x2c7tq4z", "p7wd4n8hv2rs", "t6bq9xj3mf5c"];
 
@@ -287,7 +287,7 @@ export class FakeLab {
       recording: this.#recording?.seconds ?? null,
       botAddresses: this.#settings.network.remoteBots ? ["192.168.1.10:7777"] : [],
       verticalFov: VERTICAL_FOV,
-      ...AZERTY,
+      keyboard: AZERTY,
     };
   }
 
@@ -460,10 +460,11 @@ export class FakeLab {
 
   #benchSnapshot(): GameSnapshot["bench"] {
     if (!this.#bench) return null;
-    const { bench, played, done, clock } = this.#bench;
+    const { bench, author, played, done, clock } = this.#bench;
     const total = played.steps.length;
     return {
       bench,
+      player: author.player.kind,
       progress: done / total,
       remainingSeconds: (total - done) * 2.1,
       step: this.#missing ? { kind: "waitingForBot" } : clock < 6 ? { kind: "loading" } : clock < 12 ? { kind: "settling" } : (played.steps[Math.min(done, total - 1)]?.step ?? { kind: "settling" }),

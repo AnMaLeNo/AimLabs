@@ -1,6 +1,6 @@
 import { type ReactNode, useId, useState } from "react";
 
-import { useBenchRunning, useCommand } from "../../api/hooks";
+import { useBenchRunning, useCommand, useLive } from "../../api/hooks";
 import { metres } from "../../domain/format";
 import { type Extent, fitFrame, type Frame, toPixel } from "../../domain/plan";
 import { clamp, snap } from "../../domain/stats";
@@ -121,9 +121,11 @@ const MOVED = 0.5;
 function BackToStart() {
   const { x, ahead, turn } = useViewpoint();
   const taken = useBenchRunning();
+  const playing = useLive(({ snapshot }) => snapshot?.playing ?? false);
   const command = useCommand();
   const lookingAway = Math.cos((turn * Math.PI) / 180) < Math.SQRT1_2;
-  if (taken || (Math.hypot(x, ahead) <= MOVED && !lookingAway)) return null;
+  // Pendant qu'on joue, une touche le fait, et le bouton ne ferait que paraître et disparaître.
+  if (taken || playing || (Math.hypot(x, ahead) <= MOVED && !lookingAway)) return null;
   return (
     <Button small icon="restart" title="Relève aussi les cibles, et remet les compteurs à zéro" onClick={() => command.mutate({ do: "reset" })} className="absolute top-2 right-2">
       Revenir au départ

@@ -47,7 +47,7 @@ export function DetectorPage() {
           ) : obstacle ? (
             <Notice>{obstacle}</Notice>
           ) : (
-            <TrainingForm models={models} />
+            <TrainingForm models={models} fallen={failed ? training.request : null} />
           )}
         </section>
       </div>

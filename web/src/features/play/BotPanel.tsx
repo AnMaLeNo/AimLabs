@@ -37,7 +37,7 @@ export function BotPanel() {
   ];
   return (
     // Sur un téléphone, il passe devant l'image tant qu'il n'y a pas d'image à voir.
-    <section aria-label="Bot" className={cx("flex min-h-0 min-w-0 flex-col bg-panel max-lg:min-h-[30rem]", connected && "max-md:order-3")}>
+    <section aria-label="Bot" className={cx("flex min-h-0 min-w-0 flex-col bg-panel max-lg:min-h-[30rem] md:max-lg:col-span-2", connected && "max-md:order-3")}>
       <div className="space-y-3 p-3">
         <Identity active={active} />
         <Segmented label="Ce que montre ce panneau" value={tab} options={connected ? tabs : tabs.slice(1)} onChange={(next) => setChosen({ tab: next, during: situation })} fill />

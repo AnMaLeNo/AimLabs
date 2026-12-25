@@ -1,6 +1,16 @@
 /** Espace insécable : un nombre ne se sépare jamais de son unité. */
 const NBSP = "\u00a0";
 
+/** Un nom entre guillemets, qui ne s'en sépare pas en fin de ligne. */
+export function quoted(name: string): string {
+  return `«${NBSP}${name}${NBSP}»`;
+}
+
+/** Une phrase venue d'ailleurs, dont aucune ligne ne commencera par un signe de ponctuation. */
+export function typeset(text: string): string {
+  return text.replaceAll(/ (?=[:;?!»])/g, NBSP).replaceAll("« ", `«${NBSP}`);
+}
+
 const formats = new Map<string, Intl.NumberFormat>();
 
 function format(least: number, most: number): Intl.NumberFormat {

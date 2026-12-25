@@ -2,7 +2,6 @@ import { useMemo } from "react";
 
 import { keyName } from "../domain/keys";
 import { useOwnLayout } from "../ui/layout";
-import { keyboardOf } from "./awaited";
 import { useLive } from "./hooks";
 
 /**
@@ -11,7 +10,7 @@ import { useLive } from "./hooks";
  */
 export function useKeyName(): (code: string) => string {
   const own = useOwnLayout();
-  const games = useLive(({ snapshot }) => snapshot && keyboardOf(snapshot));
+  const games = useLive(({ snapshot }) => snapshot?.keyboard ?? null);
   return useMemo(() => {
     const layout = new Map([...own, ...Object.entries(games ?? {})]);
     return (code) => keyName(code, layout);

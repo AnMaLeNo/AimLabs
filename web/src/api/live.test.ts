@@ -135,7 +135,7 @@ describe("le direct", () => {
     const { live, say } = fakeLive();
     const step = (speed: number) => ({ kind: "crossing", height: "chest", distance: 10, speed }) as const;
     const bench = (done: number, succeeded: number, speed: number): GameSnapshot => {
-      const running: BenchSnapshot = { bench: DEFAULTS.crossing, progress: 0, remainingSeconds: null, step: step(speed), done, succeeded };
+      const running: BenchSnapshot = { bench: DEFAULTS.crossing, player: "bot", progress: 0, remainingSeconds: null, step: step(speed), done, succeeded };
       return { ...GAME, bench: running };
     };
     say(GAME);
@@ -157,7 +157,7 @@ describe("le direct", () => {
     const { live, say } = fakeLive();
     const bench = (done: number, succeeded: number): GameSnapshot => ({
       ...GAME,
-      bench: { bench: DEFAULTS.crossing, progress: 0, remainingSeconds: null, step: { kind: "crossing", height: "chest", distance: 10, speed: 3 }, done, succeeded },
+      bench: { bench: DEFAULTS.crossing, player: "bot", progress: 0, remainingSeconds: null, step: { kind: "crossing", height: "chest", distance: 10, speed: 3 }, done, succeeded },
     });
     live.start();
     say(bench(0, 0));
@@ -216,7 +216,7 @@ describe("un réglage demandé au jeu", () => {
     say(GAME);
     expect(live.getState().refusals).toEqual({});
 
-    say({ ...GAME, bench: { bench: DEFAULTS.crossing, progress: 0, remainingSeconds: null, step: { kind: "settling" }, done: 0, succeeded: 0 } });
+    say({ ...GAME, bench: { bench: DEFAULTS.crossing, player: "bot", progress: 0, remainingSeconds: null, step: { kind: "settling" }, done: 0, succeeded: 0 } });
     await refused();
     say(GAME);
     expect(live.getState().refusals).toEqual({});

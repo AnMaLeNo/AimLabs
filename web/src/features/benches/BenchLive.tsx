@@ -1,10 +1,9 @@
 import { type ReactNode } from "react";
 import { Link } from "react-router";
 
-import { playerIn } from "../../api/awaited";
 import { useCommand, useLive } from "../../api/hooks";
 import type { TrailEntry } from "../../api/live";
-import type { BenchConfig, BenchStep, GameSnapshot } from "../../api/types";
+import type { BenchConfig, BenchStep } from "../../api/types";
 import { linear } from "../../charts/scale";
 import { BENCH_TEXTS, canonical, CASE_TEXTS, type Config, describeBench, describeStep, HEIGHT_NAMES, playerName } from "../../domain/bench";
 import { fixed, metres, percent, plain, plural, roughDuration, withUnit } from "../../domain/format";
@@ -25,11 +24,13 @@ export function BenchLive() {
   });
   const done = useLive(({ snapshot }) => snapshot?.bench?.done ?? 0);
   const succeeded = useLive(({ snapshot }) => snapshot?.bench?.succeeded ?? 0);
-  const who = useLive(({ snapshot }) => snapshot && whoPlays(snapshot));
+  const player = useLive(({ snapshot }) => snapshot?.bench?.player ?? null);
+  const bot = useLive(({ snapshot }) => snapshot?.bot?.name ?? null);
   const playing = useLive(({ snapshot }) => snapshot?.playing ?? false);
   const command = useCommand();
   const names = useBenchNames();
-  if (!bench || !step) return null;
+  if (!bench || !step || !player) return null;
+  const who = player === "bot" ? bot : playerName({ kind: player });
   // Le jeu ne se met en pause que pour une personne, qui la passe à la souris : il l'attend.
   const paused = step.kind === "settling" && !playing;
   return (
@@ -76,12 +77,6 @@ export function BenchLive() {
       <Trail bench={bench} step={step} done={done} />
     </div>
   );
-}
-
-function whoPlays(snapshot: GameSnapshot): string | null {
-  const player = playerIn(snapshot);
-  if (player === "bot") return snapshot.bot?.name ?? null;
-  return player && playerName({ kind: player });
 }
 
 function BigNumber({ name, value, unit }: { name: string; value: string; unit: string }) {
@@ -192,7 +187,7 @@ function SpeedPlot({ points, current, count, range }: { points: readonly { speed
   const x = linear([0, Math.max(1, count - 1)], [PLOT.left + 8, Math.max(PLOT.left + 9, width - 8)]);
   const up = linear([Math.log(range[0]), Math.log(range[1])], [height - PLOT.bottom, PLOT.top]);
   const y = (speed: number) => up(Math.log(Math.min(range[1], Math.max(range[0], speed))));
-  const marks = [0.5, 1, 2, 5, 10, 20, 50, 100, 200].filter((mark) => mark >= range[0] && mark <= range[1]);
+  const marks = [0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].filter((mark) => mark >= range[0] && mark <= range[1]);
   return (
     <div ref={ref} className="h-[clamp(11rem,42vh,30rem)] max-sm:h-[11rem]">
       {width > 0 && (

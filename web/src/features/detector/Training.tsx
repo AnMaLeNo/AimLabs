@@ -19,7 +19,7 @@ const NAME = /^[A-Za-z0-9][\w-]{0,63}$/;
 
 const ASKED = "aimlabs.entrainement";
 
-/** Le dernier entraînement demandé, s'il n'a pas donné son modèle : redemandé à l'identique, il reprend où il en était. */
+/** Le dernier entraînement demandé d'ici, s'il n'a pas donné son modèle : redemandé à l'identique, il reprend où il en était. */
 function lastAsked(models: readonly ModelInfo[]): TrainingRequest | null {
   try {
     const asked = JSON.parse(localStorage.getItem(ASKED) ?? "null") as TrainingRequest | null;
@@ -32,11 +32,11 @@ function lastAsked(models: readonly ModelInfo[]): TrainingRequest | null {
   return null;
 }
 
-/** Apprendre un nouveau modèle, d'ici. */
-export function TrainingForm({ models }: { models: readonly ModelInfo[] }) {
+/** Apprendre un nouveau modèle, d'ici. `fallen` : celui qui vient de tomber. */
+export function TrainingForm({ models, fallen }: { models: readonly ModelInfo[]; fallen: TrainingRequest | null }) {
   const id = useId();
   const start = useStartTraining();
-  const [unfinished] = useState(() => lastAsked(models));
+  const [unfinished] = useState(() => fallen ?? lastAsked(models));
   const [name, setName] = useState(unfinished?.name ?? "");
   const [steps, setSteps] = useState(unfinished?.steps ?? 20_000);
   const [from, setFrom] = useState(unfinished ? (unfinished.from ?? SCRATCH) : (models[0]?.id ?? SCRATCH));

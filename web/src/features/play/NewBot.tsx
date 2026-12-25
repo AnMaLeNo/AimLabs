@@ -42,7 +42,7 @@ export function NewBot() {
           autoComplete="off"
           autoCapitalize="none"
           spellCheck={false}
-          placeholder="mon-bot"
+          placeholder={made ? "encore-un" : "mon-bot"}
           className="h-[1.95rem] min-w-0 flex-1 rounded-sm border border-line-strong bg-page px-2.5 font-[540] placeholder:text-ink-3 focus:border-focus focus:outline-none max-sm:h-11"
         />
         <Button type="submit" disabled={name === "" || create.isPending}>
@@ -65,7 +65,7 @@ function Next({ name }: { name: string }) {
       <p>
         <strong className="font-[620]">{name}</strong> est dans la liste. Son programme est là, sur la machine du jeu :
       </p>
-      <CopyText name="où est son programme" text={[folder, name, "src", "main.rs"].join(separator)} />
+      <CopyText whole name="où est son programme" text={[folder, name, "src", "main.rs"].join(separator)} />
       <p className="text-ink-2">Change-le, puis lance-le : il se compile à chaque lancement, et son erreur s’affiche ici s’il y en a une. Augmente la version de son Cargo.toml quand il progresse : le classement les sépare.</p>
       {stopped && (
         <Button small icon="play" disabled={start.isPending} onClick={() => start.mutate(name)} className="[&_svg]:text-tracer">

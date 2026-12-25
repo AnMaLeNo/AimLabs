@@ -259,14 +259,16 @@ export function RangeFacts() {
   const wide = angle === null ? null : 2 * Math.tan(angle) * away;
   const escapes = angle !== null && leavesSight(range, angle, from);
   const moves = range.path !== "still" && range.speed > 0;
+  const moved = away !== range.distance;
   return (
     <p>
       {wide !== null && (
         <>
-          {away === range.distance ? "À" : "D’où tu es, à"} {metres(away)}, {bot} voit {withUnit(fixed(wide, 1), "m")} de large{escapes && " : la cible en sort"}.{" "}
+          {moved ? "D’où tu es, à" : "À"} {metres(away)}, {bot} voit {withUnit(fixed(wide, 1), "m")} de large{escapes && " : la cible en sort"}.{" "}
         </>
       )}
-      {moves && total !== null && `${escapes ? "Elle" : "La cible"} avance de ${travelText((range.speed * total) / 1000)} par décision.`}
+      {/* Loin du départ, une seconde phrase ferait passer à la ligne et bouger le plan à chaque pas. */}
+      {moves && !moved && total !== null && `${escapes ? "Elle" : "La cible"} avance de ${travelText((range.speed * total) / 1000)} par décision.`}
     </p>
   );
 }

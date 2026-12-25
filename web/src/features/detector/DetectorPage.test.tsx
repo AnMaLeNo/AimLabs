@@ -67,8 +67,10 @@ it("montre où il en est : il se compile, il se prépare, il apprend, et son jou
   expect(screen.queryByRole("log")).not.toBeInTheDocument();
 });
 
-it("tombé, dit pourquoi, et laisse en lancer un autre", () => {
+it("tombé, dit pourquoi, et propose de le reprendre", () => {
   open({ training: { ...training, state: { kind: "failed", why: "L'entraînement s'est arrêté (code 101).\nCUDA out of memory" }, step: 900 } });
   expect(screen.getByRole("alert")).toHaveTextContent("L'entraînement s'est arrêté (code 101).CUDA out of memory");
-  expect(screen.getByRole("button", { name: /l’entraînement$/ })).toBeVisible();
+  // D'où qu'il ait été lancé, le redemander tel quel le fait reprendre.
+  expect(screen.getByRole("textbox", { name: "Nom du nouveau modèle" })).toHaveValue("loin");
+  expect(screen.getByRole("button", { name: "Reprendre l’entraînement" })).toBeEnabled();
 });

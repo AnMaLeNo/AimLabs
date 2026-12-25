@@ -21,7 +21,6 @@ dépôt, `assets/ka/catalog.json` et `crates/core/src/settings.rs` ; la construc
 |---|---|
 | `src/api/types.ts` | produit depuis Rust, ne se modifie pas à la main |
 | `src/api/live.ts` | le direct : connexion, reprise, réglages demandés au jeu |
-| `src/api/awaited.ts` | ce que la page sait déjà montrer et que l'API ne dit pas encore |
 | `src/domain/` | ce qui se calcule sans écran : géométrie du plan, épreuves, classement, touches |
 | `src/charts/` | la fiche, les courbes ; `src/ui/` les commandes |
 | `src/features/` | une page par dossier |

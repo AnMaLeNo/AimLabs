@@ -94,9 +94,11 @@ function Row({ row, y, x, domain, labelWidth, width }: { row: SheetRow; y: numbe
       {row.body.map((span) => (
         <rect key={span.from} {...box(span)} y={y - 5} height="10" fill="var(--color-body)" />
       ))}
-      {row.beside.map((span) => (
-        <Signalled key={span.from} {...box(span)} y={y} color={span.wrong ? "var(--color-kill-ink)" : "var(--color-ink-3)"} />
-      ))}
+      {row.beside.map((span) => {
+        const color = span.wrong ? "var(--color-kill-ink)" : "var(--color-ink-3)";
+        const side = span.from >= high ? 1 : span.to <= low ? -1 : null;
+        return side ? <Beyond key={span.from} x={x(inside(span.from))} y={y} side={side} color={color} /> : <Signalled key={span.from} {...box(span)} y={y} color={color} />;
+      })}
       {row.seen.map((span) => (
         <Signalled key={span.from} {...box(span)} y={y} color="var(--color-reticle)" />
       ))}
@@ -104,7 +106,7 @@ function Row({ row, y, x, domain, labelWidth, width }: { row: SheetRow; y: numbe
         mark.at >= low && mark.at <= high ? (
           <MarkShape key={index} mark={mark} x={x(mark.at)} y={y} />
         ) : (
-          <Beyond key={index} mark={mark} x={x(inside(mark.at))} y={y} side={mark.at > high ? 1 : -1} />
+          <Beyond key={index} x={x(inside(mark.at))} y={y} side={mark.at > high ? 1 : -1} color={MARK_COLORS[mark.kind]} />
         ),
       )}
       {row.remark && (
@@ -141,8 +143,8 @@ function MarkShape({ mark, x, y }: { mark: SheetMark; x: number; y: number }) {
 const MARK_COLORS = { shot: "var(--color-tracer)", reach: "var(--color-reticle)" };
 
 /** Ce qui tombe hors du cadre ne disparaît pas : une pointe dit de quel côté le chercher. */
-function Beyond({ mark, x, y, side }: { mark: SheetMark; x: number; y: number; side: 1 | -1 }) {
-  return <path d={`M${x + side * 3} ${y}l${-side * 5} -4v8z`} fill={MARK_COLORS[mark.kind]} />;
+function Beyond({ x, y, side, color }: { x: number; y: number; side: 1 | -1; color: string }) {
+  return <path d={`M${x + side * 3} ${y}l${-side * 5} -4v8z`} fill={color} />;
 }
 
 /** La vitesse limite, à sa place entre deux lignes, et l'intervalle qui la contient neuf fois sur dix. */
