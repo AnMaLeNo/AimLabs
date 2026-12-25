@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use glam::Vec3;
 
-use super::trial::{Bullet, Look, Moment, Observation, Route, Shown, Struck, Trial};
+use super::trial::{Bullet, Look, Mark, Moment, Observation, Route, Struck, Trial};
 use super::{AimHeight, BenchConfig, BenchOutcome, BenchPlayer, BenchResult, Headline};
 use crate::arena::Arena;
 use crate::control::{BenchSnapshot, BenchStep};
@@ -342,31 +342,20 @@ impl Running {
         self.player == BenchPlayer::Oracle && !self.script.unarmed
     }
 
-    /// Le jeu passe l'épreuve lui-même : il voit chaque image, et la signale quand il le faut.
+    /// Une image de plus. Quand le jeu passe l'épreuve lui-même, il la signale s'il le faut.
     pub fn framed(&mut self, frame: &Frame) {
-        if self.player == BenchPlayer::Oracle {
-            self.image_sent(frame);
-            if matches!(frame.on_target, Some((0, _))) {
-                self.marked(frame, frame.at);
-            }
+        if self.player == BenchPlayer::Oracle && matches!(frame.on_target, Some((0, _))) {
+            self.marked(frame, frame.at);
         }
     }
 
-    /// Une image part vers le programme. Le registre dit ce qu'elle montrait vraiment.
-    pub fn image_sent(&mut self, frame: &Frame) {
-        let images = &mut self.seen.images;
-        let new = images.last().is_none_or(|last| last.frame < frame.id);
-        if new && self.phase != Phase::Paused && frame.at >= self.seen.placed_at {
-            let on_target = matches!(frame.on_target, Some((0, _)));
-            images.push(Shown { frame: frame.id, at: frame.at, on_target, marked_at: None });
-        }
-    }
-
-    /// Le programme signale la cible sur cette image.
+    /// Le programme signale la cible sur cette image. C'est le registre qui dit s'il a raison, et de quel essai il parle :
+    /// une image d'avant celui-ci ne compte plus.
     pub fn marked(&mut self, frame: &Frame, now: f64) {
-        self.image_sent(frame);
-        if let Ok(index) = self.seen.images.binary_search_by_key(&frame.id, |image| image.frame) {
-            self.seen.images[index].marked_at.get_or_insert(now);
+        let known = self.seen.marks.iter().any(|mark| mark.shown_at == frame.at);
+        if self.phase != Phase::Paused && frame.at >= self.seen.placed_at && !known {
+            let right = matches!(frame.on_target, Some((0, _)));
+            self.seen.marks.push(Mark { shown_at: frame.at, right, received_at: now });
         }
     }
 

@@ -98,8 +98,8 @@ pub(super) struct Observation {
     /// Les moments où le réticule était sur elle.
     pub on_target: Vec<Moment>,
     pub shots: Vec<Bullet>,
-    /// Les images que le programme a reçues.
-    pub images: Vec<Shown>,
+    /// Les images signalées par le programme.
+    pub marks: Vec<Mark>,
     /// Le passage du réticule sur l'axe du corps : l'instant, et la vitesse de la vue en °/s.
     pub axis: Option<(f64, f64)>,
     /// Écart horizontal entre le réticule et l'axe du corps, en degrés, relevé à intervalles réguliers.
@@ -126,15 +126,14 @@ pub(super) enum Struck {
     Nobody,
 }
 
+/// Une image que le programme a signalée.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct Shown {
-    pub frame: u64,
+pub(super) struct Mark {
     /// L'instant de ce qu'elle montrait.
-    pub at: f64,
-    /// La cible était sous le réticule.
-    pub on_target: bool,
-    /// Quand le programme l'a signalée.
-    pub marked_at: Option<f64>,
+    pub shown_at: f64,
+    /// La cible y était bien sous le réticule.
+    pub right: bool,
+    pub received_at: f64,
 }
 
 impl Observation {

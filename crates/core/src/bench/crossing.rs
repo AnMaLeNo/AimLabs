@@ -6,7 +6,7 @@ use glam::Vec3;
 
 use super::limit::LimitSearch;
 use super::runner::{Program, Tally};
-use super::trial::{Look, Observation, Route, Shown, Struck, Trial};
+use super::trial::{Look, Mark, Observation, Route, Struck, Trial};
 use super::{
     AimHeight, BenchResult, CrossingConfig, CrossingPass, CrossingResult, CrossingSeries, CrossingShot, CrossingSpeeds,
     CrossingSuccess, Headline, HeadlineUnit, Span,
@@ -143,9 +143,8 @@ impl Program for Crossing {
                 hit: if let Struck::Target(zone) = shot.hit { Some(zone) } else { None },
             })
             .collect();
-        let marked = seen.images.iter().filter(|image| image.marked_at.is_some());
-        let (right, wrong): (Vec<&Shown>, Vec<&Shown>) = marked.partition(|image| image.on_target);
-        let first_mark = right.iter().filter_map(|image| image.marked_at).reduce(f64::min);
+        let (right, wrong): (Vec<Mark>, Vec<Mark>) = seen.marks.iter().partition(|mark| mark.right);
+        let first_mark = right.iter().map(|mark| mark.received_at).reduce(f64::min);
 
         let hits = shots.iter().filter(|shot| shot.hit.is_some()).count();
         let success = match self.config.success {
@@ -159,8 +158,8 @@ impl Program for Crossing {
             rightwards: self.rightwards,
             success,
             on_target: self.spans.clone(),
-            seen: seen_spans(seen, at),
-            false_marks: wrong.iter().map(|image| at(image.at)).collect(),
+            seen: seen_spans(&right, &self.spans, at),
+            false_marks: wrong.iter().map(|mark| at(mark.shown_at)).collect(),
             shots,
             first_mark_ms: first_mark.and_then(since_arrival),
         });
@@ -205,24 +204,30 @@ impl Program for Crossing {
     }
 }
 
-/// Où était la cible sur les images signalées à raison : une image reçue et non signalée coupe la suite.
-fn seen_spans(seen: &Observation, at: impl Fn(f64) -> f32) -> Vec<Span> {
+/// Où était la cible sur les images signalées à raison, de gauche à droite. Des signalements qui se suivent font un seul
+/// morceau, tant que c'est la même partie du corps qui passe et qu'il n'en manque pas : le programme ne regarde pas toutes
+/// les images, mais il en regarde à peu près tant par seconde, et un trou deux fois plus long que d'habitude veut dire
+/// qu'il ne l'a plus vue.
+fn seen_spans(marks: &[Mark], body: &[Span], at: impl Fn(f64) -> f32) -> Vec<Span> {
+    let part = |place: f32| {
+        let away = |span: &Span| (span.from - place).max(place - span.to);
+        (0..body.len()).min_by(|a, b| away(&body[*a]).total_cmp(&away(&body[*b])))
+    };
+    let marks: Vec<(f64, f32)> = marks.iter().map(|mark| (mark.shown_at, at(mark.shown_at))).collect();
+    let mut gaps: Vec<f64> =
+        marks.windows(2).filter(|pair| part(pair[0].1) == part(pair[1].1)).map(|pair| pair[1].0 - pair[0].0).collect();
+    gaps.sort_by(f64::total_cmp);
+    let longest = gaps.get(gaps.len() / 2).map_or(f64::INFINITY, |usual| 2.0 * usual);
+
     let mut spans: Vec<Span> = Vec::new();
-    let mut open = false;
-    for image in &seen.images {
-        let good = image.on_target && image.marked_at.is_some();
-        if good {
-            let place = at(image.at);
-            match spans.last_mut().filter(|_| open) {
-                Some(span) => span.to = place,
-                None => spans.push(Span { from: place, to: place }),
-            }
+    let mut last: Option<(f64, f32)> = None;
+    for (shown_at, place) in marks {
+        let follows = last.is_some_and(|(before, from)| shown_at - before <= longest && part(from) == part(place));
+        match spans.last_mut().filter(|_| follows) {
+            Some(span) => *span = Span { from: span.from.min(place), to: span.to.max(place) },
+            None => spans.push(Span { from: place, to: place }),
         }
-        open = good;
-    }
-    // Une cible qui va à gauche a parcouru les morceaux, et chacun d'eux, à l'envers.
-    for span in &mut spans {
-        *span = Span { from: span.from.min(span.to), to: span.from.max(span.to) };
+        last = Some((shown_at, place));
     }
     spans.sort_by(|a, b| a.from.total_cmp(&b.from));
     spans

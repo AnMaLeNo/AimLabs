@@ -204,6 +204,24 @@ fn a_late_mark_is_judged_on_the_image_it_names() {
     }
 }
 
+/// Un programme ne regarde qu'une partie des images : ses signalements font une suite tant qu'il garde sa cadence, et un
+/// trou là où il a perdu la cible.
+#[test]
+fn a_hole_in_the_marks_is_a_hole_in_what_was_seen() {
+    let outcome = play(1000.0, fixed(CrossingSuccess::Seen, AimHeight::Chest, 2, 1.0), false, |sim, report| {
+        let x = sim.targets()[0].position.x;
+        let looks = report.frame.is_multiple_of(5) && !(-0.05..0.03).contains(&x);
+        let marks = looks && report.on_target.is_some_and(|(_, zone)| zone == Zone::Body);
+        marks.then_some((0.015, BotCommand::Mark { frame: report.frame })).into_iter().collect()
+    });
+    for pass in passes(&outcome) {
+        let [left, right] = pass.seen[..] else { panic!("{:?}", pass.seen) };
+        let torso = pass.on_target[1];
+        assert!((left.from - torso.from).abs() < 0.007 && (left.to + 0.05).abs() < 0.007, "{pass:?}");
+        assert!((right.from - 0.03).abs() < 0.007 && (right.to - torso.to).abs() < 0.007, "{pass:?}");
+    }
+}
+
 /// Les positions sont celles que voit le joueur, que la cible aille à droite ou à gauche.
 #[test]
 fn places_are_told_as_the_player_sees_them() {

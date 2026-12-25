@@ -331,14 +331,11 @@ impl Sim {
         self.frames.get(id)
     }
 
-    /// À appeler quand une image part vers le programme : un point qu'il y désigne et une cible qu'il y signale se jugent
-    /// d'après elle.
+    /// À appeler quand une image se prépare pour le programme, avec sa géométrie : un point qu'il y désignera
+    /// ([`BotCommand::AimAt`](crate::bot::BotCommand::AimAt)) s'y rapporte.
     pub fn image_sent(&mut self, frame: u64, image: ImageGeometry) {
         if let Some(frame) = self.frames.get_mut(frame) {
             frame.image = Some(image);
-            if let Some(bench) = &mut self.bench {
-                bench.image_sent(frame);
-            }
         }
     }
 
