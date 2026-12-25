@@ -46,16 +46,16 @@ pub(crate) struct Mesh {
 }
 
 impl Mesh {
-    /// Ajoute un morceau. `first_bone` : la place de ses os parmi ceux du modèle ; `zones` : celle de chaque sommet ;
+    /// Ajoute un morceau. `places` : la place de chacun de ses os parmi ceux du modèle ; `zones` : celle de chaque sommet ;
     /// `decal` : sa couleur se lit avec le second jeu de coordonnées.
-    pub fn add(&mut self, piece: &Piece, first_bone: u16, zones: &[Zone], decal: bool) {
+    pub fn add(&mut self, piece: &Piece, places: &[u16], zones: &[Zone], decal: bool) {
         let first = self.shapes.len() as u32;
         let color_uvs = piece.color_uvs.as_ref().filter(|_| decal).unwrap_or(&piece.uvs);
         for vertex in 0..piece.positions.len() {
             self.shapes.push(ShapeVertex {
                 position: piece.positions[vertex],
                 zone: zones.get(vertex).map_or(0, |&zone| zone_code(zone).into()),
-                bones: piece.bones[vertex].map(|bone| first_bone + bone),
+                bones: piece.bones[vertex].map(|bone| places[usize::from(bone)]),
                 weights: piece.weights[vertex].map(|weight| (weight * f32::from(u16::MAX)).round() as u16),
             });
             self.surfaces.push(SurfaceVertex {

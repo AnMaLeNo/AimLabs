@@ -2,15 +2,17 @@
 
 use std::sync::Arc;
 
+use aimlabs_assets::Catalog;
 use aimlabs_core::shape::Shape;
 use aimlabs_core::sim::Wall;
-use glam::{Affine3A, Mat4, Quat, Vec2, Vec3};
+use glam::{Affine3A, Quat, Vec2, Vec3};
 
 use crate::gpu::Gpu;
+use crate::hands::{Grasp, stretch};
+use crate::library::Library;
 use crate::look::Look;
 use crate::mannequin;
 use crate::model::Model;
-use crate::model::rig::Pose;
 use crate::picture::{Figure, Picture};
 use crate::render::Layouts;
 use crate::render::frame::{Ball, Camera, Drawn, Frame, Instance, Placement, Shadows, Tile, View, ViewUniform};
@@ -24,17 +26,24 @@ const FIGURE_CENTER: f32 = 1.05;
 const FIGURE_RADIUS: f32 = 1.35;
 
 pub(crate) struct Stage {
+    library: Library,
     mannequin: Arc<Model>,
-    pub look: Look,
+    grasp: Grasp,
+    look: Look,
 }
 
 impl Stage {
-    pub fn new(gpu: &Gpu, layouts: &Layouts) -> Self {
-        Self { mannequin: Arc::new(mannequin::build(gpu, layouts)), look: Look::default() }
+    pub fn new(catalog: Catalog, gpu: &Gpu, layouts: Arc<Layouts>) -> Self {
+        Self {
+            mannequin: Arc::new(mannequin::build(gpu, &layouts)),
+            library: Library::new(catalog, gpu, layouts),
+            grasp: Grasp::default(),
+            look: Look::default(),
+        }
     }
 
     pub fn loading(&self) -> usize {
-        0
+        self.library.loading()
     }
 
     pub fn posed_shape(&self, picture: &Picture, figure: usize, neutral: &Shape) -> Option<Shape> {
@@ -58,30 +67,49 @@ impl Stage {
             let placement = standing(figure);
             let center = placement.transform_point3(Vec3::Y * FIGURE_CENTER);
             casters.push(Ball { center, radius: FIGURE_RADIUS });
-            let model = self.mannequin.clone();
-            let instance = frame.add(&model, &model.rig.pose(None, 0.0), placement, number, flash(figure));
+            let flash = flash(figure);
+            let (model, instance) = match self.library.body(&figure.agent) {
+                Some(body) => {
+                    let joints = body.joints(figure.pose, picture.now);
+                    (body.model.clone(), frame.add(&joints, placement, number, flash))
+                }
+                None => (self.mannequin.clone(), frame.add(&[Affine3A::IDENTITY], placement, number, flash)),
+            };
             figures.push(Drawn { model, instance, spares: false });
         }
+        let eye = Affine3A::from_rotation_translation(camera.rotation, camera.eye);
+        let hands = picture
+            .hands
+            .as_ref()
+            .and_then(|hands| self.grasp.pose(&mut self.library, hands, picture.now, eye, picture.view.vertical_fov));
+        let hands = hands.map(|pose| {
+            let arms = frame.add(&pose.arms_joints, pose.arms_placement, 0, 0.0);
+            let weapon = frame.add(&pose.weapon_joints, pose.weapon_placement, 0, 0.0);
+            vec![
+                Drawn { model: pose.arms.model.clone(), instance: arms, spares: false },
+                Drawn { model: pose.weapon.model.clone(), instance: weapon, spares: pose.spares },
+            ]
+        });
         let whole = |[width, height]: [u32; 2]| Tile { x: 0, y: 0, width, height };
         let shadows = Shadows::fit(self.look.toward_sun, &casters, whole(shadow_map), shadow_map);
         frame.views.push(View {
-            uniform: ViewUniform::new(&camera, &self.look, Mat4::IDENTITY, shadows),
+            uniform: ViewUniform::new(&camera, &self.look, stretch(picture.view.vertical_fov), shadows),
             tile: whole(size),
             shadows: whole(shadow_map),
             walls,
             figures,
             props: Vec::new(),
-            hands: Vec::new(),
+            hands: hands.unwrap_or_default(),
         });
         frame
     }
 }
 
 impl Frame {
-    /// Ajoute un modèle dans cette pose, et rend le numéro de son instance.
-    fn add(&mut self, model: &Model, pose: &Pose, placement: Affine3A, figure: u32, flash: f32) -> u32 {
+    /// Ajoute un modèle dont les os sont là, et rend le numéro de son instance.
+    fn add(&mut self, joints: &[Affine3A], placement: Affine3A, figure: u32, flash: f32) -> u32 {
         let first_joint = self.joints.len() as u32;
-        self.joints.extend(model.rig.carry(pose).map(Placement::from));
+        self.joints.extend(joints.iter().map(|&joint| Placement::from(joint)));
         self.instances.push(Instance { placement: placement.into(), first_joint, figure, flash, unused: 0 });
         self.instances.len() as u32 - 1
     }

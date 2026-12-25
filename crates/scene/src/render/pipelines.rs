@@ -65,12 +65,13 @@ impl Pipelines {
         let shape_buffer = buffer::<ShapeVertex>(&shape_attributes);
         let surface_buffer = buffer::<SurfaceVertex>(&surface_attributes);
 
-        let image_layout = layout(&[&layouts.view, &layouts.shadows, &layouts.material]);
+        let backdrop_layout = layout(&[&layouts.view, &layouts.shadows]);
+        let model_layout = layout(&[&layouts.view, &layouts.shadows, &layouts.material]);
         let image = |recipe: Recipe| {
             let buffers = [Some(shape_buffer.clone()), Some(surface_buffer.clone())];
             gpu.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(recipe.vertex),
-                layout: Some(&image_layout),
+                layout: Some(if recipe.model { &model_layout } else { &backdrop_layout }),
                 vertex: wgpu::VertexState {
                     module: &module,
                     entry_point: Some(recipe.vertex),

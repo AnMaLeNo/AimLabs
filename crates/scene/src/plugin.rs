@@ -160,7 +160,10 @@ impl Plugin for ScenePlugin {
         let (device, queue) = (app.world().resource::<RenderDevice>(), app.world().resource::<RenderQueue>());
         let gpu = Gpu { device: device.wgpu_device().clone(), queue: queue.deref().clone() };
         let layouts = Arc::new(Layouts::new(&gpu));
-        app.insert_resource(Scene { stage: Stage::new(&gpu, &layouts), frame: Frame::default() });
+        app.insert_resource(Scene {
+            stage: Stage::new(self.catalog.clone(), &gpu, layouts.clone()),
+            frame: Frame::default(),
+        });
         let renderer = Renderer::new(&gpu, layouts, SHADOW_MAP);
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.insert_resource(SceneRenderer(renderer, Frame::default()));

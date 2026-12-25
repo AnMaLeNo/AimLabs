@@ -28,6 +28,7 @@ pub(crate) fn build(gpu: &Gpu, layouts: &Layouts) -> Model {
         uvs: vec![Vec2::ZERO; count],
         color_uvs: None,
         triangles: (0..count as u32).collect::<Vec<_>>().as_chunks().0.to_vec(),
+        skin: None,
         carriers: vec![(0, Affine3A::IDENTITY)],
         bones: vec![[0; 4]; count],
         weights: vec![[1.0, 0.0, 0.0, 0.0]; count],
@@ -35,7 +36,7 @@ pub(crate) fn build(gpu: &Gpu, layouts: &Layouts) -> Model {
     };
     let mut mesh = Mesh::default();
     let zones: Vec<Zone> = zones.into_iter().flat_map(|zone| [zone; 3]).collect();
-    mesh.add(&piece, 0, &zones, false);
+    mesh.add(&piece, &[0], &zones, false);
 
     let local = Local { translation: Vec3::ZERO, rotation: Quat::IDENTITY, scale: Vec3::ONE };
     let node = Node { name: "mannequin", above: None, local, animated: false };

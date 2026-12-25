@@ -1,9 +1,10 @@
 //! Une application sans fenêtre dont on récupère les images : pour les planches, les mesures et les tests.
 
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+use std::time::Duration;
 
 use aimlabs_assets::Catalog;
-use aimlabs_scene::{Canvas, CanvasTexture, HostPlugins, Picture, ScenePlugin, SceneSystems};
+use aimlabs_scene::{Canvas, CanvasTexture, HostPlugins, Picture, Scene, ScenePlugin, SceneSystems};
 use bevy::app::App;
 use bevy::ecs::prelude::*;
 use bevy::math::UVec2;
@@ -52,7 +53,9 @@ impl Camera {
         self.app.world_mut().insert_resource(picture.clone());
         self.app.sub_app_mut(RenderApp).world_mut().insert_resource(Wanted);
         self.app.update();
-        let Copied { buffer, size } = self.images.recv().expect("une image à chaque `update`");
+        // Après une erreur de la carte graphique, écrite dans le journal, Bevy ne dessine plus rien.
+        let copied = self.images.recv_timeout(Duration::from_secs(5));
+        let Copied { buffer, size } = copied.expect("une image à chaque `update`");
         let device = self.app.world().resource::<RenderDevice>().clone();
         buffer.slice(..).map_async(MapMode::Read, |result| result.expect("un tampon lisible"));
         device.wgpu_device().poll(PollType::wait_indefinitely()).expect("la carte graphique répond");
@@ -60,6 +63,15 @@ impl Camera {
         let row = RenderDevice::align_copy_bytes_per_row(size.x as usize * 4);
         let pixels = bytes.chunks(row).flat_map(|line| &line[..size.x as usize * 4]).copied().collect();
         RgbaImage::from_raw(size.x, size.y, pixels).expect("la taille de l'image")
+    }
+
+    /// Attend d'abord que tous les modèles de l'image soient chargés.
+    pub fn shoot_when_ready(&mut self, picture: &Picture) -> RgbaImage {
+        self.shoot(picture);
+        while self.app.world().resource::<Scene>().loading() > 0 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        self.shoot(picture)
     }
 
     #[allow(dead_code)]

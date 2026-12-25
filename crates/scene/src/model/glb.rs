@@ -26,6 +26,8 @@ pub(crate) struct Piece {
     /// Le second jeu de coordonnées, s'il y en a un.
     pub color_uvs: Option<Vec<Vec2>>,
     pub triangles: Vec<[u32; 3]>,
+    /// Le squelette du fichier auquel il est attaché ; sans lui, il tient tout entier à son nœud.
+    pub skin: Option<usize>,
     /// Ce qui porte ses sommets : des nœuds du fichier, et ce qui y ramène un sommet du maillage.
     pub carriers: Vec<(usize, Affine3A)>,
     /// Pour chaque sommet, quatre indices de `carriers` et leur poids.
@@ -134,7 +136,6 @@ impl Glb {
         }
 
         let (carriers, bones, weights) = match node.skin() {
-            // Un morceau sans squelette tient tout entier à son nœud.
             None => {
                 let whole = vec![[1.0, 0.0, 0.0, 0.0]; count];
                 (vec![(node.index(), Affine3A::IDENTITY)], vec![[0; 4]; count], whole)
@@ -156,6 +157,7 @@ impl Glb {
         }
         let [uvs, color_uvs] = uvs;
         Ok(Piece {
+            skin: node.skin().map(|skin| skin.index()),
             positions,
             normals,
             uvs,

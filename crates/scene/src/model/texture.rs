@@ -129,12 +129,15 @@ pub(crate) fn layer_color(mut color: Picture) -> Texture {
 }
 
 /// La normale en x et y, puis la rugosité et le métal.
+///
+/// Les cartes de normales viennent d'Unreal : leur y descend avec la texture, alors que celui du shader monte. (Vérifié sur
+/// toutes celles du dépôt : lues dans l'autre sens, elles ne décrivent aucun relief possible.)
 pub(crate) fn relief(normal: Option<Picture>, orm: Option<&Picture>) -> Texture {
     const FLAT: u16 = 0x8080;
     let plain = Picture::plain([FULL; 4]);
     let orm = orm.unwrap_or(&plain);
     let mut relief = normal.unwrap_or_else(|| Picture::plain([FLAT, FLAT, FULL, FULL])).as_large_as(orm);
-    relief.combine(orm, |pixel, orm| *pixel = [pixel[0], pixel[1], orm[1], orm[2]]);
+    relief.combine(orm, |pixel, orm| *pixel = [pixel[0], FULL - pixel[1], orm[1], orm[2]]);
     relief.into_texture(false, |pixel| pixel.map(to_byte))
 }
 

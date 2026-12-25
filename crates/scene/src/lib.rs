@@ -28,6 +28,8 @@
 //! ```
 
 mod gpu;
+mod hands;
+mod library;
 mod look;
 mod mannequin;
 mod model;
