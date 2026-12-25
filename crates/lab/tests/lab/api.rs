@@ -1,0 +1,161 @@
+//! Chaque adresse du tableau de `api.rs`, et ses refus.
+
+use aimlabs_core::behavior::{BehaviorReport, Reference, SessionSummary};
+use aimlabs_core::control::GameCommand;
+use aimlabs_core::run::{Run, RunSummary};
+use aimlabs_core::settings::Stage;
+use aimlabs_lab::api::{LabInfo, ReferenceChoice};
+
+use crate::world::{Recording, World, eventually, run};
+
+#[test]
+fn the_lab_introduces_itself() {
+    let world = World::new();
+    let info: LabInfo = world.client.get("/api/lab").json();
+    assert_eq!(info.version, env!("CARGO_PKG_VERSION"));
+    assert_eq!((info.agents[0].slug.as_str(), info.weapons[0].slug.as_str()), ("jett", "vandal"));
+    assert_eq!(info.data_dir, world.scratch.path().join("data").display().to_string());
+    assert_eq!((info.embedded, info.remote_urls), (false, vec![]));
+}
+
+#[test]
+fn a_command_reaches_the_game_and_comes_back_with_its_answer() {
+    let world = World::new();
+    let game = world.attach();
+    world.client.send("POST", "/api/game", &GameCommand::SetStage(Stage::Arena)).done();
+    assert_eq!(game.state().settings.stage, Stage::Arena);
+    let refused = world.client.send("POST", "/api/game", &GameCommand::Quit);
+    assert_eq!(refused.refusal(409), "Le faux jeu ne se ferme pas.");
+    // Le faux jeu ne sait pas faire le reste et abandonne la réponse.
+    world.client.send("POST", "/api/game", &GameCommand::Reset).refusal(409);
+}
+
+#[test]
+fn without_a_game_a_command_is_refused() {
+    let world = World::new();
+    let ask = || world.client.send("POST", "/api/game", &GameCommand::Pause);
+    assert_eq!(ask().refusal(409), "Aucun jeu n'est ouvert.");
+    world.attach();
+    world.lab.detach_game();
+    ask().refusal(409);
+}
+
+#[test]
+fn a_senseless_request_is_refused_in_a_sentence() {
+    let world = World::new();
+    let game = |kind, body| world.client.call("POST", "/api/game", Some((kind, body)));
+    assert!(game("application/json", "{\"do\":\"fly\"}").refusal(422).contains("fly"));
+    game("application/json", "{\"do\":").refusal(400);
+    game("text/plain", "{\"do\":\"pause\"}").refusal(415);
+    game("application/json", &format!("\"{}\"", "a".repeat(3 << 20))).refusal(413);
+    world.client.get("/api/game").refusal(405);
+    world.client.get("/api/live").refusal(400);
+    for unknown in ["/api", "/api/", "/api/nothing", "/api/runs/a/b"] {
+        world.client.get(unknown).refusal(404);
+    }
+    world.client.get("/api/runs/%ff").refusal(400);
+}
+
+#[test]
+fn results_are_listed_read_and_removed() {
+    let world = World::new();
+    let list = || world.client.get("/api/runs").json::<Vec<RunSummary>>();
+    assert_eq!(list(), vec![]);
+    let older = world.lab.save_run(run(1_798_000_000, 0.5));
+    let newer = world.lab.save_run(run(1_798_000_500, 0.75));
+    eventually("les deux résultats sont gardés", || list().len() == 2);
+    assert_eq!(list().iter().map(|run| run.id.as_str()).collect::<Vec<_>>(), [&newer, &older]);
+
+    let full: Run = world.client.get(&format!("/api/runs/{older}")).json();
+    assert_eq!(full, Run { id: older.clone(), ..run(1_798_000_000, 0.5) });
+    assert_eq!(list()[1], RunSummary::from(&full));
+
+    world.client.delete(&format!("/api/runs/{older}")).done();
+    world.client.delete(&format!("/api/runs/{older}")).refusal(404);
+    world.client.get(&format!("/api/runs/{older}")).refusal(404);
+    assert_eq!(list().len(), 1);
+}
+
+#[test]
+fn a_name_never_leads_out_of_its_folder() {
+    let world = World::with(|scratch| {
+        std::fs::create_dir_all(scratch.join("data")).unwrap();
+        std::fs::write(scratch.join("data/precieux.json"), "{}").unwrap();
+    });
+    for kind in ["runs", "sessions", "detector/models"] {
+        for escape in ["..%2Fprecieux", "..%5Cprecieux", "%2E%2E%2Fprecieux", "precieux%00"] {
+            let path = format!("/api/{kind}/{escape}");
+            world.client.delete(&path).refusal(404);
+        }
+    }
+    assert!(world.data("precieux.json").exists());
+}
+
+#[test]
+fn sessions_are_analysed_once_and_again_when_the_reference_changes() {
+    let world = World::new();
+    let list = || world.client.get("/api/sessions").json::<Vec<SessionSummary>>();
+    let quiet = Recording { started_at: 1_798_000_000, shots: 3 }.save(&world.lab);
+    let busy = Recording { started_at: 1_798_000_500, shots: 30 }.save(&world.lab);
+    eventually("les deux parties sont gardées", || list().len() == 2);
+    let scores = || list().iter().map(|session| (session.id.clone(), session.score, session.in_reference)).collect();
+    let scores = || -> Vec<(String, Option<f32>, bool)> { scores() };
+    assert_eq!(scores(), [(busy.clone(), Some(30.0), false), (quiet.clone(), Some(3.0), false)]);
+    let analysed = || world.analyses.load(std::sync::atomic::Ordering::Relaxed);
+    let report: BehaviorReport = world.client.get(&format!("/api/sessions/{busy}")).json();
+    assert_eq!((report.session.id.as_str(), analysed()), (busy.as_str(), 2));
+
+    // Une référence : trop pauvre, puis bonne.
+    let choose = |sessions: &[&String]| {
+        let sessions = sessions.iter().map(|id| id.to_string()).collect();
+        world.client.send("PUT", "/api/reference", &ReferenceChoice { sessions })
+    };
+    assert_eq!(world.client.get("/api/reference").json::<Reference>(), Reference::default());
+    assert_eq!(choose(&[&quiet]).refusal(409), "Trop peu de tirs.");
+    choose(&[&"1kvp5f0x7qa".into()]).refusal(404);
+    let reference: Reference = choose(&[&busy]).json();
+    assert_eq!((reference.windows, &reference.sessions), (30, &vec![busy.clone()]));
+    assert_eq!(world.client.get("/api/reference").json::<Reference>(), reference);
+    assert_eq!(scores(), [(busy.clone(), Some(130.0), true), (quiet.clone(), Some(103.0), false)]);
+    assert_eq!(analysed(), 4);
+
+    // Rouvert, le labo retrouve la référence et les rapports sans rien refaire.
+    let world = world.reopened();
+    assert_eq!(world.client.get("/api/reference").json::<Reference>(), reference);
+    assert_eq!(world.client.get("/api/sessions").json::<Vec<SessionSummary>>().len(), 2);
+    assert_eq!(world.analyses.load(std::sync::atomic::Ordering::Relaxed), 0);
+
+    // Celle qui sert de référence ne se supprime pas ; elle s'en retire d'abord.
+    let busy_path = format!("/api/sessions/{busy}");
+    world.client.delete(&busy_path).refusal(409);
+    let none = ReferenceChoice { sessions: vec![] };
+    assert_eq!(world.client.send("PUT", "/api/reference", &none).json::<Reference>(), Reference::default());
+    world.client.delete(&busy_path).done();
+    world.client.get(&busy_path).refusal(404);
+    world.client.delete(&busy_path).refusal(404);
+    let left = std::fs::read_dir(world.data("sessions")).unwrap().flatten();
+    assert!(left.into_iter().all(|entry| !entry.file_name().to_string_lossy().contains(&busy)));
+}
+
+#[test]
+fn the_page_answers_every_other_address() {
+    let world = World::new();
+    // Construite ou non, c'est une page, jamais une erreur en JSON.
+    for path in ["/", "/resultats/1kvp5f0x7qa", "/n%27importe/quoi"] {
+        let page = world.client.get(path);
+        assert!([200, 503].contains(&page.status) && page.text().contains("<html"), "{path} : {}", page.status);
+        assert_eq!(page.header("content-type"), "text/html; charset=utf-8");
+    }
+    assert_eq!(world.client.post("/").status, 405);
+}
+
+#[test]
+fn the_page_knows_when_it_is_in_the_window_of_the_game() {
+    let world = World::new();
+    let entered = world.client.get("/?embedded");
+    assert_eq!((entered.status, entered.header("location")), (303, "/"));
+    let cookie = entered.header("set-cookie").split(';').next().unwrap().to_owned();
+    let inside = world.client.having("Cookie", Some(&cookie));
+    assert!(inside.get("/api/lab").json::<LabInfo>().embedded);
+    assert!(!world.client.get("/api/lab").json::<LabInfo>().embedded);
+}

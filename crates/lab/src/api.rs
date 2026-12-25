@@ -61,6 +61,7 @@ pub struct WeaponInfo {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 #[ts(export_to = "types.ts")]
+#[expect(clippy::large_enum_variant, reason = "un message est écrit en JSON aussitôt fait, il ne voyage pas")]
 pub enum LiveMessage {
     /// Dix fois par seconde. `null` : aucun jeu n'est ouvert, le labo ne montre que ce qui est gardé.
     Game {
