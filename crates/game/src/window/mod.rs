@@ -257,7 +257,10 @@ impl<'lab> Table<'lab> {
             }
             WindowEvent::KeyboardInput { event, .. } if !event.repeat => {
                 self.keyboard.hear(&event);
-                let Some(key) = key_name(event.physical_key) else { return };
+                let key = event.physical_key;
+                #[cfg(target_os = "macos")]
+                let key = self.natives.placed(key);
+                let Some(key) = key_name(key) else { return };
                 match event.state {
                     ElementState::Pressed => self.play.press_key(&key),
                     ElementState::Released => self.play.hands.release(&key),

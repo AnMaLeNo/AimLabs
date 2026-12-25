@@ -14,6 +14,7 @@ use objc2_app_kit::{
 };
 use objc2_core_graphics::{CGEvent, CGEventField};
 use objc2_foundation::{NSString, ns_string};
+use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::Window;
 
@@ -39,6 +40,8 @@ pub enum Native {
 /// fermer.
 pub struct Natives {
     heard: Rc<RefCell<Vec<Native>>>,
+    /// La dernière touche enfoncée ou relâchée, par son numéro.
+    key: Rc<Cell<u16>>,
     monitor: Option<Retained<AnyObject>>,
 }
 
@@ -48,17 +51,21 @@ impl Natives {
         // Sinon macOS fond en un seul les mouvements qui attendent, et n'additionne que ceux qu'il a accélérés : mesuré, un
         // tiers des mouvements bruts se perdait.
         NSEvent::setMouseCoalescingEnabled(false);
-        let heard = Rc::new(RefCell::new(Vec::new()));
-        let hears = heard.clone();
+        let (heard, key) = (Rc::new(RefCell::new(Vec::new())), Rc::new(Cell::new(0)));
+        let (hears, notes) = (heard.clone(), key.clone());
         let locked = Cell::new(is_locked(NSEvent::modifierFlags_class()));
         let block = RcBlock::new(move |event: NonNull<NSEvent>| {
             // SAFETY : AppKit prête l'évènement le temps de cet appel.
             let seen = unsafe { event.as_ref() };
+            if [NSEventType::KeyDown, NSEventType::KeyUp, NSEventType::FlagsChanged].contains(&seen.r#type()) {
+                notes.set(seen.keyCode());
+            }
             hears.borrow_mut().extend(translate(seen, &locked));
             let held = seen.r#type() == NSEventType::KeyDown && seen.keyCode() == ESCAPE && seen.isARepeat();
             if held { std::ptr::null_mut() } else { event.as_ptr() }
         });
         let mask = NSEventMask::KeyDown
+            | NSEventMask::KeyUp
             | NSEventMask::FlagsChanged
             | NSEventMask::MouseMoved
             | NSEventMask::LeftMouseDragged
@@ -66,11 +73,18 @@ impl Natives {
             | NSEventMask::OtherMouseDragged;
         // SAFETY : le bloc rend l'évènement qu'il a reçu, donc un pointeur valide, ou rien, ce qui est permis.
         let monitor = unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(mask, &block) };
-        Self { heard, monitor }
+        Self { heard, key, monitor }
     }
 
     pub fn take(&self) -> Vec<Native> {
         self.heard.take()
+    }
+
+    /// La touche que winit annonce, à sa vraie place. Il prend [`SECTION`] pour `Backquote`, que la page distingue : la
+    /// choisir dans l'interface ne ferait rien en jeu.
+    pub fn placed(&self, key: PhysicalKey) -> PhysicalKey {
+        let section = key == PhysicalKey::Code(KeyCode::Backquote) && self.key.get() == SECTION;
+        if section { PhysicalKey::Code(KeyCode::IntlBackslash) } else { key }
     }
 }
 
@@ -89,6 +103,7 @@ fn translate(event: &NSEvent, locked: &Cell<bool>) -> Option<Native> {
     let turned = locked.replace(lock) != lock;
     match event.r#type() {
         NSEventType::KeyDown => (event.keyCode() == ESCAPE && !event.isARepeat()).then_some(Native::Escape),
+        NSEventType::KeyUp => None,
         // macOS n'en dit pas l'appui, seulement que le voyant change ; winit, rien du tout.
         NSEventType::FlagsChanged => (event.keyCode() == CAPS_LOCK && turned).then_some(Native::CapsLock),
         _ => {
