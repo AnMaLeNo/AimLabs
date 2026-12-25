@@ -68,10 +68,14 @@ fn hands_vertex(vertex: Vertex) -> Fragment {
 // blanchit du côté du soleil, et le reflet perd presque toute sa teinte : au bleu du ciel, l'or serait vert.
 fn reflected(direction: vec3f, roughness: f32) -> vec3f {
     let above = smoothstep(-0.05 - roughness, 0.05 + roughness, direction.y);
-    let haze = 0.3 * view.sun * pow(0.5 + 0.5 * dot(direction, view.toward_sun), 3.0);
-    let up_there = haze + 0.5 * mix(sky(direction), view.ambient_above, max(roughness, 0.4));
-    let around = mix(view.ambient_below, up_there, above);
-    return mix(vec3f(dot(around, vec3f(0.2126, 0.7152, 0.0722))), around, 0.25);
+    let sunward = 0.5 + 0.5 * dot(direction, view.toward_sun);
+    let haze = 0.3 * view.sun * pow(sunward, 3.0);
+    let blurred = mix(view.ambient_below, haze + 0.5 * mix(sky(direction), view.ambient_above, max(roughness, 0.4)), above);
+    // Poli, c'est un miroir : le sol y est sombre, l'horizon clair, et le soleil y fait une tache.
+    let ground = 0.5 * (view.ground_light + view.ground_dark) * (view.sun * view.toward_sun.y + view.ambient_above);
+    let sharp = mix(ground, 1.2 * sky(direction) + view.sun * pow(sunward, 24.0), above);
+    let around = mix(sharp, blurred, smoothstep(0.1, 0.35, roughness));
+    return mix(vec3f(dot(around, vec3f(0.2126, 0.7152, 0.0722))), around, 0.1);
 }
 
 // Ce que renvoie une surface vue de face, puis de biais (Karis, « Physically Based Shading on Mobile »).
