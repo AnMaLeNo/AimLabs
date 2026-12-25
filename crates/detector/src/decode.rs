@@ -13,8 +13,8 @@ const CROWD: usize = 32;
 /// dont on voit mal où est la tête en aurait deux.
 const FAINTEST: f32 = -0.62;
 /// Pour exister sans sommet, il faut que ses points disent en moyenne aussi fort que cela qu'il y a quelqu'un : une probabilité
-/// de 0,82. Les mains du joueur, quand le réseau s'y trompe, le font par taches où quelques points sont sûrs et le reste hésite.
-const SURE: f32 = 1.5;
+/// de 0,88. Quand le réseau se trompe sur les mains du joueur, c'est par taches où quelques points sont sûrs et le reste hésite.
+const SURE: f32 = 2.0;
 
 /// Lit les sorties du réseau, l'une après l'autre, sans rien allouer une fois lancé.
 #[derive(Debug, Default)]
