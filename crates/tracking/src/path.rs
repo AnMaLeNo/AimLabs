@@ -26,6 +26,7 @@ pub struct Path {
     samples: VecDeque<(f64, [f64; 2])>,
     /// Pour la droite et pour le haut : la place, la vitesse et la demi-accélération au dernier relevé.
     fit: [[f64; 3]; 2],
+    doubt: f64,
 }
 
 /// Ce qu'on suppose du mouvement entre quelques images.
@@ -39,7 +40,13 @@ pub enum Law {
 
 impl Path {
     pub fn new(law: Law) -> Self {
-        Self { law, origin: Angles { yaw: 0.0, pitch: 0.0 }, samples: VecDeque::new(), fit: [[0.0; 3]; 2] }
+        Self {
+            law,
+            origin: Angles { yaw: 0.0, pitch: 0.0 },
+            samples: VecDeque::new(),
+            fit: [[0.0; 3]; 2],
+            doubt: f64::INFINITY,
+        }
     }
 
     /// Un relevé de plus. Les instants vont croissant. `within` : l'erreur, en degrés, qu'un relevé ne dépasse presque
@@ -54,7 +61,8 @@ impl Path {
         }
         self.samples.push_back((time, self.origin.turn_to(direction).map(f64::from)));
         loop {
-            self.fit = [0, 1].map(|axis| self.adjust(axis, within));
+            self.doubt = within / self.spread().sqrt();
+            self.fit = [0, 1].map(|axis| self.adjust(axis));
             if self.samples.len() <= 2 || self.worst_miss() <= within {
                 return;
             }
@@ -84,6 +92,18 @@ impl Path {
         self.fit.map(|[_, speed, _]| speed)
     }
 
+    /// La vitesse que les erreurs de relevé suffiraient à donner, en degrés par seconde. À l'infini avec un seul relevé.
+    pub fn doubt(&self) -> f64 {
+        self.doubt
+    }
+
+    /// De combien les relevés s'étalent dans le temps : la somme des carrés de leurs écarts à l'instant moyen.
+    fn spread(&self) -> f64 {
+        let count = self.samples.len() as f64;
+        let middle = self.samples.iter().map(|(time, _)| time / count).sum::<f64>();
+        self.samples.iter().map(|(time, _)| (time - middle).powi(2)).sum()
+    }
+
     fn worst_miss(&self) -> f64 {
         let last = self.samples.back().map_or(0.0, |(time, _)| *time);
         let miss = |(time, place): &(f64, [f64; 2])| {
@@ -94,7 +114,7 @@ impl Path {
     }
 
     /// La loi qui passe au plus près des relevés, aux moindres carrés.
-    fn adjust(&self, axis: usize, within: f64) -> [f64; 3] {
+    fn adjust(&self, axis: usize) -> [f64; 3] {
         let last = self.last().unwrap_or(0.0);
         // En millisecondes : les puissances du temps se ressemblent davantage.
         let samples = || self.samples.iter().map(|(time, place)| ((time - last) * 1e3, place[axis]));
@@ -115,15 +135,14 @@ impl Path {
         let count = self.samples.len() as f64;
         let (middle, center) = samples().fold((0.0, 0.0), |sum, (since, place)| (sum.0 + since, sum.1 + place));
         let (middle, center) = (middle / count, center / count);
-        let spread: f64 = samples().map(|(since, _)| (since - middle).powi(2)).sum();
-        if spread < 1e-9 {
+        let spread = self.spread();
+        if spread < 1e-15 {
             return [center, 0.0, 0.0];
         }
-        let speed = samples().map(|(since, place)| (since - middle) * (place - center)).sum::<f64>() / spread;
+        let speed = samples().map(|(since, place)| (since - middle) * (place - center)).sum::<f64>() * 1e-3 / spread;
         // Ce que les erreurs de relevé suffiraient à donner n'est pas une vitesse.
-        let doubt = within.powi(2) / spread;
-        let speed = speed * speed * speed / (speed * speed + doubt).max(f64::MIN_POSITIVE);
-        [center - speed * middle, speed * 1e3, 0.0]
+        let speed = speed * speed * speed / (speed * speed + self.doubt * self.doubt);
+        [center - speed * middle * 1e-3, speed, 0.0]
     }
 }
 

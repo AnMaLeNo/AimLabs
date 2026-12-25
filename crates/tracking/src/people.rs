@@ -22,7 +22,7 @@ const BORDER: f32 = 1.5;
 // varie du simple au double.
 
 /// Une tête moins large que cela pour sa hauteur sort de derrière un mur : on ne sait pas encore où est son milieu.
-const SLIVER: f32 = 0.5;
+const SLIVER: f32 = 0.4;
 /// La poitrine, en demi-hauteurs de tête sous le milieu de la tête.
 const CHEST: f32 = 2.5;
 /// Jusqu'où il n'y a aucun vide à la verticale de la tête : le bassin, à cette part de la hauteur en partant du haut, et au
@@ -199,13 +199,24 @@ impl Person {
 
     /// Vers la droite et vers le haut, en degrés par seconde. Rien tant qu'on ne l'a pas vu sur deux images.
     pub fn speed(&self) -> Option<[f64; 2]> {
+        let path = self.moving_mark()?;
+        let [right, up] = path.speed();
+        // La hauteur d'un bord n'est que celle du milieu de ce qu'on voit.
+        Some([right, if std::ptr::eq(path, &self.paths[0]) { up } else { 0.0 }])
+    }
+
+    /// L'erreur possible sur cette vitesse, en degrés par seconde.
+    pub fn doubt(&self) -> f64 {
+        self.moving_mark().map_or(f64::INFINITY, Path::doubt)
+    }
+
+    /// Le repère qui dit comment il bouge : sa tête, ou à défaut le bord qui va le plus vite. L'autre bord peut être celui
+    /// d'un mur.
+    fn moving_mark(&self) -> Option<&Path> {
         let known = |path: &&Path| path.last() == Some(self.seen_at) && path.count() > 1;
-        if let Some(head) = self.paths[HEAD].iter().find(known) {
-            return Some(head.speed());
-        }
-        // Le bord qui va le plus vite est le sien ; l'autre peut être celui d'un mur.
-        let edges = self.paths[EDGES].iter().filter(known).map(|edge| edge.speed()[0]);
-        edges.max_by(|a, b| a.abs().total_cmp(&b.abs())).map(|right| [right, 0.0])
+        let head = self.paths[HEAD].iter().find(known);
+        let fastest = |a: &&Path, b: &&Path| a.speed()[0].abs().total_cmp(&b.speed()[0].abs());
+        head.or_else(|| self.paths[EDGES].iter().filter(known).max_by(fastest))
     }
 
     /// Où sera, à cet instant, ce qu'on veut toucher. Rien si la dernière image ne permet pas de le savoir.

@@ -11,6 +11,9 @@ const SAFE: f32 = 0.8;
 const HASTE: f32 = 10.0;
 /// La probabilité, sous le réticule, à partir de laquelle il y a vraiment quelqu'un : plus bas, c'est peut-être son bord.
 const CERTAIN: f32 = 0.95;
+/// Le réticule reste sur quelqu'un s'il s'y déplace de moins de cette part de sa demi-hauteur, un centimètre environ, le
+/// temps qu'une balle parte.
+const STILL: f32 = 0.01;
 /// Au-delà de tant de demi-largeurs de son corps, bras compris, le réticule a quitté quelqu'un.
 const AWAY: f32 = 1.3;
 /// Une souris parle toutes les millisecondes, par à-coups : la vue s'écarte d'autant du mouvement de la main. En degrés, et
@@ -126,13 +129,23 @@ impl Trigger {
         let aim = self.hand.at(soonest)?;
         let miss = |person: &Person| person.body(soonest).miss(aim);
         let under = sure().min_by(|a, b| miss(a).total_cmp(&miss(b))).filter(unserved)?;
-        let stays = || (miss(under) - under.body(look.time).miss(look.view.aim)).abs() < 0.2;
         let on_it = if tuning.anticipate {
-            look.center >= CERTAIN && stays() && self.middle(under, soonest, tuning.part).is_none()
+            look.center >= CERTAIN
+                && self.stays_on(under, look, soonest)
+                && self.middle(under, soonest, tuning.part).is_none()
         } else {
             look.center >= tuning.confidence
         };
         on_it.then(|| Plan { at: soonest, who: under.id, miss: miss(under) })
+    }
+
+    /// D'ici à `soonest`, le réticule ne se déplacera presque pas sur cette personne.
+    fn stays_on(&self, person: &Person, look: &Look<'_>, soonest: f64) -> bool {
+        let Some(aim) = self.hand.at(soonest) else { return false };
+        let (now, then) = (person.body(look.time), person.body(soonest));
+        let ([x0, y0], [x1, y1]) = (now.top.turn_to(look.view.aim), then.top.turn_to(aim));
+        let unknown = (person.doubt() * look.latency) as f32;
+        (x1 - x0).hypot(y1 - y0) + unknown < STILL * now.half[1]
     }
 
     /// L'instant où le réticule sera le mieux placé sur cette personne, si ce n'est pas déjà passé.
