@@ -1,5 +1,5 @@
-//! Les personnages et les armes, chargés en tâche de fond à la première demande et gardés ensuite. Ce qu'on regarde passe
-//! devant.
+//! Les personnages et les armes, chargés en tâche de fond à la première demande et gardés ensuite : tous, sauf ce que le
+//! joueur a eu en main, trop lourd pour tout garder.
 
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::io::ErrorKind;
@@ -40,7 +40,7 @@ struct Shelf {
     layouts: Arc<Layouts>,
     /// Plusieurs personnages ont la même matière : elle n'est lue qu'une fois par taille, et part avec le dernier d'entre eux.
     materials: Mutex<HashMap<(String, usize), Weak<wgpu::BindGroup>>>,
-    /// Le programme s'arrête : inutile de finir.
+    /// Le programme s'arrête : le chargement en cours s'abandonne à la prochaine matière.
     closing: AtomicBool,
 }
 
