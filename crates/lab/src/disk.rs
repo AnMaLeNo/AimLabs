@@ -1,0 +1,267 @@
+//! Le dossier des données : des fichiers écrits d'un coup, et mis de côté quand ils sont abîmés.
+
+use std::collections::BTreeMap;
+use std::fs::{self, DirEntry, File, Metadata};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::SystemTime;
+
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+
+use crate::journal::Journal;
+
+pub struct Disk {
+    root: PathBuf,
+    journal: Arc<Journal>,
+}
+
+impl Disk {
+    pub const RUNS: &str = "runs";
+    pub const SESSIONS: &str = "sessions";
+    pub const MODELS: &str = "models";
+    /// Où vont les fichiers illisibles, au lieu d'être effacés.
+    const DAMAGED: &str = "damaged";
+
+    pub fn open(root: PathBuf, journal: Arc<Journal>) -> io::Result<Self> {
+        for folder in [Self::RUNS, Self::SESSIONS, Self::MODELS] {
+            fs::create_dir_all(root.join(folder))?;
+        }
+        // Un programme lancé d'un autre dossier reçoit certains de ces chemins : ils ne doivent pas dépendre du nôtre.
+        Ok(Self { root: std::path::absolute(root)?, journal })
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    pub fn path(&self, name: &str) -> PathBuf {
+        self.root.join(name)
+    }
+
+    pub fn write_json(&self, path: &Path, value: &impl Serialize) -> io::Result<()> {
+        replace(path, &serde_json::to_vec(value)?, false)
+    }
+
+    /// `None` : il n'existe pas, ou il était abîmé et vient d'être mis de côté.
+    pub fn read_json<T: DeserializeOwned>(&self, path: &Path) -> Option<T> {
+        let bytes = self.read(path)?;
+        serde_json::from_slice(&bytes).map_err(|error| self.set_aside(path, &error.to_string())).ok()
+    }
+
+    /// `None` : il n'existe pas, ou le disque refuse de le rendre.
+    pub fn read(&self, path: &Path) -> Option<Vec<u8>> {
+        match fs::read(path) {
+            Ok(bytes) => Some(bytes),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => {
+                self.journal.notice(&format!("{} n'a pas pu être lu : {error}", self.shown(path)));
+                None
+            }
+        }
+    }
+
+    /// Range un fichier illisible à part, où il ne gêne plus et où on peut encore l'examiner.
+    pub fn set_aside(&self, path: &Path, why: &str) {
+        let shown = self.shown(path);
+        let shelf = self.root.join(Self::DAMAGED);
+        let name = shown.replace(['/', '\\'], "-");
+        let place = (0..)
+            .map(|copy| shelf.join(if copy == 0 { name.clone() } else { format!("{name}.{copy}") }))
+            .find(|place| !place.exists())
+            .unwrap_or_else(|| shelf.join(&name));
+        match fs::create_dir_all(&shelf).and_then(|()| fs::rename(path, &place)) {
+            Ok(()) => {
+                self.journal.notice(&format!("{shown} est abîmé ({why}). Il est gardé dans {}.", place.display()))
+            }
+            Err(error) => self.journal.notice(&format!("{shown} est abîmé ({why}) et n'a pas pu être rangé : {error}")),
+        }
+    }
+
+    /// Le chemin tel qu'on le montre : depuis le dossier des données.
+    fn shown(&self, path: &Path) -> String {
+        path.strip_prefix(&self.root).unwrap_or(path).display().to_string()
+    }
+}
+
+/// Écrit un fichier en entier ou pas du tout : une coupure laisse l'ancien. `private` : lisible par son propriétaire
+/// seul.
+pub fn replace(path: &Path, bytes: &[u8], private: bool) -> io::Result<()> {
+    static COUNTER: AtomicU32 = AtomicU32::new(0);
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    // Le numéro du processus : un autre labo peut servir le même dossier.
+    let draft =
+        path.with_file_name(format!(".{name}.{}-{}.tmp", std::process::id(), COUNTER.fetch_add(1, Ordering::Relaxed)));
+    let written = create(&draft, private)
+        .and_then(|mut file| {
+            file.write_all(bytes)?;
+            file.sync_all()
+        })
+        .and_then(|()| fs::rename(&draft, path));
+    if written.is_err() {
+        let _ = fs::remove_file(&draft);
+    }
+    written
+}
+
+fn create(path: &Path, private: bool) -> io::Result<File> {
+    let mut options = File::options();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    if private {
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    }
+    // Sous Windows, le dossier d'une personne n'est déjà lisible que par elle.
+    #[cfg(not(unix))]
+    let _ = private;
+    options.open(path)
+}
+
+/// Un fichier trouvé, et de quoi voir s'il a changé depuis.
+pub struct Found {
+    /// Son nom, sans l'extension.
+    pub name: String,
+    pub path: PathBuf,
+    stamp: Stamp,
+}
+
+type Stamp = (Option<SystemTime>, u64);
+
+impl Found {
+    pub fn new(name: String, path: PathBuf, metadata: &Metadata) -> Self {
+        Self { name, path, stamp: (metadata.modified().ok(), metadata.len()) }
+    }
+}
+
+/// Les fichiers `*.<extension>` d'un dossier.
+pub fn files(folder: &Path, extension: &str) -> Vec<Found> {
+    let found = |entry: DirEntry| {
+        let name = entry.file_name().into_string().ok()?;
+        let stem = name.strip_suffix(extension)?.strip_suffix('.')?;
+        // Un brouillon commence par un point.
+        let named = !stem.is_empty() && !stem.starts_with('.');
+        // Sous Windows, le listage du dossier donne déjà ces informations : les redemander coûterait une ouverture.
+        named.then(|| Some(Found::new(stem.to_owned(), entry.path(), &entry.metadata().ok()?))).flatten()
+    };
+    fs::read_dir(folder).into_iter().flatten().flatten().filter_map(found).collect()
+}
+
+/// Ce que disent les fichiers d'un dossier. Chacun n'est relu que s'il a changé : regarder mille résultats ne coûte que
+/// la liste du dossier.
+pub struct Folder<T> {
+    known: BTreeMap<String, Known<T>>,
+}
+
+struct Known<T> {
+    stamp: Stamp,
+    /// `None` : le fichier ne disait rien d'utilisable.
+    said: Option<T>,
+}
+
+impl<T> Default for Folder<T> {
+    fn default() -> Self {
+        Self { known: BTreeMap::new() }
+    }
+}
+
+impl<T> Folder<T> {
+    /// Rend `true` si quelque chose a changé depuis la dernière fois.
+    pub fn refresh(&mut self, files: Vec<Found>, mut read: impl FnMut(&str, &Path) -> Option<T>) -> bool {
+        let mut before = std::mem::take(&mut self.known);
+        let mut changed = false;
+        for Found { name, path, stamp } in files {
+            let known = before.remove(&name).filter(|known| known.stamp == stamp).unwrap_or_else(|| {
+                changed = true;
+                Known { stamp, said: read(&name, &path) }
+            });
+            self.known.insert(name, known);
+        }
+        changed || !before.is_empty()
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (&str, &T)> {
+        self.known.iter().filter_map(|(name, known)| Some((name.as_str(), known.said.as_ref()?)))
+    }
+
+    pub fn get(&self, name: &str) -> Option<&T> {
+        self.known.get(name)?.said.as_ref()
+    }
+
+    /// Oublie tout : les fichiers seront relus.
+    pub fn forget(&mut self) {
+        self.known.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn disk() -> (tempfile::TempDir, Disk) {
+        let scratch = tempfile::tempdir().unwrap();
+        let disk = Disk::open(scratch.path().join("data"), Journal::new()).unwrap();
+        (scratch, disk)
+    }
+
+    #[test]
+    fn a_damaged_file_is_set_aside_and_never_overwrites_another() {
+        let (_scratch, disk) = disk();
+        let path = disk.path("settings.json");
+        for damage in ["{\"stage\":", "pas du JSON"] {
+            fs::write(&path, damage).unwrap();
+            assert_eq!(disk.read_json::<Vec<u8>>(&path), None);
+            assert!(!path.exists());
+        }
+        let kept = |name: &str| fs::read_to_string(disk.path(Disk::DAMAGED).join(name)).unwrap();
+        assert_eq!(kept("settings.json"), "{\"stage\":");
+        assert_eq!(kept("settings.json.1"), "pas du JSON");
+    }
+
+    #[test]
+    fn a_write_leaves_no_draft_behind() {
+        let (_scratch, disk) = disk();
+        disk.write_json(&disk.path("runs/a.json"), &1).unwrap();
+        disk.write_json(&disk.path("runs/a.json"), &2).unwrap();
+        assert_eq!(disk.read_json::<u8>(&disk.path("runs/a.json")), Some(2));
+        assert_eq!(fs::read_dir(disk.path("runs")).unwrap().count(), 1);
+        assert!(disk.write_json(&disk.path("nulle-part/a.json"), &1).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_private_file_is_for_its_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_scratch, disk) = disk();
+        replace(&disk.path("secret"), b"x", true).unwrap();
+        assert_eq!(fs::metadata(disk.path("secret")).unwrap().permissions().mode() & 0o777, 0o600);
+    }
+
+    #[test]
+    fn a_folder_reads_a_file_again_only_when_it_changes() {
+        let (_scratch, disk) = disk();
+        let runs = disk.path(Disk::RUNS);
+        fs::write(runs.join("a.json"), "1").unwrap();
+        fs::write(runs.join("b.json"), "2").unwrap();
+        fs::write(runs.join(".c.json.1-1.tmp"), "brouillon").unwrap();
+        let mut folder = Folder::default();
+        let mut refresh = |expected_reads: &[&str]| {
+            let mut reads = Vec::new();
+            let changed = folder.refresh(files(&runs, "json"), |name, path| {
+                reads.push(name.to_owned());
+                fs::read_to_string(path).ok()
+            });
+            reads.sort();
+            assert_eq!(reads, expected_reads);
+            let said: Vec<_> = folder.iter().map(|(name, text)| format!("{name}={text}")).collect();
+            (changed, said.join(" "))
+        };
+        assert_eq!(refresh(&["a", "b"]), (true, "a=1 b=2".into()));
+        assert_eq!(refresh(&[]), (false, "a=1 b=2".into()));
+        fs::write(runs.join("a.json"), "10").unwrap();
+        assert_eq!(refresh(&["a"]), (true, "a=10 b=2".into()));
+        fs::remove_file(runs.join("b.json")).unwrap();
+        assert_eq!(refresh(&[]), (true, "a=10".into()));
+    }
+}
