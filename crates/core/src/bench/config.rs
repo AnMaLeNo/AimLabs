@@ -1,7 +1,11 @@
 //! Les épreuves : ce qu'on mesure, et avec quels réglages.
 
+use std::ops::RangeInclusive;
+
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
+
+use crate::sim::Refused;
 
 /// Une épreuve et ses réglages. Deux résultats se comparent quand ces réglages sont égaux.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -32,46 +36,72 @@ impl BenchConfig {
         }
     }
 
-    /// Pourquoi ces réglages ne peuvent pas se jouer, en une phrase.
-    pub fn check(&self) -> Result<(), String> {
-        let positive = |values: &[f32]| values.iter().all(|value| value.is_finite() && *value > 0.0);
-        let problem = match self {
-            Self::Crossing(config) => {
-                let playable = match config.speeds {
-                    CrossingSpeeds::Limit { passes, slowest, fastest } => {
-                        passes > 0 && positive(&[slowest, fastest]) && slowest < fastest
-                    }
-                    CrossingSpeeds::Fixed { passes, speed } => passes > 0 && positive(&[speed]),
-                };
-                if config.distances.is_empty() || config.heights.is_empty() {
-                    "Choisis au moins une distance et une hauteur de visée."
-                } else if !positive(&config.distances) {
-                    "Une distance est un nombre de mètres plus grand que zéro."
-                } else if !playable {
-                    "Il faut au moins un passage, des vitesses plus grandes que zéro, et la plus lente avant la plus rapide."
-                } else {
-                    return Ok(());
-                }
-            }
-            Self::Situations(config) if config.cases.is_empty() || config.trials == 0 => {
-                "Choisis au moins une situation et un essai."
-            }
-            Self::Situations(_) => return Ok(()),
-            Self::Aim(config) => {
-                let tracking = !config.tracking_speeds.is_empty();
-                if config.acquisitions == 0 && !tracking {
-                    "Choisis au moins une apparition, ou une vitesse de suivi."
-                } else if config.distances.is_empty() || !positive(&config.distances) {
-                    "Choisis au moins une distance, en mètres, plus grande que zéro."
-                } else if tracking && !(positive(&config.tracking_speeds) && positive(&[config.tracking_seconds])) {
-                    "Un suivi dure plus de zéro seconde, à une vitesse plus grande que zéro."
-                } else {
-                    return Ok(());
-                }
-            }
+    /// Refuse des réglages qui ne peuvent pas se jouer, avec la raison.
+    pub fn check(&self) -> Result<(), Refused> {
+        let within = |values: &[f32], range: RangeInclusive<f32>| values.iter().all(|value| range.contains(value));
+        let (distances, speeds): (&[f32], &[f32]) = match self {
+            Self::Crossing(config) => match &config.speeds {
+                CrossingSpeeds::Limit { slowest, fastest, .. } => (&config.distances, &[*slowest, *fastest]),
+                CrossingSpeeds::Fixed { speed, .. } => (&config.distances, &[*speed]),
+            },
+            Self::Situations(_) => (&[], &[]),
+            Self::Aim(config) => (&config.distances, &config.tracking_speeds),
         };
-        Err(problem.to_owned())
+        let problem = match self {
+            Self::Crossing(config) if distances.is_empty() || config.heights.is_empty() => {
+                "Choisis au moins une distance et une hauteur de visée."
+            }
+            Self::Crossing(_) if self.trials() == 0 => "Il faut au moins un passage.",
+            Self::Situations(_) if self.trials() == 0 => "Choisis au moins une situation et un essai.",
+            Self::Aim(_) if self.trials() == 0 => "Choisis au moins une apparition, ou une vitesse de suivi.",
+            Self::Aim(_) if distances.is_empty() => "Choisis au moins une distance.",
+
+            _ if self.trials() > MOST_TRIALS => "Cela fait trop d'essais : 10 000 au plus.",
+            _ if !within(distances, METRES) => "Une distance va de 1 à 1000 mètres.",
+            _ if !within(speeds, METRES_PER_SECOND) => "Une vitesse va de 0,01 à 1000 m/s.",
+
+            Self::Crossing(CrossingConfig { speeds: CrossingSpeeds::Limit { slowest, fastest, .. }, .. })
+                if slowest >= fastest =>
+            {
+                "La vitesse la plus lente doit rester sous la plus rapide."
+            }
+            Self::Aim(config) if !speeds.is_empty() && !within(&[config.tracking_seconds], SECONDS) => {
+                "Un suivi dure de 0,1 à 600 secondes."
+            }
+            _ => return Ok(()),
+        };
+        Err(Refused::Invalid(problem.to_owned()))
     }
+
+    /// Le nombre d'essais, quel que soit celui qui la passe.
+    pub(crate) fn trials(&self) -> u32 {
+        let count = |values: usize| u32::try_from(values).unwrap_or(u32::MAX);
+        match self {
+            Self::Crossing(config) => {
+                let series = count(config.heights.len()).saturating_mul(count(config.distances.len()));
+                series.saturating_mul(config.speeds.passes())
+            }
+            Self::Situations(config) => count(config.cases.len()).saturating_mul(config.trials),
+            Self::Aim(config) => config.acquisitions.saturating_add(count(config.tracking_speeds.len())),
+        }
+    }
+}
+
+/// Ce qui se joue. Les essais et les trajets se préparent d'avance : un zéro de trop prendrait toute la mémoire.
+const MOST_TRIALS: u32 = 10_000;
+const METRES: RangeInclusive<f32> = 1.0..=1000.0;
+const METRES_PER_SECOND: RangeInclusive<f32> = 0.01..=1000.0;
+const SECONDS: RangeInclusive<f32> = 0.1..=600.0;
+
+/// Ce qu'une épreuve demande à qui la passe.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export_to = "types.ts")]
+pub struct BenchPlan {
+    /// Le nombre exact d'essais : passages, situations, ou apparitions et suivis.
+    pub trials: u32,
+    /// La durée estimée, à partir de l'arrivée de celui qui la passe. S'il est lent, elle sera plus longue.
+    pub seconds: f32,
 }
 
 /// « Traversée » : la vue est fixe, la cible passe sous le réticule. Pour un programme qui tire sans viser.
@@ -125,6 +155,15 @@ pub enum CrossingSpeeds {
     Limit { passes: u32, slowest: f32, fastest: f32 },
     /// Joue `passes` passages à cette vitesse et compte les réussites.
     Fixed { passes: u32, speed: f32 },
+}
+
+impl CrossingSpeeds {
+    /// Passages par distance et par hauteur.
+    pub(crate) fn passes(&self) -> u32 {
+        match self {
+            Self::Limit { passes, .. } | Self::Fixed { passes, .. } => *passes,
+        }
+    }
 }
 
 /// Hauteur visée sur la cible.

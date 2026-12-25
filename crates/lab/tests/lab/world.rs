@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use aimlabs_core::behavior::{Conditions, Moment, Recording, RecordingChunk};
 use aimlabs_core::bench::{BenchConfig, BenchResult, Headline, HeadlineUnit, SituationsConfig, SituationsResult};
 use aimlabs_core::control::{GameCommand, GameSnapshot, Stats};
+use aimlabs_core::params::{ParamKind, ParamSpec, ParamValue};
 use aimlabs_core::run::{Run, RunConditions, RunPlayer};
 use aimlabs_core::settings::{Rules, Settings, Stage};
 use aimlabs_core::sim::Shooter;
@@ -234,13 +235,28 @@ pub fn run(started_at: u64, hit: f64) -> Run {
         id: String::new(),
         started_at,
         seconds: 42.0,
-        player: RunPlayer::Bot { name: "Tireur".into(), version: "1".into(), params: BTreeMap::new(), remote: false },
+        player: RunPlayer::Bot {
+            name: "Tireur".into(),
+            version: "1".into(),
+            params: vec![ParamSpec {
+                id: "confidence".into(),
+                label: "Confiance minimale".into(),
+                help: "En dessous, il ne tire pas.".into(),
+                kind: ParamKind::Slider { min: 0.0, max: 1.0, step: 0.05, unit: String::new() },
+                default: ParamValue::Number(0.5),
+                key: None,
+            }],
+            values: BTreeMap::from([("confidence".into(), ParamValue::Number(0.35))]),
+            remote: false,
+        },
         conditions: RunConditions {
             game_version: "0.1.0".into(),
             rules: Rules::default(),
             view: [1920, 1080],
             gpu: "Carte d'essai".into(),
             fps: 240.0,
+            region: Some([480, 480]),
+            image: Some([320, 320]),
             latency: None,
         },
         bench: BenchConfig::Situations(SituationsConfig::default()),

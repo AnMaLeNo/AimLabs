@@ -97,6 +97,19 @@ likeness: number | null, };
  */
 export type BenchConfig = { "kind": "crossing" } & CrossingConfig | { "kind": "situations" } & SituationsConfig | { "kind": "aim" } & AimConfig;
 
+/**
+ * Ce qu'une épreuve demande à qui la passe.
+ */
+export type BenchPlan = { 
+/**
+ * Le nombre exact d'essais : passages, situations, ou apparitions et suivis.
+ */
+trials: number, 
+/**
+ * La durée estimée, à partir de l'arrivée de celui qui la passe. S'il est lent, elle sera plus longue.
+ */
+seconds: number, };
+
 export type BenchResult = { "kind": "crossing" } & CrossingResult | { "kind": "situations" } & SituationsResult | { "kind": "aim" } & AimResult;
 
 /**
@@ -525,12 +538,29 @@ view: [number, number], gpu: string,
 /**
  * Images par seconde du jeu pendant l'épreuve.
  */
-fps: number, latency: Latency | null, };
+fps: number, 
+/**
+ * Largeur et hauteur, en pixels, du rectangle d'écran que le programme regardait. Rien quand ce n'est pas un
+ * programme qui passait l'épreuve.
+ */
+region: [number, number] | null, 
+/**
+ * Largeur et hauteur, en pixels, de l'image qu'il en recevait. Rien dans les mêmes cas.
+ */
+image: [number, number] | null, latency: Latency | null, };
 
 /**
  * Qui a passé l'épreuve.
  */
-export type RunPlayer = { "kind": "human" } | { "kind": "bot", name: string, version: string, params: { [key in string]: ParamValue }, remote: boolean, } | { "kind": "oracle" };
+export type RunPlayer = { "kind": "human" } | { "kind": "bot", name: string, version: string, 
+/**
+ * Les paramètres qu'il déclarait : leur nom et leur explication se lisent encore quand il a changé, ou disparu.
+ */
+params: Array<ParamSpec>, 
+/**
+ * La valeur de chacun pendant l'épreuve, par `id`.
+ */
+values: { [key in string]: ParamValue }, remote: boolean, } | { "kind": "oracle" };
 
 /**
  * Une ligne de la liste des résultats.
@@ -560,6 +590,20 @@ export type Settings = { stage: Stage, range: RangeSettings, arena: ArenaSetting
  */
 botParams: { [key in string]: { [key in string]: ParamValue } }, };
 
+/**
+ * Des balles dans le temps d'un essai.
+ */
+export type ShotTimes = { 
+/**
+ * L'instant zéro de cet essai : l'arrivée du réticule sur la cible (`onTarget`) ; s'il n'y est jamais arrivé, le moment
+ * où elle est devenue visible (`seen`) ; si elle ne l'a jamais été, le signal (`signal`).
+ */
+since: TimeOrigin, 
+/**
+ * Millisecondes écoulées depuis cet instant, une valeur par balle, dans l'ordre. Négative : la balle est partie avant.
+ */
+at: Array<number>, };
+
 export type SituationTrial = { case: Case, variant: Variant, 
 /**
  * La première balle tirée a touché la cible de l'essai : arroser jusqu'à toucher n'est pas réussir.
@@ -581,6 +625,10 @@ onToHitMs: number | null, shots: number,
  * Balles qui n'ont touché personne.
  */
 missed: number, 
+/**
+ * L'instant de chaque balle qui n'a touché personne.
+ */
+missedMs: ShotTimes, 
 /**
  * Balles qui ont touché quelqu'un d'autre.
  */
@@ -608,6 +656,11 @@ export type Stage = "showcase" | "range" | "arena";
  * Les compteurs de la partie.
  */
 export type Stats = { shots: number, hits: number, headshots: number, kills: number, };
+
+/**
+ * L'instant à partir duquel on compte.
+ */
+export type TimeOrigin = "onTarget" | "seen" | "signal";
 
 /**
  * Le sens d'une couleur, pas la couleur : le jeu et l'interface choisissent la leur.

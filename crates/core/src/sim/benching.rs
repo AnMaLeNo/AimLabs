@@ -8,7 +8,7 @@ use crate::settings::Stage;
 
 impl Sim {
     pub(super) fn start_bench(&mut self, bench: BenchConfig, oracle: bool) -> Result<(), Refused> {
-        bench.check().map_err(Refused::Invalid)?;
+        bench.check()?;
         // Tirer sans viser est l'affaire d'un programme : on l'attend. Viser, une personne le fait aussi bien.
         let player = match bench {
             _ if oracle => BenchPlayer::Oracle,
