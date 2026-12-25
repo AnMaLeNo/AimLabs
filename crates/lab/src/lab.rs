@@ -120,7 +120,8 @@ impl Lab {
         let disk = Arc::new(disk);
         let settings: Settings = disk.read_json(&disk.path(Self::SETTINGS)).unwrap_or_default();
         let bots_dir = std::path::absolute(bots_dir).map_err(LabError::Start)?;
-        let (bots, supervisor) = Bots::new(bots_dir, journal.clone());
+        let models = std::path::absolute(disk.path(Disk::MODELS)).map_err(LabError::Start)?;
+        let (bots, supervisor) = Bots::new(bots_dir, models, journal.clone());
         let shared = Arc::new(Shared {
             catalog,
             settings: watch::Sender::new(settings),
@@ -203,6 +204,16 @@ impl Lab {
         let id = run.id.clone();
         self.write(Job::Run(Box::new(run)));
         id
+    }
+
+    /// Les résultats gardés, les plus récents d'abord. Lit le disque.
+    pub fn runs(&self) -> Vec<RunSummary> {
+        self.shared.runs.list()
+    }
+
+    /// Un résultat entier. Lit le disque.
+    pub fn run(&self, id: &str) -> Option<Run> {
+        self.shared.runs.get(&Id::parse(id)?)
     }
 
     /// Ajoute à la partie qui s'enregistre ce que rend `Sim::take_recording`. L'interface ne montre que les parties
