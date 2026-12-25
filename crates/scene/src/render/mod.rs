@@ -306,7 +306,7 @@ impl Renderer {
             pass.set_bind_group(0, &self.content, &[offset]);
             view.tile.open(&mut pass);
             pass.set_pipeline(&self.pipelines.zone);
-            for drawn in &view.figures {
+            for drawn in view.figures.iter().filter(|drawn| drawn.seen) {
                 drawn.model.bind_shape(&mut pass);
                 pass.draw_indexed(0..drawn.model.touchable, 0, drawn.instance..drawn.instance + 1);
             }
@@ -328,7 +328,7 @@ impl Renderer {
         pass.set_pipeline(&pipelines.hands);
         draw_parts(pass, &view.hands, false);
         pass.set_pipeline(&pipelines.solid);
-        draw_parts(pass, view.figures.iter().chain(&view.props), false);
+        draw_parts(pass, view.figures.iter().chain(&view.props).filter(|drawn| drawn.seen), false);
         pass.set_pipeline(&pipelines.wall);
         pass.draw(WALL_VERTICES, view.walls.clone());
         pass.set_pipeline(&pipelines.ground);
@@ -338,7 +338,7 @@ impl Renderer {
         pass.set_pipeline(&pipelines.sprite);
         pass.draw(0..4, view.sprites.clone());
         pass.set_pipeline(&pipelines.clear);
-        draw_parts(pass, view.figures.iter().rev().chain(&view.props), true);
+        draw_parts(pass, view.figures.iter().rev().chain(&view.props).filter(|drawn| drawn.seen), true);
         pass.set_pipeline(&pipelines.clear_hands);
         draw_parts(pass, &view.hands, true);
     }
@@ -346,7 +346,7 @@ impl Renderer {
 
 /// Les morceaux opaques de ces modèles, ou (`clear`) leurs vitres et leurs calques.
 fn draw_parts<'a>(pass: &mut wgpu::RenderPass, drawn: impl IntoIterator<Item = &'a Drawn>, clear: bool) {
-    for Drawn { model, instance, spares } in drawn {
+    for Drawn { model, instance, spares, .. } in drawn {
         let mut parts = model.parts.iter().filter(|part| part.clear == clear && (*spares || !part.spare)).peekable();
         if parts.peek().is_some() {
             model.bind_shape(pass);

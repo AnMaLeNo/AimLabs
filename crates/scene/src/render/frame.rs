@@ -43,6 +43,8 @@ pub(crate) struct View {
 pub(crate) struct Drawn {
     pub model: Arc<Model>,
     pub instance: u32,
+    /// Il est dans le champ. Sinon, seule son ombre peut y entrer.
+    pub seen: bool,
     /// Avec ses pièces de rechange.
     pub spares: bool,
 }
@@ -130,6 +132,15 @@ impl Camera {
         Mat4::from_rotation_translation(self.rotation, self.eye).inverse()
     }
 
+    /// Une partie au moins de cette boule peut être dans le champ.
+    pub fn sees(&self, ball: &Ball) -> bool {
+        let center = self.rotation.inverse() * (ball.center - self.eye);
+        // De côté, le bord du champ est un plan penché : la boule le touche d'un peu plus loin que son rayon.
+        let reach = ball.radius * (self.half_field * self.half_field + 1.0).map(f32::sqrt);
+        let edge = -center.z * self.half_field + reach;
+        -center.z > -ball.radius && center.truncate().abs().cmple(edge).all()
+    }
+
     pub fn clip_from_view(&self) -> Mat4 {
         let Vec2 { x, y } = self.half_field.recip();
         Mat4::from_cols(x * Vec4::X, y * Vec4::Y, -Vec4::W, NEAR * Vec4::Z)
@@ -189,6 +200,16 @@ pub(crate) struct Ball {
     pub radius: f32,
 }
 
+impl Ball {
+    /// Une boule qui contient celle-ci et son ombre sur le sol.
+    pub fn with_shadow(&self, toward_sun: Vec3) -> Self {
+        let toward_sun = toward_sun.normalize_or(Vec3::Y);
+        let height = toward_sun.y.max(0.05);
+        let half_way = -toward_sun * self.center.y.max(0.0) / height / 2.0;
+        Self { center: self.center + half_way, radius: half_way.length() + self.radius / height }
+    }
+}
+
 /// Cases laissées libres au bord de chaque part, pour que le flou d'une ombre ne lise pas celle d'à côté.
 const MARGIN: f32 = 4.0;
 
@@ -234,5 +255,69 @@ impl Shadows {
         let across = Vec3::X.reject_from_normalized(toward_sun).normalize_or(Vec3::Z);
         let up = toward_sun.cross(across);
         Quat::from_mat3(&glam::Mat3::from_cols(across, up, toward_sun)).inverse()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::f32::consts::TAU;
+
+    use glam::EulerRot;
+
+    use super::*;
+
+    fn camera(yaw: f32, pitch: f32) -> Camera {
+        let rotation = Quat::from_euler(EulerRot::YXZ, yaw, pitch, 0.0);
+        Camera { eye: Vec3::new(1.0, 1.65, 2.0), rotation, half_field: Vec2::new(16.0 / 9.0, 1.0) * 0.767 }
+    }
+
+    /// Des directions réparties dans tous les sens.
+    fn directions() -> impl Iterator<Item = Vec3> {
+        (0..200).map(|index| {
+            let height = 1.0 - (index as f32 + 0.5) / 100.0;
+            let (sin, cos) = (index as f32 * 2.4).sin_cos();
+            let flat = (1.0 - height * height).sqrt();
+            Vec3::new(flat * cos, height, flat * sin)
+        })
+    }
+
+    #[test]
+    fn nothing_on_screen_is_left_out() {
+        let (mut on_screen, mut left_out) = (0, 0);
+        for turn in 0..40 {
+            let camera = camera(turn as f32 / 40.0 * TAU, 0.3 * (turn as f32).sin());
+            for place in directions().map(|direction| camera.eye + direction * 6.0) {
+                let ball = Ball { center: place, radius: 1.35 };
+                let clip = camera.clip_from_view() * camera.view_from_world();
+                let shown = directions().any(|direction| {
+                    let point = clip * (ball.center + direction * ball.radius).extend(1.0);
+                    point.w > NEAR && point.x.abs() <= point.w && point.y.abs() <= point.w
+                });
+                assert!(camera.sees(&ball) || !shown, "{place} se voit");
+                on_screen += usize::from(shown);
+                left_out += usize::from(!camera.sees(&ball));
+            }
+        }
+        assert!(on_screen > 1000 && left_out > 4000, "{on_screen} à l'écran, {left_out} écartées");
+    }
+
+    /// Tout ce qui porte une ombre tient dans la part de la carte qui lui revient, et ce qui est plus près du soleil passe
+    /// devant.
+    #[test]
+    fn the_shadow_map_holds_everything_that_casts_one() {
+        let toward_sun = Vec3::new(0.5, 0.9, 0.8);
+        let casters = [Vec3::new(-28.0, 1.0, -12.0), Vec3::new(28.0, 1.0, -12.0), Vec3::new(3.0, 0.1, -6.0)];
+        let casters = casters.map(|center| Ball { center, radius: 1.35 });
+        let tile = Tile { x: 512, y: 256, width: 1024, height: 256 };
+        let shadows = Shadows::fit(toward_sun, &casters, tile, [2048, 1024]);
+        for ball in &casters {
+            for direction in directions() {
+                let place = shadows.from_world.transform_point3(ball.center + direction * ball.radius);
+                assert!((0.25..0.75).contains(&place.x) && (0.25..0.5).contains(&place.y), "{place}");
+                assert!((-1e-4..1.0001).contains(&place.z), "{place}");
+            }
+            let depth = |point| shadows.from_world.transform_point3(point).z;
+            assert!(depth(ball.center + toward_sun) < depth(ball.center));
+        }
     }
 }

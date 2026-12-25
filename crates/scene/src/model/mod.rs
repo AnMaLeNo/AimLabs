@@ -1,6 +1,7 @@
 //! Un modèle prêt à être dessiné : son squelette, ses clips, et sa surface sur la carte graphique.
 
 pub(crate) mod assembly;
+pub(crate) mod clip;
 pub(crate) mod glb;
 pub(crate) mod mesh;
 pub(crate) mod rig;

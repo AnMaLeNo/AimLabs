@@ -55,22 +55,20 @@ impl Grip {
         let gesture = weapon.gesture(index);
 
         let rig = &arms.model.rig;
-        let pose = rig.pose(Some((&gesture.arms, &bindings[index])), seconds * gesture.motion.arms.speed);
-        let arms_joints = rig.carry(&pose).collect();
+        let pose = rig.pose(&gesture.arms, &bindings[index], seconds * gesture.motion.arms.speed);
+        let arms_joints = rig.carry(&pose);
         // L'œil est sur l'os de la caméra : c'est lui qui place les bras dans le monde.
         let eye = Affine3A::from_rotation_translation(camera.rotation, camera.eye);
-        let arms_placement = eye * (pose.0[arms.eye] * Affine3A::from_quat(CAMERA_ROTATION)).inverse();
-        let weapon_placement = arms_placement * pose.0[arms.grip] * Affine3A::from_quat(weapon.rotation);
+        let arms_placement = eye * (pose.node(arms.eye) * Affine3A::from_quat(CAMERA_ROTATION)).inverse();
+        let weapon_placement = arms_placement * pose.node(arms.grip) * Affine3A::from_quat(weapon.rotation);
 
-        let rig = &weapon.model.rig;
-        let clip = &gesture.weapon;
-        let pose = rig.pose(Some((&clip.clip, &clip.binding)), seconds * gesture.motion.weapon.speed);
+        let pose = gesture.weapon.pose(&weapon.model, seconds * gesture.motion.weapon.speed);
         let muzzle = weapon.muzzle.map(|muzzle| {
-            let seen = eye.inverse().transform_point3((weapon_placement * pose.0[muzzle]).translation.into());
+            let seen = eye.inverse().transform_point3((weapon_placement * pose.node(muzzle)).translation.into());
             let wide = widening(camera.half_field.y);
             eye.transform_point3(seen * Vec3::new(wide, wide, 1.0))
         });
-        let weapon_joints = rig.carry(&pose).collect();
+        let weapon_joints = weapon.model.rig.carry(&pose);
         let models = [
             (arms.model.clone(), arms_joints, arms_placement, false),
             (weapon.model.clone(), weapon_joints, weapon_placement, gesture.motion.spares),

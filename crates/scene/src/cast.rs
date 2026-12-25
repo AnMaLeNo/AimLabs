@@ -37,6 +37,15 @@ pub(crate) struct Shot<'a> {
     pub look: &'a Look,
 }
 
+impl Shot<'_> {
+    /// Ce qui est dans cette boule est-il dans le champ ? Rien s'il n'y a pas à le dessiner du tout : son ombre n'y est pas
+    /// non plus.
+    fn shows(&self, ball: &Ball) -> Option<bool> {
+        let seen = self.camera.sees(ball);
+        (seen || self.camera.sees(&ball.with_shadow(self.look.toward_sun))).then_some(seen)
+    }
+}
+
 /// Les modèles, et ce qu'on a déjà accordé entre eux.
 pub(crate) struct Cast {
     pub library: Library,
@@ -73,7 +82,9 @@ impl Cast {
                 continue;
             }
             let placement = standing_at(figure);
-            casters.push(FIGURE.placed(placement));
+            let around = FIGURE.placed(placement);
+            casters.push(around);
+            let Some(seen) = shot.shows(&around) else { continue };
             let (model, first_joint) = match &body {
                 Some(body) => match body.still(figure.pose) {
                     Some(joints) => {
@@ -88,17 +99,19 @@ impl Cast {
                 }
             };
             let instance = frame.add(first_joint, placement, number, flash(figure));
-            figures.push(Drawn { model: model.clone(), instance, spares: false });
+            figures.push(Drawn { model: model.clone(), instance, seen, spares: false });
         }
 
         let mut props = Vec::new();
         for (weapon, place) in &shot.props {
             let Some(weapon) = self.library.laid_weapon(weapon) else { continue };
-            casters.push(Ball { center: *place, radius: PROP_RADIUS });
+            let around = Ball { center: *place, radius: PROP_RADIUS };
+            casters.push(around);
+            let Some(seen) = shot.shows(&around) else { continue };
             let first_joint = frame.add_joints(&weapon.joints);
             let placement = Affine3A::from_translation(*place) * weapon.placement.affine();
             let instance = frame.add(first_joint, placement, 0, 0.0);
-            props.push(Drawn { model: weapon.model.clone(), instance, spares: false });
+            props.push(Drawn { model: weapon.model.clone(), instance, seen, spares: false });
         }
 
         let mut muzzle = None;
@@ -108,7 +121,7 @@ impl Cast {
             for (model, joints, placement, spares) in pose.models {
                 let first_joint = frame.add_joints(&joints);
                 let instance = frame.add(first_joint, placement, 0, 0.0);
-                hands.push(Drawn { model, instance, spares });
+                hands.push(Drawn { model, instance, seen: true, spares });
             }
         }
 

@@ -12,8 +12,9 @@ use rayon::{ThreadPool, ThreadPoolBuilder};
 use crate::gpu::Gpu;
 use crate::model::Model;
 use crate::model::assembly::{self, Assembly, Skin};
+use crate::model::clip::Clip;
 use crate::model::glb::Glb;
-use crate::model::rig::{Binding, Clip};
+use crate::model::rig::{Binding, Pose as RigPose};
 use crate::picture::{Gesture, Pose};
 use crate::render::{Layouts, material};
 
@@ -100,6 +101,10 @@ impl Bound {
     pub fn new(model: &Model, clip: Clip) -> Self {
         Self { binding: model.rig.bind(&clip), clip }
     }
+
+    pub fn pose(&self, model: &Model, seconds: f32) -> RigPose {
+        model.rig.pose(&self.clip, &self.binding, seconds)
+    }
 }
 
 impl HeldWeapon {
@@ -130,11 +135,9 @@ impl Body {
 
     /// Ses os pendant qu'il attend, `now` étant l'horloge des animations.
     pub fn moving(&self, now: f64) -> Vec<Affine3A> {
-        let Bound { clip, binding } = &self.idle;
-        let lap = f64::from(clip.seconds - self.idle_from);
+        let lap = f64::from(self.idle.clip.seconds - self.idle_from);
         let seconds = self.idle_from + if lap > 0.0 { now.rem_euclid(lap) as f32 } else { 0.0 };
-        let rig = &self.model.rig;
-        rig.carry(&rig.pose(Some((clip, binding)), seconds)).collect()
+        self.model.rig.carry(&self.idle.pose(&self.model, seconds))
     }
 
     /// Les sommets de sa forme, dans l'ordre de [`aimlabs_assets::AgentShape`], ses os étant là.
@@ -256,10 +259,9 @@ impl Shelf {
         let neutral = glb.clip(&agent.neutral)?;
         let mut idle = glb.clip(&agent.idle.clip)?;
         idle.hide_what_is_put_away(&neutral);
-        let neutral = Bound::new(&model, neutral);
-        let neutral = model.rig.pose(Some((&neutral.clip, &neutral.binding)), 0.0);
+        let neutral = Bound::new(&model, neutral).pose(&model, 0.0);
         Ok(Body {
-            neutral: model.rig.carry(&neutral).collect(),
+            neutral: model.rig.carry(&neutral),
             idle: Bound::new(&model, idle),
             idle_from: agent.idle.from,
             model,
@@ -314,10 +316,11 @@ impl Shelf {
         let glb = Glb::open(self.catalog.path(&weapon.model.file))?;
         let assembly = assembly::assemble(&self.catalog, &glb, &weapon.model, &[], &[])?;
         let model = self.send(assembly, PLAIN)?.0;
-        let pose = weapon.ground.pose.as_ref().map(|pose| Ok::<_, Error>(Bound::new(&model, glb.clip(pose)?)));
-        let pose = pose.transpose()?;
-        let pose = model.rig.pose(pose.as_ref().map(|pose| (&pose.clip, &pose.binding)), 0.0);
-        let joints = model.rig.carry(&pose).collect();
+        let pose = match &weapon.ground.pose {
+            Some(pose) => Bound::new(&model, glb.clip(pose)?).pose(&model, 0.0),
+            None => model.rig.rest(),
+        };
+        let joints = model.rig.carry(&pose);
         Ok(LaidWeapon { joints, placement: weapon.ground.placement, model })
     }
 
