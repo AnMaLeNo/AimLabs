@@ -14,6 +14,7 @@ const EXAMPLE_TITLE: &str = "Débutant";
 #[derive(Args)]
 pub struct NewBotArgs {
     /// Son nom : des minuscules, des chiffres et des tirets
+    #[arg(value_name = "NOM")]
     name: String,
 }
 

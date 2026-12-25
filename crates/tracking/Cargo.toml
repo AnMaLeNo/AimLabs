@@ -1,0 +1,24 @@
+[package]
+name = "aimlabs-tracking"
+description = "Suivre quelqu'un d'une image à l'autre : où il est, à quelle vitesse il va, où il sera."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+# Regarder avec le détecteur.
+eye = ["dep:aimlabs-detector"]
+# Jouer une épreuve entière en temps simulé, pour mettre au point et essayer un programme de visée.
+rehearsal = ["dep:aimlabs-core", "dep:glam", "dep:rand", "dep:rand_pcg"]
+
+[dependencies]
+aimlabs-bridge.workspace = true
+aimlabs-core = { workspace = true, optional = true }
+aimlabs-detector = { workspace = true, optional = true }
+glam = { workspace = true, optional = true }
+rand = { workspace = true, optional = true }
+rand_pcg = { workspace = true, optional = true }
+
+[lints]
+workspace = true

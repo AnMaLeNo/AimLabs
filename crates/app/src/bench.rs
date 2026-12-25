@@ -1,4 +1,4 @@
-//! Une épreuve lancée du terminal, sans fenêtre : de quoi comparer deux versions d'un programme, ou dix réglages.
+//! Une épreuve lancée du terminal, sans fenêtre : de quoi comparer deux versions d'un bot, ou dix réglages.
 
 use std::cell::Cell;
 use std::ops::ControlFlow;
@@ -17,8 +17,8 @@ use aimlabs_lab::api::BotProgramState;
 use anyhow::{Context, bail};
 use clap::{Args, Subcommand};
 use serde::Deserialize;
-use serde::de::DeserializeOwned;
 
+use crate::french::{named, number};
 use crate::home::Home;
 use crate::{lab, runs};
 
@@ -32,38 +32,39 @@ pub struct BenchArgs {
 
 #[derive(Subcommand)]
 enum Bench {
-    /// La cible passe sous le réticule, de plus en plus vite : jusqu'à quelle vitesse le programme la touche-t-il ?
+    /// La cible passe sous le réticule : jusqu'à quelle vitesse le bot la touche-t-il ?
     Crossing(CrossingArgs),
-    /// Dix situations de partie, la vue bougée par un joueur simulé : le programme tire-t-il au bon moment ?
+    /// Dix situations de partie, la vue bougée par un joueur simulé : le bot tire-t-il au bon moment ?
     Situations(SituationsArgs),
-    /// La cible apparaît loin du réticule, puis se déplace : le programme sait-il l'atteindre et la suivre ?
+    /// La cible apparaît loin du réticule, puis se déplace : le bot sait-il la rejoindre et la suivre ?
     Aim(AimArgs),
 }
 
-/// Qui la passe, et dans quelles conditions.
+/// Qui la passe, et dans quelles conditions : montré après ce qui est propre à chaque épreuve.
 #[derive(Args)]
+#[command(next_display_order = 100)]
 struct How {
-    /// Le programme qui la passe (son dossier dans bots/) [par défaut : on attend qu'un programme se connecte]
-    #[arg(long, global = true, value_name = "PROGRAMME", conflicts_with = "ceiling")]
+    /// Le bot qui la passe (le nom de son dossier dans bots/) [par défaut : le premier qui se connecte]
+    #[arg(long, global = true, value_name = "BOT", conflicts_with = "ceiling")]
     bot: Option<String>,
     /// Le jeu la passe lui-même, en sachant tout : on ne peut pas faire mieux
     #[arg(long, global = true)]
     ceiling: bool,
-    /// Un paramètre du programme, pour cette fois : --param confidence=0.6
+    /// Un réglage du bot, pour cette fois : --param confidence=0.6
     #[arg(long, global = true, value_name = "NOM=VALEUR", requires = "bot")]
     param: Vec<Param>,
-    /// Taille de l'écran simulé
-    #[arg(long, global = true, value_name = "LARGEURxHAUTEUR", default_value = "2560x1440")]
+    /// Taille de l'écran simulé [par défaut : 2560x1440]
+    #[arg(long, global = true, value_name = "LARGEURxHAUTEUR", default_value = "2560x1440", hide_default_value = true)]
     view: Size,
     /// Dans la fenêtre du jeu, pour la regarder
     #[arg(long, global = true)]
     window: bool,
     /// Le personnage qui sert de cible
-    #[arg(long, global = true)]
+    #[arg(long, global = true, value_name = "PERSONNAGE")]
     target: Option<String>,
-    #[arg(long, global = true, help = "L'arme en main")]
+    #[arg(long, global = true, value_name = "ARME", help = "L'arme en main")]
     weapon: Option<String>,
-    /// Autorise les programmes d'une autre machine à se connecter
+    /// Laisse un bot d'une autre machine se connecter
     #[arg(long, global = true)]
     remote: bool,
     /// Écrit le résultat entier en JSON sur la sortie
@@ -74,39 +75,39 @@ struct How {
 #[derive(Args)]
 struct CrossingArgs {
     /// Ce qui fait un passage réussi : seen, hit ou oneBullet
-    #[arg(long, value_parser = json_name::<CrossingSuccess>)]
+    #[arg(long, value_name = "CRITÈRE", value_parser = named::<CrossingSuccess>)]
     success: Option<CrossingSuccess>,
     /// Une vitesse fixe, en m/s, au lieu de chercher la limite
-    #[arg(long)]
+    #[arg(long, value_name = "M/S", value_parser = number::<f32>)]
     speed: Option<f32>,
     /// Passages par distance et par hauteur
-    #[arg(long)]
+    #[arg(long, value_name = "NOMBRE", value_parser = number::<u32>)]
     passes: Option<u32>,
     /// Distances de la cible, en mètres : 5,10,20
-    #[arg(long, value_delimiter = ',')]
+    #[arg(long, value_name = "MÈTRES", value_delimiter = ',', value_parser = number::<f32>)]
     distances: Vec<f32>,
     /// Où passe le réticule : head, chest, pelvis, knees, feet
-    #[arg(long, value_delimiter = ',', value_parser = json_name::<AimHeight>)]
+    #[arg(long, value_name = "HAUTEURS", value_delimiter = ',', value_parser = named::<AimHeight>)]
     heights: Vec<AimHeight>,
 }
 
 #[derive(Args)]
 struct SituationsArgs {
     /// Les situations : flickSide, peekHeld, crossHeld… [par défaut : toutes]
-    #[arg(long, value_delimiter = ',', value_parser = json_name::<Case>)]
+    #[arg(long, value_name = "SITUATIONS", value_delimiter = ',', value_parser = named::<Case>)]
     cases: Vec<Case>,
     /// Essais par situation
-    #[arg(long)]
+    #[arg(long, value_name = "NOMBRE", value_parser = number::<u32>)]
     trials: Option<u32>,
 }
 
 #[derive(Args)]
 struct AimArgs {
-    /// Nombre d'apparitions à rejoindre
-    #[arg(long)]
+    /// Combien d'apparitions à rejoindre
+    #[arg(long, value_name = "NOMBRE", value_parser = number::<u32>)]
     acquisitions: Option<u32>,
     /// Distances de la cible, en mètres : 8,15,25
-    #[arg(long, value_delimiter = ',')]
+    #[arg(long, value_name = "MÈTRES", value_delimiter = ',', value_parser = number::<f32>)]
     distances: Vec<f32>,
 }
 
@@ -137,7 +138,7 @@ pub fn run(home: &Home, args: BenchArgs) -> anyhow::Result<()> {
     }
     let surface = if window { Surface::Window } else { Surface::Offscreen { size: view.0 } };
     if bot.is_none() && !ceiling {
-        eprintln!("L'épreuve commencera quand un programme de visée se connectera.");
+        eprintln!("L'épreuve commencera quand un bot se connectera.");
     }
     let lost = Rc::new(Cell::new(false));
     let watch = bot.as_ref().map(|bot| stop_without(lab.watch_bot(bot), lost.clone()));
@@ -155,7 +156,7 @@ pub fn run(home: &Home, args: BenchArgs) -> anyhow::Result<()> {
         },
     )?;
     if lost.get() {
-        bail!("le programme s'est arrêté avant la fin de l'épreuve ; ce qu'il a dit est plus haut");
+        bail!("le bot s'est arrêté avant la fin de l'épreuve ; ce qu'il a dit est plus haut");
     }
     let run = run.context("l'épreuve s'est arrêtée avant d'avoir rien mesuré")?;
     if json {
@@ -166,7 +167,7 @@ pub fn run(home: &Home, args: BenchArgs) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Ferme le jeu quand le programme qui passe l'épreuve n'est plus là : il l'attendrait sans fin.
+/// Ferme le jeu quand le bot qui passe l'épreuve n'est plus là : il l'attendrait sans fin.
 fn stop_without(bot: BotWatch, lost: Rc<Cell<bool>>) -> Watch {
     let mut started = false;
     let mut looked = Instant::now();
@@ -236,21 +237,16 @@ fn join(names: &[&String]) -> String {
     names.iter().map(|name| name.as_str()).collect::<Vec<_>>().join(", ")
 }
 
-/// Le nom sous lequel le jeu garde les paramètres d'un programme : celui de son `bot.toml`.
+/// Le nom sous lequel le jeu garde les réglages d'un bot : celui de son `bot.toml`.
 fn program_name(home: &Home, id: &str) -> anyhow::Result<String> {
     #[derive(Deserialize)]
     struct Manifest {
         name: String,
     }
     let path = home.bots().join(id).join("bot.toml");
-    let text = std::fs::read_to_string(&path).with_context(|| format!("aucun programme ne s'appelle {id}"))?;
+    let text = std::fs::read_to_string(&path).with_context(|| format!("aucun bot ne s'appelle {id}"))?;
     let manifest: Manifest = toml::from_str(&text).with_context(|| format!("{} est illisible", path.display()))?;
     Ok(manifest.name)
-}
-
-/// Une valeur sous le nom qu'elle a dans les fichiers et dans l'interface (`oneBullet`).
-fn json_name<T: DeserializeOwned>(name: &str) -> Result<T, String> {
-    serde_json::from_value(name.into()).map_err(|error| error.to_string())
 }
 
 #[derive(Debug, Clone, PartialEq)]

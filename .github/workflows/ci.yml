@@ -46,7 +46,8 @@ jobs:
       # Les tests qui demandent une carte graphique sont ignorés d'office.
       - run: cargo test --workspace --locked
 
-  # Le jeu, ses bots et le détecteur, pour chaque système : à poser à la racine d'un clone, à côté de assets/ et bots/.
+  # Tout doit se construire sur chaque système. L'archive ne contient que le jeu : à poser à la racine d'un clone, à côté
+  # de assets/ et bots/. Les bots, eux, se compilent sur place.
   construire:
     needs: interface
     strategy:

@@ -1,7 +1,7 @@
 //! Les résultats, au terminal.
 
 use aimlabs_core::bench::{
-    AimHeight, BenchConfig, BenchResult, Case, CrossingSeries, CrossingSpeeds, Headline, HeadlineUnit,
+    AimHeight, BenchConfig, BenchResult, Case, CrossingConfig, CrossingSeries, CrossingSpeeds, Headline, HeadlineUnit,
 };
 use aimlabs_core::run::{PlayerSummary, Run, RunSummary};
 use anyhow::Context;
@@ -13,6 +13,7 @@ use crate::lab;
 #[derive(Args)]
 pub struct RunsArgs {
     /// Le résultat à montrer [par défaut : la liste]
+    #[arg(value_name = "RÉSULTAT")]
     id: Option<String>,
     /// En JSON, tel qu'il est gardé
     #[arg(long)]
@@ -59,10 +60,16 @@ pub fn print(run: &Run) {
         );
     }
     if conditions.rules.truth {
-        println!("  le jeu disait au programme où sont les cibles : ne se compare pas aux autres résultats");
+        println!("  le jeu disait au bot où sont les cibles : ne se compare pas aux autres résultats");
     }
     match &run.result {
-        BenchResult::Crossing(result) => result.series.iter().for_each(print_series),
+        BenchResult::Crossing(result) => {
+            let fastest = match &run.bench {
+                BenchConfig::Crossing(CrossingConfig { speeds: CrossingSpeeds::Limit { fastest, .. }, .. }) => *fastest,
+                _ => f32::INFINITY,
+            };
+            result.series.iter().for_each(|series| print_series(series, fastest));
+        }
         BenchResult::Situations(result) => {
             let mut cases: Vec<_> = result.trials.iter().map(|trial| trial.case).collect();
             cases.dedup();
@@ -92,13 +99,18 @@ pub fn print(run: &Run) {
     }
 }
 
-fn print_series(series: &CrossingSeries) {
+/// `fastest` : la plus grande vitesse essayée. Une limite qui l'atteint peut être au-delà.
+fn print_series(series: &CrossingSeries, fastest: f32) {
     let CrossingSeries { height, distance, limit, passes, .. } = series;
     let succeeded = passes.iter().filter(|pass| pass.success).count();
-    let limit = limit.map_or(String::new(), |limit| {
-        let [value, low, high] = [limit.value, limit.low, limit.high].map(|speed| decimal(speed, 1));
-        format!("limite {value} m/s (entre {low} et {high}), ")
-    });
+    let limit = match limit {
+        Some(limit) if limit.value >= fastest => format!("limite {} m/s ou plus, ", decimal(fastest, 1)),
+        Some(limit) => {
+            let [value, low, high] = [limit.value, limit.low, limit.high].map(|speed| decimal(speed, 1));
+            format!("limite {value} m/s (entre {low} et {high}), ")
+        }
+        None => String::new(),
+    };
     let plural = if succeeded > 1 { "s" } else { "" };
     let distance = decimal(*distance, 0);
     println!("  {distance} m, {} : {limit}{succeeded} réussi{plural} sur {}", height_name(*height), passes.len());
