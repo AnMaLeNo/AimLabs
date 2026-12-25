@@ -12,7 +12,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::api::{BotProgram, BotProgramState, LogSource};
 use crate::cargo::{self, Stage};
-use crate::disk::{Folder, Found, files};
+use crate::disk::{Folder, Found, entries, files};
 use crate::error::{ApiError, reason};
 use crate::journal::Journal;
 use crate::live::publish;
@@ -102,18 +102,15 @@ impl Bots {
 
     /// Relit les descriptions qui ont changé. Lit le disque.
     pub fn refresh(&self) {
-        let mut found: Vec<_> = std::fs::read_dir(&self.dir)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter_map(|entry| {
-                let path = entry.path().join("bot.toml");
-                let metadata = path.metadata().ok()?;
-                Some(Found::new(entry.file_name().into_string().ok()?, path, &metadata))
-            })
-            .collect();
+        let (Ok(folders), Ok(files)) = (entries(&self.dir), files(&self.dir, "toml")) else { return };
+        let described = folders.into_iter().filter_map(|folder| {
+            let path = folder.path().join("bot.toml");
+            let metadata = path.metadata().ok()?;
+            Some(Found::new(folder.file_name().into_string().ok()?, path, &metadata))
+        });
+        let mut found: Vec<_> = described.collect();
         let mut troubles = Vec::from_iter(cargo::stray_folder(&self.dir));
-        for file in files(&self.dir, "toml") {
+        for file in files {
             let id = &file.name;
             if found.iter().any(|folder| folder.name == *id) {
                 troubles.push(format!("bots/{id}.toml est ignoré : bots/{id}/bot.toml porte déjà ce nom."));

@@ -36,9 +36,9 @@ impl Runs {
         // Avant de lire le dossier : celui qui s'écrit entre-temps s'y retrouvera.
         let waiting: Vec<_> = lock(&self.waiting).values().map(RunSummary::from).collect();
         let mut summaries = lock(&self.summaries);
-        summaries.refresh(files(&self.disk.path(Disk::RUNS), "json"), |name, _| {
-            Some(RunSummary::from(&self.get(&Id::parse(name)?)?))
-        });
+        if let Ok(files) = files(&self.disk.path(Disk::RUNS), "json") {
+            summaries.refresh(files, |name, _| Some(RunSummary::from(&self.get(&Id::parse(name)?)?)));
+        }
         let mut runs: Vec<_> = summaries.iter().map(|(_, run)| run.clone()).collect();
         runs.extend(waiting.into_iter().filter(|run| summaries.get(&run.id).is_none()));
         runs.sort_by(|a, b| (b.started_at, &b.id).cmp(&(a.started_at, &a.id)));

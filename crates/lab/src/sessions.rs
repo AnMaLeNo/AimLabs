@@ -45,7 +45,7 @@ impl Sessions {
             "La référence humaine était illisible : choisis de nouveau, dans Comportement, les parties qui la font.";
         let reference = disk.read_precious(Self::REFERENCE, loss);
         if alone {
-            for Found { path, .. } in files(&disk.path(Disk::SESSIONS), Self::ONGOING) {
+            for Found { path, .. } in files(&disk.path(Disk::SESSIONS), Self::ONGOING).into_iter().flatten() {
                 let _ = fs::rename(&path, path.with_extension(Self::RECORDING));
             }
         }
@@ -66,11 +66,13 @@ impl Sessions {
         let mut summaries = lock(&self.summaries);
         // Lue sous ce verrou : si elle change ensuite, `choose` fera oublier ce qui est calculé ici.
         let reference = self.reference();
-        summaries.refresh(files(&self.disk.path(Disk::SESSIONS), Self::RECORDING), |name, _| {
-            let session = self.report_finished(&Id::parse(name)?, &reference)?.session;
-            self.news.observe(name, &session);
-            Some(session)
-        });
+        if let Ok(files) = files(&self.disk.path(Disk::SESSIONS), Self::RECORDING) {
+            summaries.refresh(files, |name, _| {
+                let session = self.report_finished(&Id::parse(name)?, &reference)?.session;
+                self.news.observe(name, &session);
+                Some(session)
+            });
+        }
         let mut sessions: Vec<_> = summaries.iter().map(|(_, session)| session.clone()).collect();
         sessions.extend(ongoing.into_iter().filter(|session| summaries.get(&session.id).is_none()));
         sessions.sort_by(|a, b| (b.started_at, &b.id).cmp(&(a.started_at, &a.id)));

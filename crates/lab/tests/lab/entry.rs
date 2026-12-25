@@ -11,7 +11,7 @@ use aimlabs_lab::api::LabInfo;
 use aimlabs_lab::network_addresses;
 
 use crate::client::{Answer, Client};
-use crate::world::{World, eventually};
+use crate::world::{World, alone, eventually};
 
 /// Une de chaque façon de frapper : lire, commander, écouter, ouvrir la page.
 fn knock(client: &Client) -> [Answer; 5] {
@@ -235,20 +235,23 @@ fn a_new_code_sends_out_everyone_but_the_one_who_asks() {
 /// autres plus de quelques secondes.
 #[test]
 fn a_silent_crowd_does_not_hold_the_door() {
-    let world = World::new();
-    let _game = world.attach();
-    let Some((phone, code)) = open_to_network(&world) else { return };
-    let phone = phone.having("Cookie", Some(&format!("aimlabs-code={code}")));
-    let crowd: Vec<TcpStream> = (0..100).map(|_| TcpStream::connect(phone.address).unwrap()).collect();
-    let start = Instant::now();
-    // L'interface de cette machine ne s'en aperçoit pas.
-    assert_welcome("d'ici", &world.client);
-    assert!(start.elapsed() < Duration::from_secs(2), "{:?}", start.elapsed());
-    // La centaine n'est pas entrée en entier : le téléphone attend qu'une place se libère, puis entre.
-    phone.get("/api/lab").json::<LabInfo>();
-    let waited = start.elapsed();
-    assert!((Duration::from_secs(3)..Duration::from_secs(10)).contains(&waited), "{waited:?}");
-    drop(crowd);
+    // Seul, cet essai n'a que les descripteurs que le système donne d'habitude : sur un Mac, 256.
+    alone("entry::a_silent_crowd_does_not_hold_the_door", &[], || {
+        let world = World::new();
+        let _game = world.attach();
+        let Some((phone, code)) = open_to_network(&world) else { return };
+        let phone = phone.having("Cookie", Some(&format!("aimlabs-code={code}")));
+        let crowd: Vec<TcpStream> = (0..100).map(|_| TcpStream::connect(phone.address).unwrap()).collect();
+        let start = Instant::now();
+        // L'interface de cette machine ne s'en aperçoit pas.
+        assert_welcome("d'ici", &world.client);
+        assert!(start.elapsed() < Duration::from_secs(2), "{:?}", start.elapsed());
+        // La centaine n'est pas entrée en entier : le téléphone attend qu'une place se libère, puis entre.
+        phone.get("/api/lab").json::<LabInfo>();
+        let waited = start.elapsed();
+        assert!((Duration::from_secs(3)..Duration::from_secs(10)).contains(&waited), "{waited:?}");
+        drop(crowd);
+    });
 }
 
 #[test]

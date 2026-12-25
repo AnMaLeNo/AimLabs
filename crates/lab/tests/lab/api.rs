@@ -157,7 +157,7 @@ fn a_session_is_in_the_list_while_it_is_being_recorded() {
 #[test]
 fn sessions_are_judged_again_when_the_reference_changes() {
     let world = World::new();
-    let list = |world: &World| world.client.get("/api/sessions").json::<Vec<SessionSummary>>();
+    let list = World::sessions;
     world.lab.record(whole(1, 3));
     eventually("la première partie est gardée", || list(&world).len() == 1);
     let short = list(&world)[0].id.clone();

@@ -7,6 +7,7 @@
 //! reference.json              la référence humaine, et les parties qui la font
 //! models/<nom>.json           l'en-tête d'un modèle, à côté de ses poids
 //! remote-code                 le code qui ouvre l'interface aux autres machines
+//! in-use                      vide ; le jeu qui se sert de ce dossier le tient verrouillé
 //! damaged/                    ce qui n'a pas pu être lu
 //! ```
 
@@ -169,8 +170,8 @@ impl Found {
     }
 }
 
-/// Les fichiers `*.<extension>` d'un dossier.
-pub fn files(folder: &Path, extension: &str) -> Vec<Found> {
+/// Les fichiers `*.<extension>` d'un dossier. Une erreur ne dit pas qu'il est vide : ce qu'on en savait reste vrai.
+pub fn files(folder: &Path, extension: &str) -> io::Result<Vec<Found>> {
     let found = |entry: DirEntry| {
         let name = entry.file_name().into_string().ok()?;
         let stem = name.strip_suffix(extension)?.strip_suffix('.')?;
@@ -179,7 +180,16 @@ pub fn files(folder: &Path, extension: &str) -> Vec<Found> {
         // Sous Windows, le listage du dossier donne déjà ces informations : les redemander coûterait une ouverture.
         named.then(|| Some(Found::new(stem.to_owned(), entry.path(), &entry.metadata().ok()?))).flatten()
     };
-    fs::read_dir(folder).into_iter().flatten().flatten().filter_map(found).collect()
+    Ok(entries(folder)?.into_iter().filter_map(found).collect())
+}
+
+/// Ce que contient un dossier. Rien, s'il n'existe pas.
+pub fn entries(folder: &Path) -> io::Result<Vec<DirEntry>> {
+    match fs::read_dir(folder) {
+        Ok(entries) => entries.collect(),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(error) => Err(error),
+    }
 }
 
 /// Ce que disent les fichiers d'un dossier. Chacun n'est relu que s'il a changé : regarder mille résultats ne coûte que
@@ -282,7 +292,7 @@ mod tests {
         let mut folder = Folder::default();
         let mut refresh = |expected_reads: &[&str]| {
             let mut reads = Vec::new();
-            let changed = folder.refresh(files(&runs, "json"), |name, path| {
+            let changed = folder.refresh(files(&runs, "json").unwrap(), |name, path| {
                 reads.push(name.to_owned());
                 fs::read_to_string(path).ok()
             });

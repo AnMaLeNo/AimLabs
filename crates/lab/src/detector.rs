@@ -67,8 +67,8 @@ impl From<&aimlabs_detector::EvaluationRow> for EvaluationRow {
     }
 }
 
-/// Une ligne de la sortie de l'entraînement, en JSON. Ce qu'il écrit d'autre, et sur sa sortie d'erreur, ne sert qu'à
-/// expliquer un échec.
+/// Une ligne de la sortie de l'entraînement, en JSON. Ce qu'il écrit d'autre, et sur sa sortie d'erreur, va dans son
+/// journal.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum TrainingProgress {
@@ -240,8 +240,9 @@ impl Detector {
     fn change(&self, change: impl FnOnce(&mut State)) -> DetectorOverview {
         let mut state = lock(&self.state);
         change(&mut state);
-        let headers = files(&self.disk.path(Disk::MODELS), "json");
-        state.models.refresh(headers, |_, header| self.disk.read_json(header));
+        if let Ok(headers) = files(&self.disk.path(Disk::MODELS), "json") {
+            state.models.refresh(headers, |_, header| self.disk.read_json(header));
+        }
         // Ceux du jeu, puis les plus récents d'abord.
         let mut models = self.builtin.clone();
         models.extend(state.models.iter().map(|(id, header)| ModelInfo {

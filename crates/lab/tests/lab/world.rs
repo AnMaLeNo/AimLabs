@@ -2,13 +2,14 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use aimlabs_core::behavior::{Conditions, Moment, Recording, RecordingChunk};
+use aimlabs_core::behavior::{Conditions, Moment, Recording, RecordingChunk, SessionSummary};
 use aimlabs_core::bench::{BenchConfig, BenchResult, Headline, HeadlineUnit, SituationsConfig, SituationsResult};
 use aimlabs_core::control::{GameCommand, GameSnapshot, Stats};
 use aimlabs_core::params::{ParamKind, ParamSpec, ParamValue};
@@ -54,6 +55,8 @@ impl World {
 
     /// `options` : un labo qui n'est pas celui de tous les essais.
     pub fn opened(scratch: Arc<TempDir>, options: LabOptions) -> Self {
+        #[cfg(unix)]
+        allow_many_labs();
         let lab = Lab::open(options).unwrap();
         let served = lab.serve().unwrap();
         Self { lab: Arc::new(lab), client: Client::local(served.port), scratch }
@@ -61,6 +64,12 @@ impl World {
 
     pub fn attach(&self) -> Arc<FakeGame> {
         FakeGame::attach(&self.lab)
+    }
+
+    /// Les parties finies de la liste : celle qui s'enregistre y est aussi, un instant ou plus.
+    pub fn sessions(&self) -> Vec<SessionSummary> {
+        let list = self.client.get("/api/sessions").json::<Vec<SessionSummary>>();
+        list.into_iter().filter(|session| !session.ongoing).collect()
     }
 
     pub fn data(&self, name: &str) -> PathBuf {
@@ -108,6 +117,31 @@ pub fn write_bot_file(file: &Path, id: &str, run: &[&str]) {
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     let run = serde_json::to_string(run).unwrap();
     std::fs::write(file, format!("name = 'Le {id}'\ndescription = 'Pour essayer.'\nrun = {run}\n")).unwrap();
+}
+
+/// macOS ne donne que 256 descripteurs à un programme, assez pour un labo mais pas pour ceux de tous les essais à la fois.
+#[cfg(unix)]
+fn allow_many_labs() {
+    use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
+    if std::env::var_os(ALONE).is_none() {
+        let Rlimit { current, maximum } = getrlimit(Resource::Nofile);
+        let wanted = maximum.map_or(4096, |maximum| maximum.min(4096));
+        if current.is_some_and(|current| current < wanted) {
+            setrlimit(Resource::Nofile, Rlimit { current: Some(wanted), maximum }).unwrap();
+        }
+    }
+}
+
+const ALONE: &str = "AIMLABS_ESSAI_SEUL";
+
+/// Refait cet essai dans un processus à lui : ses descripteurs et ses variables d'environnement n'y sont qu'à lui.
+pub fn alone(essay: &str, environment: &[(&str, &Path)], body: impl FnOnce()) {
+    if std::env::var_os(ALONE).is_some() {
+        return body();
+    }
+    let mut again = Command::new(std::env::current_exe().unwrap());
+    let again = again.args(["--exact", essay, "--nocapture"]).env(ALONE, "").envs(environment.iter().copied());
+    assert!(again.status().unwrap().success());
 }
 
 /// Attend que `condition` soit vraie, ou échoue.

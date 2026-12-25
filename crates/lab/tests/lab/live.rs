@@ -4,7 +4,7 @@ use std::sync::atomic::Ordering;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use aimlabs_core::behavior::{RecordingChunk, Reference, SessionSummary};
+use aimlabs_core::behavior::{RecordingChunk, Reference};
 use aimlabs_core::run::RunSummary;
 use aimlabs_lab::api::{LabInfo, LiveMessage, ReferenceChoice};
 
@@ -170,7 +170,7 @@ fn a_session_is_announced_when_it_is_saved_and_when_its_mark_changes() {
     let world = World::new();
     // Une partie d'avant que la page ne s'ouvre, et la liste que la page lit en s'ouvrant : ce n'est pas une nouvelle.
     world.lab.record(whole(1, 60));
-    let list = || world.client.get("/api/sessions").json::<Vec<SessionSummary>>();
+    let list = || world.sessions();
     eventually("la première partie est gardée", || list().len() == 1);
     let mut page = world.client.page();
     let mut other = world.client.page();
@@ -228,7 +228,7 @@ fn a_slow_page_skips_states_without_slowing_the_others() {
     let runs = || world.client.get("/api/runs").json::<Vec<RunSummary>>();
     eventually("les quarante résultats sont gardés", || runs().len() == 40);
     world.client.delete(&format!("/api/runs/{}", saved.remove(30))).done();
-    let sessions = || world.client.get("/api/sessions").json::<Vec<SessionSummary>>();
+    let sessions = || world.sessions();
     for number in 1..=2 {
         world.lab.record(whole(number, 3));
     }

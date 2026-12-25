@@ -37,7 +37,7 @@ fn what_is_given_just_before_closing_is_kept() {
     world.lab.record(RecordingChunk { last: false, ..whole(1, 7) });
     let world = world.reopened();
     assert_eq!(world.client.get(&format!("/api/runs/{result}")).status, 200);
-    assert_eq!(world.client.get("/api/sessions").json::<Vec<SessionSummary>>()[0].shots, 7);
+    assert_eq!(world.sessions()[0].shots, 7);
 }
 
 #[test]
@@ -148,7 +148,7 @@ fn a_session_the_disk_refuses_is_told_once() {
     restore(&world.data("sessions"));
     world.lab.record(whole(4, 2));
     page.told("Les parties s'enregistrent de nouveau");
-    page.until("celle-là est gardée", |page| page.sessions.len() == 1);
+    page.until("celle-là est gardée", |page| page.sessions.last().is_some_and(|session| !session.ongoing));
     assert_eq!(page.notices.len(), 2, "{:?}", page.notices);
 }
 
@@ -206,8 +206,7 @@ fn another_lab_leaves_the_session_being_recorded_alone() {
     drop(Lab::open(options(world.scratch.path())).unwrap());
     assert_eq!(ongoing(), 1);
     world.lab.record(RecordingChunk { session: 1, bytes: bytes[40..].to_vec(), last: true });
-    let list = || world.client.get("/api/sessions").json::<Vec<SessionSummary>>();
-    eventually("elle est gardée entière", || list().first().is_some_and(|session| session.shots == 7));
+    eventually("elle est gardée entière", || world.sessions().first().is_some_and(|session| session.shots == 7));
 }
 
 #[test]

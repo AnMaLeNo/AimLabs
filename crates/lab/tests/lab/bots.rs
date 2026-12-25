@@ -9,7 +9,7 @@ use aimlabs_lab::Lab;
 use aimlabs_lab::api::{BotProgram, BotProgramState, LogSource, NewBot};
 use rustix::process::{Pid, test_kill_process};
 
-use crate::world::{FakeGame, World, eventually, options, write_bot, write_bot_file};
+use crate::world::{FakeGame, World, alone, eventually, options, write_bot, write_bot_file};
 
 /// Le programme écrit son numéro de processus dans ce fichier, puis ceux de ses enfants.
 const PIDS: &str = "echo $$ >> pids";
@@ -294,17 +294,6 @@ fn cargo_compiles_before_the_program_runs() {
     page.until("pourquoi", |page| page.text().contains("format argument must be a string literal"));
 }
 
-/// Refait cet essai dans un processus à lui, où ces variables d'environnement sont celles de tous ses fils.
-fn with_environment(essay: &str, variables: &[(&str, &Path)], body: impl FnOnce()) {
-    const INSIDE: &str = "AIMLABS_ESSAI_DEDANS";
-    if std::env::var_os(INSIDE).is_some() {
-        return body();
-    }
-    let mut again = Command::new(std::env::current_exe().unwrap());
-    let status = again.args(["--exact", essay, "--nocapture"]).env(INSIDE, "1").envs(variables.iter().copied());
-    assert!(status.status().unwrap().success());
-}
-
 /// Un `cargo` qui dit d'où il vient. Il « compile » sans rien faire, ou refuse.
 fn fake_cargo(folder: &Path, says: &str, refuses: bool) {
     use std::os::unix::fs::PermissionsExt;
@@ -324,7 +313,7 @@ fn the_cargo_of_rustup_comes_first() {
     // `sh` et ce qu'il appelle.
     std::os::unix::fs::symlink("/bin/sh", system.join("sh")).unwrap();
     let environment: &[(&str, &Path)] = &[("CARGO_HOME", &home), ("PATH", &system)];
-    with_environment("bots::the_cargo_of_rustup_comes_first", environment, || {
+    alone("bots::the_cargo_of_rustup_comes_first", environment, || {
         let world = World::new();
         let _game = world.attach();
         write_bot(world.scratch.path(), "rouille", &["cargo", "run"]);
@@ -343,7 +332,7 @@ fn a_cargo_too_old_or_missing_says_what_to_install() {
     let (home, system) = (scratch.path().join("rustup"), scratch.path().join("systeme"));
     fake_cargo(&system, "celui du système", true);
     let environment: &[(&str, &Path)] = &[("CARGO_HOME", &home), ("PATH", &system)];
-    with_environment("bots::a_cargo_too_old_or_missing_says_what_to_install", environment, || {
+    alone("bots::a_cargo_too_old_or_missing_says_what_to_install", environment, || {
         let world = World::new();
         let _game = world.attach();
         write_bot(world.scratch.path(), "rouille", &["cargo", "run"]);
