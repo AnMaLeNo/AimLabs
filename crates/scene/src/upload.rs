@@ -5,7 +5,6 @@ use std::sync::{Mutex, PoisonError};
 
 use bevy::tasks::block_on;
 use bytemuck::NoUninit;
-use wgpu::util::{BufferInitDescriptor, DeviceExt};
 use wgpu::{BufferUsages, Extent3d, TextureDimension, TextureFormat, TextureUsages};
 
 use crate::gpu::Gpu;
@@ -57,17 +56,19 @@ impl Uploader {
     /// Un tampon rempli de ces valeurs une fois pour toutes.
     pub fn buffer<T: NoUninit>(&self, label: &str, usage: BufferUsages, content: &[T]) -> Result<wgpu::Buffer, Full> {
         let bytes: &[u8] = bytemuck::cast_slice(content);
-        if bytes.len() <= SMALL {
-            let small = BufferInitDescriptor { label: Some(label), contents: bytes, usage };
-            return self.reserve(|device| device.create_buffer_init(&small));
-        }
+        let small = bytes.len() <= SMALL;
         let descriptor = wgpu::BufferDescriptor {
             label: Some(label),
             size: bytes.len() as u64,
             usage: usage | BufferUsages::COPY_DST,
-            mapped_at_creation: false,
+            mapped_at_creation: small,
         };
         let target = self.reserve(|device| device.create_buffer(&descriptor))?;
+        if small {
+            write(&target, bytes);
+            target.unmap();
+            return Ok(target);
+        }
         for (offset, chunk) in (0..).step_by(CHUNK).zip(bytes.chunks(CHUNK)) {
             self.send(chunk, |encoder, ferry| {
                 encoder.copy_buffer_to_buffer(ferry, 0, &target, offset, chunk.len() as u64);
@@ -140,9 +141,7 @@ impl Uploader {
     fn send(&self, content: &[u8], copy: impl FnOnce(&mut wgpu::CommandEncoder, &wgpu::Buffer)) {
         // Un fil qui se serait arrêté en la tenant n'aurait rien laissé d'à moitié fait : elle se remplit de zéro.
         let ferry = self.ferry.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Ok(mut space) = ferry.buffer.slice(..content.len() as u64).get_mapped_range_mut() {
-            space.copy_from_slice(content);
-        }
+        write(&ferry.buffer, content);
         ferry.buffer.unmap();
         let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
         copy(&mut encoder, &ferry.buffer);
@@ -157,6 +156,13 @@ impl Uploader {
         if self.gpu.device.poll(wait).is_ok() {
             let _ = ferry.ready.recv();
         }
+    }
+}
+
+/// Écrit au début d'un tampon ouvert à l'écriture.
+fn write(buffer: &wgpu::Buffer, content: &[u8]) {
+    if let Ok(mut space) = buffer.slice(..content.len() as u64).get_mapped_range_mut() {
+        space.copy_from_slice(content);
     }
 }
 
