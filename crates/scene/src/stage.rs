@@ -69,6 +69,7 @@ impl Stage {
             eye: picture.view.eye,
             rotation: picture.view.rotation(),
             half_field: Vec2::new(size[0] as f32 / size[1] as f32, 1.0) * half_height,
+            off_axis: Vec2::ZERO,
         };
         let changed = self.terrain.replace(picture.stage) != Some(picture.stage);
         if changed {
