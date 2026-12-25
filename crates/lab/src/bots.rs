@@ -26,6 +26,8 @@ struct Manifest {
 
 pub struct Bots {
     dir: PathBuf,
+    /// Où sont les modèles entraînés ici : un programme les trouve par `AIMLABS_MODELS`.
+    models: PathBuf,
     journal: Arc<Journal>,
     state: Mutex<State>,
     shown: watch::Sender<Vec<BotProgram>>,
@@ -57,10 +59,11 @@ pub struct Supervisor {
 }
 
 impl Bots {
-    /// `dir` : un chemin absolu, puisque les programmes sont lancés d'un autre dossier que le nôtre.
-    pub fn new(dir: PathBuf, journal: Arc<Journal>) -> (Arc<Self>, Supervisor) {
+    /// Des chemins absolus, puisque les programmes sont lancés d'un autre dossier que le nôtre.
+    pub fn new(dir: PathBuf, models: PathBuf, journal: Arc<Journal>) -> (Arc<Self>, Supervisor) {
         let (orders, inbox) = mpsc::unbounded_channel();
-        let bots = Arc::new(Self { dir, journal, state: Mutex::default(), shown: watch::Sender::default(), orders });
+        let bots =
+            Arc::new(Self { dir, models, journal, state: Mutex::default(), shown: watch::Sender::default(), orders });
         (bots.clone(), Supervisor { bots, orders: inbox })
     }
 
@@ -187,6 +190,7 @@ impl Supervisor {
                 dir: bots.dir.parent().unwrap_or(&bots.dir).to_owned(),
                 env: vec![
                     ("AIMLABS_GAME", game.clone().into()),
+                    ("AIMLABS_MODELS", bots.models.clone().into()),
                     // Sans quoi Python garde ses lignes pour lui jusqu'à en avoir des kilo-octets.
                     ("PYTHONUNBUFFERED", "1".into()),
                 ],
