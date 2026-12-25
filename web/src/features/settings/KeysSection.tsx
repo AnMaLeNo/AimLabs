@@ -1,13 +1,14 @@
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { useLive, useSection } from "../../api/hooks";
+import { useKeyName } from "../../api/keyboard";
 import { sections } from "../../api/sections";
 import type { Action } from "../../api/types";
-import { ACTIONS, bind, conflicts, keyName, mouseBinding, unbind } from "../../domain/keys";
+import { ACTIONS, bind, conflicts, isOriginal, mouseBinding, originalBindings, unbind } from "../../domain/keys";
 import { list } from "../../domain/format";
+import { ConfirmButton } from "../../ui/Button";
 import { cx } from "../../ui/classes";
 import { Icon } from "../../ui/icons";
-import { useLayout } from "../../ui/layout";
 import { Notice } from "../../ui/Notice";
 
 interface Listening {
@@ -21,7 +22,7 @@ export function KeysSection() {
   const { value: controls, set, refusal } = useSection(sections.controls);
   const params = useLive(({ snapshot }) => snapshot?.bot?.params ?? null);
   const bot = useLive(({ snapshot }) => snapshot?.bot?.name ?? null);
-  const layout = useLayout();
+  const nameOf = useKeyName();
   const [listening, setListening] = useState<Listening | null>(null);
 
   useNextKey(listening !== null, (key) => {
@@ -43,7 +44,7 @@ export function KeysSection() {
       <div className="mt-2 space-y-1.5 empty:hidden">
         {clashes.map(({ key, uses }) => (
           <Notice key={key}>
-            <strong className="font-[640]">{keyName(key, layout)}</strong> fait {uses.length === 2 ? "deux" : uses.length} choses à la fois : {list(uses)}.
+            <strong className="font-[640]">{nameOf(key)}</strong> fait {uses.length === 2 ? "deux" : uses.length} choses à la fois : {list(uses)}.
           </Notice>
         ))}
         {refusal && <Notice error>{refusal}</Notice>}
@@ -60,14 +61,14 @@ export function KeysSection() {
                   <span key={key} className={cx("inline-flex items-stretch rounded-sm border", waits(key) ? "border-tracer" : clashing.has(key) ? "border-kill-ink" : "border-line-strong")}>
                     <button
                       type="button"
-                      aria-label={`${name} : changer la touche ${keyName(key, layout)}`}
+                      aria-label={`${name} : changer la touche ${nameOf(key)}`}
                       onClick={() => setListening({ action, replaced: key })}
                       className={cx("narrow min-h-[1.65rem] min-w-[2.2rem] px-2 text-sm font-[580] hover:bg-press max-sm:min-h-10", waits(key) && "text-tracer")}
                     >
-                      {waits(key) ? "appuie sur une touche" : keyName(key, layout)}
+                      {waits(key) ? "appuie sur une touche" : nameOf(key)}
                     </button>
                     {!waits(key) && (
-                      <button type="button" aria-label={`${name} : retirer la touche ${keyName(key, layout)}`} onClick={() => set({ ...controls, bindings: unbind(bindings, action, key) })} className="border-l border-line px-1 text-ink-3 hover:bg-press hover:text-ink">
+                      <button type="button" aria-label={`${name} : retirer la touche ${nameOf(key)}`} onClick={() => set({ ...controls, bindings: unbind(bindings, action, key) })} className="border-l border-line px-1 text-ink-3 hover:bg-press hover:text-ink">
                         <Icon name="cross" width="0.8em" height="0.8em" />
                       </button>
                     )}
@@ -86,6 +87,17 @@ export function KeysSection() {
           );
         })}
       </ul>
+      <ConfirmButton
+        look="quiet"
+        small
+        icon="restart"
+        className="mt-1.5 -ml-2"
+        disabled={isOriginal(bindings)}
+        confirm="Oublier les tiennes ?"
+        onConfirm={() => set({ ...controls, bindings: originalBindings() })}
+      >
+        Remettre les touches d’origine
+      </ConfirmButton>
     </section>
   );
 }

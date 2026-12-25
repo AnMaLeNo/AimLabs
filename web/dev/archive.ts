@@ -12,12 +12,13 @@ import type {
   Run,
   RunPlayer,
   Rules,
+  RunConditions,
   RunSummary,
   SessionSummary,
 } from "../src/api/types.ts";
 import { DEFAULTS, withPreset } from "../src/domain/bench.ts";
 import { sightOf } from "../src/domain/plan.ts";
-import { defaults, PROGRAMS } from "./programs.ts";
+import { defaults, PROGRAMS, told } from "./programs.ts";
 import { play, type Skill } from "./trials.ts";
 import type { Random } from "./random.ts";
 
@@ -34,6 +35,8 @@ const LATENCY = (think: number, transport: number): Latency => {
 };
 
 const SCREEN: [number, number] = [1920, 1080];
+/** Le jeu ouvert un jour sur le Mac : un autre écran, une autre carte, une autre cadence. */
+const ON_THE_MAC = { view: [2560, 1664] as [number, number], gpu: "Apple M5", fps: 231 };
 /** Les lignes que les règles laissent à l'image d'un bot (`VisionLimit`). */
 const LINES = { native: 1080, low: 360, tiny: 180 };
 
@@ -60,13 +63,14 @@ export const AUTHORS = {
   prudent: { ...bot("tireur", "0.3.0", { confidence: 0.75, margin: 0.4 }), skill: { delay: 8.2, jitter: 1.1, sight: 0.66, turn: 90 }, latency: LATENCY(1.7, 0.4) },
   loin: { ...bot("tireur", "0.3.0", {}, true), skill: { delay: 11.4, jitter: 2.8, sight: 0.88, turn: 90 }, latency: LATENCY(2.4, 3.1) },
   viseur: { ...bot("viseur", "0.2.0"), skill: { delay: 14, jitter: 3, sight: 0.92, turn: 420 }, latency: LATENCY(4.1, 0.5) },
-  couleur: { ...bot("couleur", "0.1.0"), skill: { delay: 27, jitter: 7, sight: 0.55, turn: 240 }, latency: LATENCY(9.8, 0.4) },
+  debutant: { ...bot("debutant", "0.1.0"), skill: { delay: 4, jitter: 1, sight: 0.5, turn: 900 }, latency: LATENCY(0.1, 0.2) },
+  couleur: { ...bot("couleur", "0.1.0"), skill: { delay: 27, jitter: 7, sight: 0.55, turn: 240, stray: 0.4 }, latency: LATENCY(9.8, 0.4) },
   human: { player: { kind: "human" }, region: null, skill: { delay: 62, jitter: 30, sight: 0.75, turn: 130 }, latency: null },
   oracle: { player: { kind: "oracle" }, region: null, skill: { delay: 1.2, jitter: 0.1, sight: 1, turn: 2000 }, latency: null },
 } satisfies Record<string, Author>;
 
-export function record(author: Author, bench: BenchConfig, startedAt: number, seconds: number, random: Random, change: Partial<Run> & { rules?: Rules } = {}): Run {
-  const { rules = RULES, ...rest } = change;
+export function record(author: Author, bench: BenchConfig, startedAt: number, seconds: number, random: Random, change: Partial<Run> & { rules?: Rules; where?: Partial<RunConditions> } = {}): Run {
+  const { rules = RULES, where, ...rest } = change;
   const square = (side: number): [number, number] => [side, side];
   const region = author.region === null ? null : square(author.region);
   const { result, headline } = play(bench, author.skill, sightOf({ region, view: SCREEN }), random);
@@ -84,6 +88,7 @@ export function record(author: Author, bench: BenchConfig, startedAt: number, se
       region,
       image: author.region === null ? null : square(Math.round((author.region * LINES[rules.vision]) / SCREEN[1])),
       latency: author.latency,
+      ...where,
     },
     bench,
     result,
@@ -95,8 +100,25 @@ export function record(author: Author, bench: BenchConfig, startedAt: number, se
 
 export function summarize(run: Run): RunSummary {
   const { id, startedAt, seconds, player, conditions, bench, headline, interrupted } = run;
-  const who: PlayerSummary = player.kind === "bot" ? { kind: "bot", name: player.name, version: player.version, remote: player.remote } : player;
-  return { id, startedAt, seconds, player: who, rules: conditions.rules, bench, headline, interrupted };
+  const { rules, view, gpu, fps } = conditions;
+  return { id, startedAt, seconds, player: summarizePlayer(player), rules, view, gpu, fps, bench, headline, interrupted };
+}
+
+function summarizePlayer(player: RunPlayer): PlayerSummary {
+  if (player.kind !== "bot") return player;
+  const { name, version, params, values, remote } = player;
+  const changed = params.flatMap((spec) => {
+    const value = values[spec.id];
+    return value === undefined || value === spec.default ? [] : [told(spec, value)];
+  });
+  return { kind: "bot", name, version, changed, remote };
+}
+
+/** La même traversée quand « Tirer » est éteint : aucune balle ne part, et rien ne réussit. */
+function silent(run: Run): Run {
+  if (run.result.kind !== "crossing") return run;
+  const series = run.result.series.map((one) => ({ ...one, limit: null, passes: one.passes.map((pass) => ({ ...pass, shots: [], success: false })) }));
+  return { ...run, result: { kind: "crossing", series }, headline: { ...run.headline, value: 0 } };
 }
 
 export function pastRuns(now: number, random: Random): Run[] {
@@ -108,10 +130,13 @@ export function pastRuns(now: number, random: Random): Run[] {
   return [
     record(AUTHORS.tireur3, crossing, at(0, 0.7), 214, random),
     record(AUTHORS.prudent, crossing, at(0, 1.2), 221, random),
+    silent(record(AUTHORS.debutant, quick, at(0, 1.8), 37, random)),
     record(AUTHORS.tireur3, situations, at(0, 2.1), 268, random),
     record(AUTHORS.tireur3, quick, at(0, 2.4), 47, random),
     record(AUTHORS.loin, crossing, at(0, 3.3), 236, random),
     record(AUTHORS.tireur3, crossing, at(0, 5), 88, random, { interrupted: { kind: "stopped" } }),
+    record(AUTHORS.tireur3, crossing, at(0, 6), 203, random, { where: ON_THE_MAC }),
+    record(AUTHORS.tireur3, crossing, at(0, 7), 41, random, { interrupted: { kind: "botLeft", name: "Tireur" } }),
     record(AUTHORS.tireur3, crossing, at(1, 1), 212, random),
     record(AUTHORS.tireur3, crossing, at(1, 1.6), 209, random, { rules: { ...RULES, truth: true } }),
     record(AUTHORS.tireur3, seen, at(1, 3), 198, random),
@@ -170,6 +195,8 @@ export interface SessionSeed {
   bot: string | null;
   presses: number;
   inReference?: boolean;
+  /** Elle s'enregistre encore. */
+  ongoing?: boolean;
 }
 
 const SESSIONS: SessionSeed[] = [
@@ -183,6 +210,19 @@ const SESSIONS: SessionSeed[] = [
 ];
 
 export const pastSessions = (now: number, random: Random): BehaviorReport[] => SESSIONS.map((seed) => session(seed, now, random));
+
+/** Les mêmes parties quand aucune ne sert encore de référence ; dans la dernière, rien n'a été touché : rien n'y est noté. */
+export function unreferencedSessions(now: number, random: Random): BehaviorReport[] {
+  return pastSessions(now, random).map(({ session, reactions, measures }, index) => {
+    const seen = index > 0 ? reactions : { ...reactions, hit: 0, prefired: 0, delaysMs: [], impossible: 0, doubtful: 0, score: null };
+    return {
+      session: { ...session, inReference: false, score: seen.score, hits: index > 0 ? session.hits : 0 },
+      reactions: seen,
+      measures: measures.map((measure) => ({ ...measure, reference: null, deviation: null })),
+      likeness: null,
+    };
+  });
+}
 
 /** Une partie jouée il y a `seed.days` jours, et ce que son analyse en dit. */
 export function session(seed: SessionSeed, now: number, random: Random): BehaviorReport {
@@ -216,6 +256,7 @@ export function session(seed: SessionSeed, now: number, random: Random): Behavio
     hits: Math.round(seed.presses * (machine ? 1.2 : 0.8)),
     score: score === null || likeness === null ? null : (score * likeness) / 100,
     inReference: seed.inReference ?? false,
+    ongoing: seed.ongoing ?? false,
   };
   return { session: summary, reactions: { appearances, hit, prefired, delaysMs, impossible, doubtful, score }, measures, likeness };
 }

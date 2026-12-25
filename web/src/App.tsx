@@ -36,7 +36,8 @@ export function App({ live }: { live: Live }) {
   return (
     <QueryClientProvider client={queries}>
       <LiveContext value={live}>
-        <RouterProvider router={router} />
+        {/* Sans transition : le direct, dix fois par seconde, interromprait le rendu de la page demandée et le ferait attendre. */}
+        <RouterProvider router={router} useTransitions={false} />
       </LiveContext>
     </QueryClientProvider>
   );

@@ -60,3 +60,25 @@ it("se pousse aux flèches, dix fois plus vite avec Maj", async () => {
   await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
   expect(onChange).toHaveBeenLastCalledWith(5.5);
 });
+
+it("se clique partout, unité et bords compris : la valeur est choisie, et ce qu'on tape la remplace", async () => {
+  const { onChange, field, user } = open();
+  await user.click(screen.getByText("m"));
+  expect(field).toHaveFocus();
+  await user.keyboard("7{Enter}");
+  expect(onChange).toHaveBeenLastCalledWith(7);
+  // Un clic de plus à côté du chiffre ne fait pas perdre la main.
+  await user.click(screen.getByText("m"));
+  await user.keyboard("9{Enter}");
+  expect(onChange).toHaveBeenLastCalledWith(9);
+});
+
+it("le bouton + part de ce qu'on vient de taper, et laisse la main au champ", async () => {
+  const { onChange, field, user } = open();
+  await user.click(field);
+  await user.keyboard("20");
+  await user.click(screen.getByText("+"));
+  expect(onChange).toHaveBeenLastCalledWith(20.5);
+  await user.keyboard("8{Enter}");
+  expect(onChange).toHaveBeenLastCalledWith(8);
+});

@@ -1,5 +1,5 @@
 import type { Measure } from "../../api/types";
-import { MEASURES, measureText, oddness } from "../../domain/behavior";
+import { isForeign, MEASURES, measureText } from "../../domain/behavior";
 import { signed } from "../../domain/format";
 import { cx } from "../../ui/classes";
 
@@ -61,7 +61,7 @@ function Row({ measure }: { measure: Measure }) {
           <span className="absolute inset-x-0 top-1/2 h-px bg-line" />
           {reference && <span className="absolute inset-y-1 bg-body" style={{ left: place(-1), right: place(-1) }} />}
           {reference && <span className="absolute inset-y-0.5 left-1/2 w-px bg-ink-2" />}
-          {deviation !== null && <Position deviation={deviation} foreign={oddness(measure) === "foreign"} />}
+          {deviation !== null && <Position deviation={deviation} foreign={isForeign(measure)} />}
         </div>
       </td>
       <td className="text-right text-ink-2 max-sm:col-span-2 max-sm:text-left max-sm:text-xs">

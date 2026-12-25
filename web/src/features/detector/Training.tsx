@@ -1,29 +1,47 @@
 import { type FormEvent, useId, useState } from "react";
 
-import { useStartTraining, useStopTraining } from "../../api/hooks";
-import type { ModelInfo, TrainingStatus } from "../../api/types";
+import { useLive, useStartTraining, useStopTraining } from "../../api/hooks";
+import type { ModelInfo, TrainingRequest, TrainingStatus } from "../../api/types";
 import { Figure } from "../../charts/Figure";
 import { linear, niceTop, ticks } from "../../charts/scale";
 import { useActive } from "../../charts/useActive";
 import { duration, fixed, percent, plain, withUnit } from "../../domain/format";
-import { Button, ConfirmButton } from "../../ui/Button";
+import { Button } from "../../ui/Button";
 import { Notice } from "../../ui/Notice";
 import { NumberField } from "../../ui/NumberField";
 import { Picker } from "../../ui/Picker";
 import { Drawing, pointIn, rem, useSize } from "../../ui/Drawing";
+import { LogView } from "../../ui/LogView";
 
 const SCRATCH = "";
 /** Ce que le labo accepte : le nom devient celui d'un fichier. */
 const NAME = /^[A-Za-z0-9][\w-]{0,63}$/;
 
-/** Apprendre un nouveau modèle, d'ici. */
-export function TrainingForm({ models }: { models: readonly ModelInfo[] }) {
+const ASKED = "aimlabs.entrainement";
+
+/** Le dernier entraînement demandé d'ici, s'il n'a pas donné son modèle : redemandé à l'identique, il reprend où il en était. */
+function lastAsked(models: readonly ModelInfo[]): TrainingRequest | null {
+  try {
+    const asked = JSON.parse(localStorage.getItem(ASKED) ?? "null") as TrainingRequest | null;
+    const known = (name: string) => models.some(({ id }) => id === name);
+    if (!asked || (!known(asked.name) && (asked.from === null || known(asked.from)))) return asked;
+    localStorage.removeItem(ASKED);
+  } catch {
+    // Rien de lisible n'a été gardé.
+  }
+  return null;
+}
+
+/** Apprendre un nouveau modèle, d'ici. `fallen` : celui qui vient de tomber. */
+export function TrainingForm({ models, fallen }: { models: readonly ModelInfo[]; fallen: TrainingRequest | null }) {
   const id = useId();
   const start = useStartTraining();
-  const [name, setName] = useState("");
-  const [steps, setSteps] = useState(20_000);
-  const [from, setFrom] = useState(models[0]?.id ?? SCRATCH);
+  const [unfinished] = useState(() => fallen ?? lastAsked(models));
+  const [name, setName] = useState(unfinished?.name ?? "");
+  const [steps, setSteps] = useState(unfinished?.steps ?? 20_000);
+  const [from, setFrom] = useState(unfinished ? (unfinished.from ?? SCRATCH) : (models[0]?.id ?? SCRATCH));
   const wanted = name.trim();
+  const resumes = unfinished !== null && wanted === unfinished.name && steps === unfinished.steps && from === (unfinished.from ?? SCRATCH);
   const problem = !NAME.test(wanted)
     ? "Des lettres sans accent, des chiffres, des tirets et des soulignés seulement."
     : // Deux fichiers qui ne diffèrent que par la casse n'en font qu'un sur un Mac ou sous Windows.
@@ -33,7 +51,9 @@ export function TrainingForm({ models }: { models: readonly ModelInfo[] }) {
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    start.mutate({ name: wanted, steps, from: from === SCRATCH ? null : from });
+    const request = { name: wanted, steps, from: from === SCRATCH ? null : from };
+    localStorage.setItem(ASKED, JSON.stringify(request));
+    start.mutate(request);
   }
 
   return (
@@ -63,9 +83,11 @@ export function TrainingForm({ models }: { models: readonly ModelInfo[] }) {
         onChange={setFrom}
       />
       <NumberField label="Pas d’entraînement" value={steps} min={1000} max={1_000_000} step={1000} onChange={setSteps} />
-      <p className="text-sm text-ink-3">Partir d’un modèle existant demande bien moins de pas que partir de zéro.</p>
+      <p className="text-sm text-ink-3">
+        {resumes ? "Le dernier que tu as demandé n’est pas allé au bout. Relancé tel quel, il reprend où il en était ; change un réglage et il repart du début." : "Partir d’un modèle existant demande bien moins de pas que partir de zéro."}
+      </p>
       <Button type="submit" look="action" icon="play" className="w-full" disabled={problem !== null || start.isPending}>
-        Lancer l’entraînement
+        {resumes ? "Reprendre l’entraînement" : "Lancer l’entraînement"}
       </Button>
       {start.error && <Notice error>{start.error.message}</Notice>}
     </form>
@@ -75,28 +97,30 @@ export function TrainingForm({ models }: { models: readonly ModelInfo[] }) {
 /** L'entraînement pendant qu'il tourne : où il en est, et son erreur qui descend. */
 export function TrainingLive({ training }: { training: TrainingStatus }) {
   const stop = useStopTraining();
-  const { request, step, stepsPerSecond, loss, failure } = training;
+  const { request, state, step, stepsPerSecond, loss } = training;
+  const failure = state.kind === "failed" ? state.why : null;
   const left = stepsPerSecond > 0 ? (request.steps - step) / stepsPerSecond : null;
   return (
     <section aria-labelledby="training" className="border-b border-line pb-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h2 id="training" className="text-lg">
-            {failure ? "L’entraînement de" : "Il apprend :"} {request.name}
+            {failure ? "L’entraînement de" : state.kind === "building" ? "Il se compile :" : step === 0 ? "Il se prépare :" : "Il apprend :"} {request.name}
             {failure && " s’est arrêté"}
           </h2>
           <p className="tabular text-sm text-ink-2">
             {request.from ? `Parti de ${request.from}. ` : "Parti de zéro. "}
-            {plain(step, 0)} pas sur {plain(request.steps, 0)}
-            {!failure && `, ${withUnit(fixed(stepsPerSecond, 0), "pas/s")}${left === null ? "" : `, encore ${duration(left)}`}`}.
+            {state.kind === "building" || (step === 0 && !failure)
+              ? "La première fois, cela prend quelques minutes."
+              : `${plain(step, 0)} pas sur ${plain(request.steps, 0)}${failure ? "" : `, ${withUnit(fixed(stepsPerSecond, 0), "pas/s")}${left === null ? "" : `, encore ${duration(left)}`}`}.`}
           </p>
         </div>
         {failure ? (
           <Button onClick={() => stop.mutate()}>Fermer</Button>
         ) : (
-          <ConfirmButton icon="stop" confirm="Arrêter et perdre ce qu’il a appris ?" onConfirm={() => stop.mutate()}>
+          <Button icon="stop" title="Redemandé à l’identique, il reprendra où il en est" onClick={() => stop.mutate()}>
             Arrêter
-          </ConfirmButton>
+          </Button>
         )}
       </div>
       {failure && <Failure text={failure} />}
@@ -105,7 +129,27 @@ export function TrainingLive({ training }: { training: TrainingStatus }) {
         <div className="h-full origin-left bg-horizon transition-transform duration-300" style={{ transform: `scaleX(${step / request.steps})` }} />
       </div>
       {loss.length > 1 && <LossCurve loss={loss} steps={request.steps} />}
+      <TrainingLog open={failure !== null || step === 0} />
     </section>
+  );
+}
+
+/** Ce que l'entraînement écrit. Avant le premier pas, c'est la seule chose qui bouge : on le montre d'office. */
+function TrainingLog({ open }: { open: boolean }) {
+  const lines = useLive((state) => state.trainingLog);
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const shown = chosen ?? open;
+  return (
+    <div className="mt-3">
+      <Button look="quiet" small aria-expanded={shown} onClick={() => setChosen(!shown)} className="-ml-2">
+        {shown ? "Cacher le journal" : "Voir le journal"}
+      </Button>
+      {shown && (
+        <LogView label="Journal de l’entraînement" lines={lines} className="mt-1 max-h-[16rem] border border-line">
+          Rien n’est écrit pour l’instant.
+        </LogView>
+      )}
+    </div>
   );
 }
 

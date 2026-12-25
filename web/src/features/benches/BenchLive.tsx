@@ -5,7 +5,7 @@ import { useCommand, useLive } from "../../api/hooks";
 import type { TrailEntry } from "../../api/live";
 import type { BenchConfig, BenchStep } from "../../api/types";
 import { linear } from "../../charts/scale";
-import { BENCH_TEXTS, canonical, CASE_TEXTS, type Config, describeBench, describeStep, HEIGHT_NAMES } from "../../domain/bench";
+import { BENCH_TEXTS, canonical, CASE_TEXTS, type Config, describeBench, describeStep, HEIGHT_NAMES, playerName } from "../../domain/bench";
 import { fixed, metres, percent, plain, plural, roughDuration, withUnit } from "../../domain/format";
 import { Button, buttonClass } from "../../ui/Button";
 import { cx } from "../../ui/classes";
@@ -24,13 +24,15 @@ export function BenchLive() {
   });
   const done = useLive(({ snapshot }) => snapshot?.bench?.done ?? 0);
   const succeeded = useLive(({ snapshot }) => snapshot?.bench?.succeeded ?? 0);
-  const who = useLive(({ snapshot }) => snapshot?.bot?.name ?? null);
+  const player = useLive(({ snapshot }) => snapshot?.bench?.player ?? null);
+  const bot = useLive(({ snapshot }) => snapshot?.bot?.name ?? null);
   const playing = useLive(({ snapshot }) => snapshot?.playing ?? false);
   const command = useCommand();
   const names = useBenchNames();
-  if (!bench || !step) return null;
-  // Une personne passe l'épreuve à la souris : tant que le jeu est en pause, il l'attend.
-  const paused = step.kind === "settling" && who === null && !playing;
+  if (!bench || !step || !player) return null;
+  const who = player === "bot" ? bot : playerName({ kind: player });
+  // Le jeu ne se met en pause que pour une personne, qui la passe à la souris : il l'attend.
+  const paused = step.kind === "settling" && !playing;
   return (
     <div className="px-5 pt-5 pb-10 max-sm:px-4">
       <header className="flex flex-wrap items-start justify-between gap-4">
@@ -54,10 +56,12 @@ export function BenchLive() {
           {paused ? "En attente de toi" : describeStep(step)}
           <span className="tabular block text-sm text-ink-2">
             {paused
-              ? "Le jeu est en pause : reprends la partie, l’épreuve commencera."
+              ? `Le jeu est en pause : reprends la partie, l’épreuve ${done === 0 ? "commencera" : "continuera"}.`
               : step.kind === "waitingForBot"
                 ? "L’épreuve commencera dès qu’il sera connecté."
-                : remaining && `Encore ${remaining}`}
+                : step.kind === "loading"
+                  ? "L’épreuve commencera avec les vrais personnages, pas avec des mannequins."
+                  : remaining && `Encore ${remaining}`}
           </span>
         </p>
         {step.kind === "waitingForBot" && (
@@ -183,7 +187,7 @@ function SpeedPlot({ points, current, count, range }: { points: readonly { speed
   const x = linear([0, Math.max(1, count - 1)], [PLOT.left + 8, Math.max(PLOT.left + 9, width - 8)]);
   const up = linear([Math.log(range[0]), Math.log(range[1])], [height - PLOT.bottom, PLOT.top]);
   const y = (speed: number) => up(Math.log(Math.min(range[1], Math.max(range[0], speed))));
-  const marks = [0.5, 1, 2, 5, 10, 20, 50, 100, 200].filter((mark) => mark >= range[0] && mark <= range[1]);
+  const marks = [0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].filter((mark) => mark >= range[0] && mark <= range[1]);
   return (
     <div ref={ref} className="h-[clamp(11rem,42vh,30rem)] max-sm:h-[11rem]">
       {width > 0 && (

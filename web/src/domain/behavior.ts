@@ -1,5 +1,5 @@
-import type { Measure, MeasureId, SessionSummary } from "../api/types";
-import { fixed, percent, withUnit } from "./format";
+import type { BehaviorReport, Measure, MeasureId, SessionSummary } from "../api/types";
+import { fixed, percent, plural, withUnit } from "./format";
 
 /** Aucun humain ne réagit à une apparition en moins de temps, en millisecondes (`IMPOSSIBLE_MS` dans `core`). */
 export const IMPOSSIBLE_MS = 100;
@@ -7,6 +7,9 @@ export const IMPOSSIBLE_MS = 100;
 export const DOUBTFUL_MS = 150;
 /** Groupes d'appuis qu'il faut pour une référence solide (`SOLID_REFERENCE`). */
 export const SOLID_REFERENCE = 10;
+/** Cibles touchées en réaction, et appuis, qu'il faut pour chacune des deux notes (`FEWEST_REACTIONS` et `GROUP`). */
+const FEWEST_REACTIONS = 5;
+const FEWEST_PRESSES = 15;
 
 type Unit = "ms" | "share" | "spread" | "halfWidths" | "ratio";
 
@@ -39,19 +42,31 @@ export function measureText(id: MeasureId, value: number): string {
   }
 }
 
-/** Au-delà d'une dispersion, une valeur sort de l'ordinaire ; au-delà de trois, elle n'y ressemble plus. */
-export function oddness(measure: Measure): "usual" | "odd" | "foreign" | null {
-  if (measure.deviation === null) return null;
-  const away = Math.abs(measure.deviation);
-  return away <= 1.5 ? "usual" : away <= 3 ? "odd" : "foreign";
+/** Au-delà de trois dispersions, une valeur ne ressemble plus à celles de la référence. */
+export function isForeign({ deviation }: Measure): boolean {
+  return deviation !== null && Math.abs(deviation) > 3;
 }
 
 /** La réponse en quelques mots à « une personne ou un programme ? ». */
 export function verdict(score: number | null): string {
-  if (score === null) return "Trop peu de tirs pour le dire";
+  if (score === null) return "Rien ne permet de le dire";
   if (score >= 75) return "Ça ressemble à une personne";
   if (score >= 40) return "Le doute est permis";
   return "Ça ressemble à un programme";
+}
+
+/** Ce qui manque pour noter la vitesse des réactions. `null` : elle est notée. */
+export function lacksReactions({ session, reactions }: BehaviorReport): string | null {
+  if (reactions.score !== null) return null;
+  if (session.stage !== "arena") return "il faut jouer dans l’arène, où la cible apparaît sans prévenir";
+  return `il faut ${FEWEST_REACTIONS} cibles touchées après leur apparition, il y en a ${reactions.delaysMs.length}`;
+}
+
+/** Ce qui manque pour noter la façon de tirer. `null` : elle est notée. */
+export function lacksManner({ session, measures, likeness }: BehaviorReport): string | null {
+  if (likeness !== null) return null;
+  if (measures.every(({ reference }) => reference === null)) return "il faut une référence humaine à qui comparer ces tirs";
+  return `il faut ${FEWEST_PRESSES} appuis, et ${plural(session.shots, "balle est partie", "balles sont parties")}`;
 }
 
 export function sessionPlayer(session: Pick<SessionSummary, "bot">): string {

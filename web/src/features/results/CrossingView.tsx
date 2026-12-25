@@ -6,9 +6,10 @@ import { Figure } from "../../charts/Figure";
 import { LimitChart, type LimitSeries } from "../../charts/LimitChart";
 import { niceStep, ticks } from "../../charts/scale";
 import { Sheet, SheetLegend } from "../../charts/Sheet";
-import { HEIGHT_NAMES, limitText } from "../../domain/bench";
-import { fixed, metres, percent, plain, plural, withUnit } from "../../domain/format";
+import { HEIGHT_NAMES, limitsAt, limitText } from "../../domain/bench";
+import { fixed, list, metres, percent, plain, plural, withUnit } from "../../domain/format";
 import { passDomain, passRows, type PassView, rankOfSpeed } from "../../domain/passes";
+import type { SheetRow } from "../../domain/sheet";
 import { Meter } from "../../ui/Meter";
 import { Segmented } from "../../ui/Segmented";
 import { RUN_COLORS } from "./colors";
@@ -29,19 +30,21 @@ function limitSeries(result: CrossingResult): LimitSeries[] {
     key: height,
     name: HEIGHT_NAMES[height],
     color: heights.length === 1 ? "var(--color-horizon)" : (RUN_COLORS[index] ?? "var(--color-ink-3)"),
-    points: result.series.flatMap((one) => (one.height === height && one.limit ? [{ distance: one.distance, limit: one.limit }] : [])),
+    points: limitsAt(result, height),
   }));
 }
 
 function Limits({ result, speeds }: { result: CrossingResult; speeds: CrossingSpeeds }) {
   const [text, setText] = useState<string | null>(null);
-  const series = limitSeries(result);
+  const series = limitSeries(result).filter(({ points }) => points.length > 0);
+  if (series.length === 0) return <p className="text-sm text-ink-2">Aucun passage n’a réussi, même au plus lent : il n’y a pas de vitesse limite à montrer.</p>;
+  const beaten = result.series.filter(({ limit }) => limit === null).map(({ distance, height }) => `${metres(distance)}${series.length > 1 ? ` (${HEIGHT_NAMES[height]})` : ""}`);
   return (
     <Figure
       level={2}
       title="Vitesse limite selon la distance"
       note="La vitesse à laquelle un passage sur deux réussit, en m/s. La barre contient la vraie valeur neuf fois sur dix."
-      readout={text ?? "Pointe une distance pour lire son intervalle."}
+      readout={text ?? (beaten.length > 0 ? `Aucun passage réussi à ${list(beaten)} : pas de limite là.` : "Pointe une distance pour lire son intervalle.")}
       table={{
         columns: ["Réticule sur", "Distance", "Limite", "Au moins", "Au plus"],
         rows: series.flatMap(({ name, points }) => points.map(({ distance, limit }) => [name, metres(distance), limitText(limit, speeds), fixed(limit.low, 1), fixed(limit.high, 1)])),
@@ -120,12 +123,21 @@ function PassSheets({ series, speeds }: { series: readonly CrossingSeries[]; spe
 
 /** La légende ne parle que de ce qui se voit : tous les bots ne signalent pas, et une épreuve de vue se passe d'arme. */
 export function PassLegend({ series }: { series: readonly CrossingSeries[] }) {
-  const passes = series.flatMap((one) => one.passes);
-  const marks = passes.some(({ seen, falseMarks }) => seen.length > 0 || falseMarks.length > 0);
-  const shots = passes.some((pass) => pass.shots.length > 0);
+  const rows = series.flatMap((one) => passRows(one, { aligned: true, unit: "metres" }));
+  const some = (test: (row: SheetRow) => boolean) => rows.some(test);
+  const near = some(({ beside }) => beside.some(({ wrong }) => !wrong));
+  const wrong = some(({ beside }) => beside.some((span) => span.wrong));
+  const shots = some(({ marks }) => marks.length > 0);
   return (
     <SheetLegend
-      items={["body", ...(marks ? (["seen", "false"] as const) : []), ...(shots ? (["hit", "head", "missed"] as const) : []), ...(series.some(({ limit }) => limit) ? (["limit"] as const) : [])]}
+      items={[
+        "body",
+        ...(near || wrong || some(({ seen }) => seen.length > 0) ? (["seen"] as const) : []),
+        ...(near ? (["near"] as const) : []),
+        ...(wrong ? (["wrong"] as const) : []),
+        ...(shots ? (["hit", "head", "missed"] as const) : []),
+        ...(series.some(({ limit }) => limit) ? (["limit"] as const) : []),
+      ]}
     />
   );
 }
@@ -144,12 +156,14 @@ export function PassSheet({ series, speeds, view, domain, title }: { series: Cro
       note={limit ? `Limite ${limitText(limit, speeds)}, ${plural(done, "réussi")} sur ${series.passes.length}` : `${plural(done, "réussi")} sur ${series.passes.length}`}
       readout={story ?? ""}
       table={{
-        columns: ["Vitesse (m/s)", "Sens", "Résultat", "Signalée après", "Balle à", "Touche"],
-        rows: series.passes.map(({ speed, rightwards, success, firstMarkMs, shots }) => [
+        columns: ["Vitesse (m/s)", "Sens", "Résultat", "Signalée après", "À raison", "À tort", "Balle à", "Touche"],
+        rows: series.passes.map(({ speed, rightwards, success, firstMarkMs, rightMarks, wrongMarks, shots }) => [
           fixed(speed, 1),
           rightwards ? "droite" : "gauche",
           success ? "réussi" : "raté",
           firstMarkMs === null ? "" : `${fixed(firstMarkMs, 1)} ms`,
+          plain(rightMarks, 0),
+          plain(wrongMarks, 0),
           shots.map(({ delayMs }) => (delayMs === null ? "?" : `${fixed(delayMs, 1)} ms`)).join(", "),
           shots.map(({ hit }) => (hit === null ? "rien" : { body: "corps", head: "tête", arm: "bras" }[hit])).join(", "),
         ]),

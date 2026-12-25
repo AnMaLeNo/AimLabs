@@ -29,6 +29,8 @@ export interface Skill {
   sight: number;
   /** Amène-t-il la vue sur la cible ? En °/s, à la louche. */
   turn: number;
+  /** Chance, à chaque passage, de voir la cible là où il n'y a rien. */
+  stray?: number;
 }
 
 /** Une épreuve jouée d'avance : ce qui se passe à chaque essai, et le résultat au bout. */
@@ -111,17 +113,19 @@ function playCrossing(bench: { kind: "crossing" } & CrossingConfig, skill: Skill
         search.learn(speed, pass.success);
         passes.push(pass);
       }
-      return { height, distance, limit: speeds.kind === "limit" ? search.estimate() : null, reach: REACH, passes };
+      return { height, distance, limit: speeds.kind === "limit" && passes.some(({ success }) => success) ? search.estimate() : null, reach: REACH, passes };
     }),
   );
   const passes = series.flatMap((one) => one.passes);
-  const limits = series.flatMap(({ limit }) => (limit ? [Math.log(limit.value)] : []));
+  // Une distance où rien n'a réussi compte pour la vitesse la plus lente ; si rien n'a réussi nulle part, c'est zéro.
+  const limits = series.map(({ limit }) => Math.log(limit?.value ?? (speeds.kind === "limit" ? speeds.slowest : 1)));
+  const mean = series.some(({ limit }) => limit) ? Math.exp(limits.reduce((sum, value) => sum + value, 0) / limits.length) : 0;
   return {
     steps: series.flatMap(({ height, distance, passes }) => passes.map(({ speed, success }) => ({ step: { kind: "crossing", height, distance, speed } as const, success }))),
     result: { kind: "crossing", series },
     headline:
       speeds.kind === "limit"
-        ? { value: Math.exp(limits.reduce((sum, value) => sum + value, 0) / Math.max(1, limits.length)), unit: "metresPerSecond" }
+        ? { value: mean, unit: "metresPerSecond" }
         : { value: passes.filter(({ success }) => success).length / Math.max(1, passes.length), unit: "share" },
   };
 }
@@ -134,12 +138,15 @@ function cross(bench: CrossingConfig, height: AimHeight, distance: number, speed
   const under = (at: number) => body.some(({ from, to }) => at >= from && at <= to);
 
   const seen: Span[] = [];
-  const falseMarks: number[] = [];
+  const beside: Span[] = [];
+  let rightMarks = 0;
+  let wrongMarks = 0;
   let first: number | null = null;
   // La boîte que dessine un détecteur déborde le corps de quelques centimètres : c'est là que naissent les erreurs.
   for (let at = start - 0.3 + random.next() * step; at < -start + 0.1; at += step) {
     if (under(at)) {
       if (!random.chance(sight)) continue;
+      rightMarks++;
       const last = seen.at(-1);
       const edge = body.find(({ from, to }) => at >= from && at <= to);
       const span = { from: Math.max(edge?.from ?? at, at - step / 2), to: Math.min(edge?.to ?? at, at + step / 2) };
@@ -147,8 +154,13 @@ function cross(bench: CrossingConfig, height: AimHeight, distance: number, speed
       else seen.push(span);
       first ??= at;
     } else if (Math.abs(at) < -start + 0.08 && random.chance(0.1)) {
-      falseMarks.push(at);
+      beside.push({ from: at - step / 2, to: at + step / 2 });
     }
+  }
+  if (random.chance(skill.stray ?? 0.02)) {
+    const at = random.between(REACH / 2, REACH - 0.2) * (random.chance(0.5) ? 1 : -1);
+    wrongMarks = Math.max(1, Math.round(0.12 / step));
+    beside.push({ from: at - (wrongMarks * step) / 2, to: at + (wrongMarks * step) / 2 });
   }
 
   // Il a vu passer un bras, mais c'est le torse qu'il vise : la balle attend qu'il soit là.
@@ -162,7 +174,7 @@ function cross(bench: CrossingConfig, height: AimHeight, distance: number, speed
       shots.push({ at, delayMs: ((at - start) / speed) * 1000, hit });
     }
   }
-  const success = bench.success === "seen" ? seen.length > 0 : shots.some(({ hit }) => hit !== null) && (bench.success === "hit" || shots.length === 1);
+  const success = bench.success === "seen" ? rightMarks > wrongMarks : shots.some(({ hit }) => hit !== null) && (bench.success === "hit" || shots.length === 1);
   const mirror = (value: number) => (rightwards ? value : -value);
   const mirrored = ({ from, to }: Span): Span => (rightwards ? { from, to } : { from: -to, to: -from });
   return {
@@ -171,7 +183,9 @@ function cross(bench: CrossingConfig, height: AimHeight, distance: number, speed
     success,
     onTarget: body,
     seen: seen.map(mirrored).sort((a, b) => a.from - b.from),
-    falseMarks: falseMarks.map(mirror),
+    beside: beside.map(mirrored).sort((a, b) => a.from - b.from),
+    rightMarks,
+    wrongMarks,
     shots: shots.map((shot) => ({ ...shot, at: mirror(shot.at) })),
     firstMarkMs: first === null ? null : ((first - start) / speed) * 1000,
   };
@@ -209,7 +223,7 @@ class LimitSearch {
 
 function situation(name: Case, index: number, skill: Skill, random: Random): SituationTrial {
   const late = Math.max(1, random.normal(skill.delay, skill.jitter));
-  const base = { case: name, wrongTarget: 0, crossing: null, missed: 0, missedMs: { since: "onTarget" as const, at: [] as number[] } };
+  const base = { case: name, crossing: null };
   const far = name === "peekFar" || name === "flickFar";
   const seen = random.chance(skill.sight * (far ? 0.72 : 0.99));
 
@@ -241,18 +255,16 @@ function situation(name: Case, index: number, skill: Skill, random: Random): Sit
       onToHitMs: success ? arrival + (shotErrorMs ?? 0) : null,
       shots: seen ? 1 : 0,
       missed: seen && !success ? 1 : 0,
-      missedMs: { since: "onTarget", at: shotErrorMs === null || success ? [] : [arrival + shotErrorMs] },
+      missedMs: shotErrorMs === null || success ? [] : [arrival + shotErrorMs],
       crossing: { speed: over, halfWidthMs, shotErrorMs },
     };
   }
 
   const flick = name === "flickSide" || name === "flickFar";
-  const distracted = name === "peekOtherNear" && random.chance(0.18);
-  // Une première balle partie trop tôt, puis une qui touche : la cible est atteinte, l'essai est raté.
-  const hasty = seen && !distracted && random.chance(0.14);
-  // De loin, la main s'arrête parfois à côté : le bot a tiré sur ce qu'il croyait voir.
-  const beside = seen && flick && far && random.chance(0.12);
-  const hit = seen && !distracted && !beside;
+  // Une première balle partie trop tôt, sur l'autre personne parfois, puis le plus souvent une qui touche : la cible est
+  // atteinte, l'essai est raté quand même.
+  const hasty = seen && random.chance(name === "peekOtherNear" ? 0.3 : 0.14);
+  const hit = seen && (!hasty || random.chance(0.75));
   const degrees = random.between(14, 30) * (random.chance(0.5) ? 1 : -1);
   const speed = random.between(4, 9);
   const arrival = flick ? random.normal(455, 45) : (name === "crossHeld" ? 520 : 460) / speed;
@@ -265,10 +277,9 @@ function situation(name: Case, index: number, skill: Skill, random: Random): Sit
     hit: hit ? random.pick<Zone>(["body", "body", "body", "arm", "head"]) : null,
     seenToHitMs: hit ? arrival + onToHitMs : null,
     onToHitMs: hit ? onToHitMs : null,
-    shots: beside ? 1 : hasty ? 2 : seen ? 1 : 0,
-    missed: beside || (hasty && hit) ? 1 : 0,
-    missedMs: beside ? { since: "seen", at: [arrival + late] } : { since: "onTarget", at: hasty && hit ? [early] : [] },
-    wrongTarget: seen && distracted ? 1 : 0,
+    shots: (hasty ? 1 : 0) + (hit ? 1 : 0),
+    missed: hasty ? 1 : 0,
+    missedMs: hasty ? [early] : [],
   };
 }
 

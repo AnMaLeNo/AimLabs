@@ -2,7 +2,7 @@ import { type ReactNode, useId } from "react";
 
 import { useLab } from "../../api/hooks";
 import type { AimHeight, CrossingSpeeds } from "../../api/types";
-import { CASE_TEXTS, CASES, type Config, HEIGHT_NAMES, HEIGHTS, SUCCESS_TEXTS } from "../../domain/bench";
+import { CASE_TEXTS, CASES, type Config, DEFAULTS, HEIGHT_NAMES, HEIGHTS, SUCCESS_TEXTS } from "../../domain/bench";
 import { plain, withUnit } from "../../domain/format";
 import { toggled } from "../../domain/stats";
 import { Button } from "../../ui/Button";
@@ -12,7 +12,7 @@ import { HEIGHT_CM, Mannequin } from "../../ui/Mannequin";
 import { NumberField } from "../../ui/NumberField";
 import { Picker } from "../../ui/Picker";
 import { Segmented, Toggles } from "../../ui/Segmented";
-import { agentGroups, weaponGroups } from "../play/Equipment";
+import { agentGroups, firearms, weaponGroups } from "../play/Equipment";
 
 interface EditorProps<B> {
   bench: B;
@@ -37,6 +37,9 @@ function Question({ title, help, children }: { title: string; help?: ReactNode; 
 
 const DISTANCES = [5, 8, 10, 15, 20, 25, 30, 40];
 
+/** La plus grande vitesse que le jeu sache jouer, en m/s (`METRES_PER_SECOND` dans `core`). */
+const FASTEST = 1000;
+
 /** Une distance choisie ailleurs (un ancien résultat) reste proposée. */
 function Distances({ values, onChange }: { values: readonly number[]; onChange(values: number[]): void }) {
   const options = [...new Set([...DISTANCES, ...values])].sort((a, b) => a - b);
@@ -48,7 +51,7 @@ function Actors({ target, weapon, seed, onChange }: { target: string; weapon?: s
   return (
     <div className="grid max-w-[34rem] grid-cols-3 gap-2.5 max-sm:grid-cols-2">
       <Picker label="Cible" value={target} groups={agentGroups(lab?.agents ?? [])} columns={5} onChange={(next) => onChange({ target: next })} />
-      {weapon !== undefined && <Picker label="Arme" value={weapon} groups={weaponGroups(lab?.weapons ?? [])} columns={3} onChange={(next) => onChange({ weapon: next })} />}
+      {weapon !== undefined && <Picker label="Arme" value={weapon} groups={weaponGroups(firearms(lab?.weapons ?? []))} columns={3} onChange={(next) => onChange({ weapon: next })} />}
       {seed !== undefined && <NumberField label="Tirage n°" value={seed} min={1} max={9999} step={1} onChange={(next) => onChange({ seed: next })} />}
     </div>
   );
@@ -76,7 +79,7 @@ export function CrossingEditor({ bench, onChange }: EditorProps<Config<"crossing
           title="À quelle vitesse ?"
           help={
             speeds.kind === "limit"
-              ? "L’épreuve cherche la vitesse à laquelle un passage sur deux réussit : elle accélère quand ça passe, ralentit quand ça rate."
+              ? "L’épreuve cherche la vitesse à laquelle un passage sur deux réussit : chaque passage en essaie une, d’après ce que les précédents ont donné."
               : "Toujours la même vitesse : on compte les réussites. Plus stable que la recherche pour départager deux bots proches."
           }
         >
@@ -88,16 +91,16 @@ export function CrossingEditor({ bench, onChange }: EditorProps<Config<"crossing
                 { value: "limit", label: "Chercher la limite" },
                 { value: "fixed", label: "Vitesse fixe" },
               ]}
-              onChange={(kind) => setSpeeds(kind === "limit" ? { kind, passes: speeds.passes, slowest: 0.5, fastest: 1000 } : { kind, passes: speeds.passes, speed: 12 })}
+              onChange={(kind) => setSpeeds(kind === "limit" ? { ...DEFAULTS.crossing.speeds, passes: speeds.passes } : { kind, passes: speeds.passes, speed: 12 })}
             />
             <div className="grid max-w-[29rem] grid-cols-3 gap-2.5 max-sm:grid-cols-2">
               <NumberField label="Passages par distance" value={speeds.passes} min={4} max={200} step={1} onChange={(passes) => setSpeeds({ ...speeds, passes })} />
               {speeds.kind === "fixed" ? (
-                <NumberField label="Vitesse" value={speeds.speed} min={0.5} max={150} step={0.5} unit="m/s" onChange={(speed) => setSpeeds({ ...speeds, speed })} />
+                <NumberField label="Vitesse" value={speeds.speed} min={0.5} max={FASTEST} step={0.5} unit="m/s" onChange={(speed) => setSpeeds({ ...speeds, speed })} />
               ) : (
                 <>
                   <NumberField label="Au plus lent" value={speeds.slowest} min={0.1} max={speeds.fastest} step={0.1} unit="m/s" onChange={(slowest) => setSpeeds({ ...speeds, slowest })} />
-                  <NumberField label="Au plus vite" value={speeds.fastest} min={speeds.slowest} max={1000} step={1} unit="m/s" onChange={(fastest) => setSpeeds({ ...speeds, fastest })} />
+                  <NumberField label="Au plus vite" value={speeds.fastest} min={speeds.slowest} max={FASTEST} step={1} unit="m/s" onChange={(fastest) => setSpeeds({ ...speeds, fastest })} />
                 </>
               )}
             </div>

@@ -20,7 +20,8 @@ export function DetectorPage() {
   const overview = useLive((state) => state.detector);
   const [chosen, setChosen] = useState<string[] | null>(null);
   if (!overview) return null;
-  const { models, training } = overview;
+  const { models, training, obstacle } = overview;
+  const failed = training?.state.kind === "failed";
   const measured = models.filter(({ evaluation }) => evaluation.length > 0);
   // Sans choix : le plus récent, contre celui livré avec le jeu.
   const usual = [...new Set([measured.toSorted((a, b) => b.createdAt - a.createdAt)[0]?.id, measured.find(({ builtin }) => builtin)?.id])].filter((id) => id !== undefined);
@@ -31,7 +32,7 @@ export function DetectorPage() {
     const model = measured.find((candidate) => candidate.id === id);
     return model ? [{ id, color: colorOf(id), evaluation: model.evaluation }] : [];
   });
-  if (training && training.evaluation.length > 0) compared.push({ id: `${training.request.name} (${training.failure ? "interrompu" : "en cours"})`, color: "var(--color-ink)", evaluation: training.evaluation });
+  if (training && training.evaluation.length > 0) compared.push({ id: `${training.request.name} (${failed ? "arrêté" : "en cours"})`, color: "var(--color-ink)", evaluation: training.evaluation });
 
   return (
     <div className="grid gap-px bg-line lg:min-h-full lg:grid-cols-[20rem_minmax(0,1fr)]">
@@ -41,7 +42,13 @@ export function DetectorPage() {
           <h2 id="new-model" className="mb-2 text-lg">
             Entraîner un modèle
           </h2>
-          {training && !training.failure ? <p className="text-sm text-ink-2">Un seul entraînement à la fois : celui de {training.request.name} est en cours.</p> : <TrainingForm models={models} />}
+          {training && !failed ? (
+            <p className="text-sm text-ink-2">Un seul entraînement à la fois : celui de {training.request.name} est en cours.</p>
+          ) : obstacle ? (
+            <Notice>{obstacle}</Notice>
+          ) : (
+            <TrainingForm models={models} fallen={failed ? training.request : null} />
+          )}
         </section>
       </div>
       <div className="min-w-0 space-y-6 bg-page p-5 max-sm:px-4">

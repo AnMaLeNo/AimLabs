@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
+import type { CrossingPass } from "../api/types";
 import { GAME, LAB, run } from "../test/world";
-import { benchDifferences, benchKey, type Config, counts, DEFAULTS, describeBench, headlineBound, lineUp, namesFrom, objections, presetOf, sameBench, withPreset } from "./bench";
+import { benchDifferences, benchKey, type Config, counts, DEFAULTS, describeBench, headlineBound, headlineOf, headlineText, lineUp, namesFrom, presetOf, sameBench, withPreset } from "./bench";
 
 const names = namesFrom(LAB);
 const { crossing, situations, aim } = DEFAULTS;
@@ -72,6 +73,19 @@ it("une limite trouvée au bout des vitesses essayées n'est qu'une borne", () =
   expect(headlineBound(found(slowest, 12))).toBe("au plus");
 });
 
+it("une vitesse limite nulle veut dire que rien n'a réussi : on compte les passages", () => {
+  const pass: CrossingPass = { speed: 3, rightwards: true, success: false, onTarget: [], seen: [], beside: [], rightMarks: 0, wrongMarks: 0, shots: [], firstMarkMs: null };
+  const played = (value: number) => ({
+    bench: crossing,
+    result: { kind: "crossing" as const, series: [{ height: "chest" as const, distance: 5, limit: null, reach: 1.7, passes: [pass, pass] }] },
+    headline: { value, unit: "metresPerSecond" as const },
+  });
+  expect(headlineOf(played(0))).toEqual({ name: "Passages réussis", value: "0 sur 2" });
+  expect(headlineText({ value: 0, unit: "metresPerSecond" })).toBe("aucun réussi");
+  expect(headlineOf(played(0.7))).toEqual({ name: "Vitesse limite", value: "0,7\u00a0m/s" });
+  expect(headlineText({ value: 0, unit: "share" })).toBe("0\u00a0%");
+});
+
 describe("les réglages prêts", () => {
   it("disent combien mesurer, et laissent ce qu'on mesure", () => {
     const own: Config<"crossing"> = { ...crossing, success: "seen", heights: ["head"], target: "reyna" };
@@ -83,28 +97,6 @@ describe("les réglages prêts", () => {
 
   it("ne se reconnaissent plus dès qu'on y touche", () => {
     expect(presetOf({ ...situations, trials: 9 })).toBeNull();
-  });
-});
-
-describe("ce qui gâcherait une épreuve est dit avant", () => {
-  const { rules } = GAME.settings;
-
-  it("rien à dire quand tout est permis", () => {
-    expect(objections(crossing, rules, "bot")).toEqual([]);
-  });
-
-  it("un bot qui ne peut pas tirer ne peut rien réussir, sauf si l'on ne juge que sa vue", () => {
-    const silent = { ...rules, fire: false };
-    expect(objections(crossing, silent, "bot")).toMatchObject([{ blocking: true, fix: { rules: { fire: true } } }]);
-    expect(objections({ ...crossing, success: "seen" }, silent, "bot")).toEqual([]);
-  });
-
-  it("les règles ne lient pas une personne", () => {
-    expect(objections(aim, { ...rules, fire: false, look: false, truth: true }, "human")).toEqual([]);
-  });
-
-  it("connaître la vérité n'empêche pas de lancer, mais se dit", () => {
-    expect(objections(aim, { ...rules, truth: true }, "bot")).toMatchObject([{ blocking: false, fix: { rules: { truth: false } } }]);
   });
 });
 

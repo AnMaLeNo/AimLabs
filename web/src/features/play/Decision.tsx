@@ -2,7 +2,7 @@ import { useState } from "react";
 
 import { useBenchRunning, useCommand, useLive, useLiveStore } from "../../api/hooks";
 import type { Latency } from "../../api/types";
-import { fixed, ms, percent, withUnit } from "../../domain/format";
+import { fixed, ms, percent, plural } from "../../domain/format";
 import { Button } from "../../ui/Button";
 import { usePaced } from "../../ui/usePaced";
 import { Drawing, useSize } from "../../ui/Drawing";
@@ -18,11 +18,11 @@ export function Decision() {
           <div className="w-[8.6rem] shrink-0">
             <p className="text-xs text-ink-2">Une décision</p>
             <p className="figure tabular text-3xl">
-              {fixed(latency.total, 1)}
+              {fixed(latency.total, latency.total < 100 ? 1 : 0)}
               <span className="ml-[0.15em] text-[0.42em] font-[440] text-ink-2">ms</span>
             </p>
             <p className="tabular mt-1 text-xs text-ink-2">
-              <span className="max-md:hidden">{withUnit(fixed((latency.total * fps) / 1000, 1), "image")} du jeu</span>
+              <span className="max-md:hidden">{plural((latency.total * fps) / 1000, "image", "images", 1)} du jeu</span>
               <span className="whitespace-nowrap md:hidden">9 fois sur 10, sous {ms(latency.totalP90)}</span>
             </p>
           </div>
@@ -76,13 +76,20 @@ function LatencyRuler({ latency }: { latency: Latency }) {
     const from = x(start);
     start += length;
     const at = Math.max(from, free);
-    free = at + text.length * 6.1 + 16;
-    return { key, color, text, from, to: x(start), at };
+    const wide = text.length * 6.1 + 16;
+    free = at + wide;
+    return { key, color, text, from, to: x(start), at, wide };
   };
   const flags = [
     ...STAGES.map(({ key, name, color }) => flag(key, `${name} ${fixed(latency[key], 1)}`, color, latency[key])),
     flag("applied", width > 460 ? "Commande appliquée" : "", "var(--color-tracer)", 0),
   ];
+  // Quand la capture prend presque tout, les suivantes se serrent au bout de la règle : leurs noms reculent pour y tenir.
+  let end = width + 16;
+  for (const one of flags.toReversed()) {
+    if (one.text !== "") one.at = Math.min(one.at, Math.max(0, end - one.wide));
+    end = one.at;
+  }
   const slow = x(latency.totalP90);
 
   return (
@@ -98,7 +105,7 @@ function LatencyRuler({ latency }: { latency: Latency }) {
           {flags.map(({ key, color, text, from, to, at }) => (
             <g key={key}>
               {to > from && <rect x={from} y={BAR.top} width={Math.max(1.5, to - from - 2)} height={BAR.height} fill={color} />}
-              <path d={`M${from + 0.5} ${to > from ? BAR.top - 2 : AXIS}V${text !== "" && at > from ? 18 : 5}${text !== "" && at > from ? `H${at + 0.5}V5` : ""}`} stroke={color} strokeWidth={to > from ? 1 : 2} fill="none" />
+              <path d={`M${from + 0.5} ${to > from ? BAR.top - 2 : AXIS}V${text === "" ? BAR.top - 6 : at === from ? 5 : `18H${at + 0.5}V5`}`} stroke={color} strokeWidth={to > from ? 1 : 2} fill="none" />
               <text x={at + 5} y="13" className="fill-ink">
                 {text}
               </text>

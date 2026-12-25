@@ -3,8 +3,8 @@ import { useSyncExternalStore } from "react";
 import type { Layout } from "../domain/keys";
 
 /**
- * Ce qui est imprimé sur les touches de ce clavier. Certains navigateurs le disent ; dans les autres, la page
- * l'apprend de chaque touche qu'on y tape, et s'en souvient.
+ * Ce qui est imprimé sur les touches du clavier de cette page. Chrome le dit ; ailleurs, elle l'apprend de chaque touche
+ * qu'on y tape, et s'en souvient.
  */
 const STORED = "aimlabs.clavier";
 const listeners = new Set<() => void>();
@@ -42,7 +42,7 @@ export function watchLayout(): () => void {
   return () => window.removeEventListener("keydown", learnFrom);
 }
 
-export function useLayout(): Layout {
+export function useOwnLayout(): Layout {
   return useSyncExternalStore(
     (listener) => {
       listeners.add(listener);

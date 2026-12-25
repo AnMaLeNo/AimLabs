@@ -6,6 +6,7 @@ import { BENCH_TEXTS, describeBench, headlineText, playerName } from "../../doma
 import { plural, when } from "../../domain/format";
 import { type BenchGroup, comparePath, MOST_COMPARED, rankRuns, remarksOf, type Standing } from "../../domain/ranking";
 import { buttonClass } from "../../ui/Button";
+import { cx } from "../../ui/classes";
 import { useBenchNames } from "./facts";
 
 export function Ranking({ runs }: { runs: readonly RunSummary[] }) {
@@ -60,8 +61,8 @@ function Group({ group }: { group: BenchGroup }) {
 }
 
 /**
- * Le classement d'une épreuve : une ligne par bot et par version, un point par résultat, tous sur la même échelle. Le
- * rang vient de la médiane : passer l'épreuve dix fois ne fait pas monter.
+ * Le classement d'une épreuve : une ligne par bot, version, réglages et machine, un point par résultat, tous sur la même
+ * échelle. Le rang vient de la médiane : passer l'épreuve dix fois ne fait pas monter.
  */
 function Standings({ group }: { group: BenchGroup }) {
   const { standings, ceiling } = group;
@@ -79,13 +80,19 @@ function Standings({ group }: { group: BenchGroup }) {
   );
 }
 
-function Row({ standing: { player, runs, median, best }, place }: { standing: Standing; place(value: number): string }) {
+/** Toute la ligne ouvre le dernier résultat, dont le point grossit ; un autre point ouvre le sien. */
+function Row({ standing: { player, runs, latest, median, traits }, place }: { standing: Standing; place(value: number): string }) {
   const oracle = player.kind === "oracle";
   return (
-    <li className="grid grid-cols-[13rem_minmax(0,1fr)_5.5rem_5.5rem] items-center gap-x-4 border-b border-line py-0.5 max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-y-0 max-md:py-1.5">
-      <p className={`truncate ${oracle ? "text-ink-2" : "font-[560]"}`}>
-        {playerName(player)}
-        {player.kind === "bot" && <span className="font-[440] text-ink-2"> {player.version}</span>}
+    <li className="group/row relative grid grid-cols-[16rem_minmax(0,1fr)_5.5rem_5.5rem] items-center gap-x-4 border-b border-line py-0.5 hover:bg-press max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-y-0 max-md:py-1.5">
+      <p className={cx("min-w-0", oracle ? "text-ink-2" : "font-[560]")}>
+        <Link to={`/resultats/${latest.id}`} title={`${runs.length > 1 ? "Son dernier résultat" : "Le résultat"}, ${when(latest.startedAt)}`} className="after:absolute after:inset-0">
+          <span className="block truncate">
+            {playerName(player)}
+            {player.kind === "bot" && <span className="font-[440] text-ink-2"> {player.version}</span>}
+          </span>
+          {traits.length > 0 && <span className="line-clamp-3 pb-0.5 text-xs font-[440] text-ink-2">{traits.join(", ")}</span>}
+        </Link>
       </p>
       <div className="relative mx-2 h-[1.75rem] max-md:order-3 max-md:col-span-2">
         <span aria-hidden="true" className="absolute inset-x-0 top-1/2 h-px bg-line" />
@@ -93,15 +100,20 @@ function Row({ standing: { player, runs, median, best }, place }: { standing: St
         {runs.map((run) => (
           <Link
             key={run.id}
+            data-run
             to={`/resultats/${run.id}`}
             aria-label={`${headlineText(run.headline)}, ${when(run.startedAt)}`}
             title={`${headlineText(run.headline)}, ${when(run.startedAt)}`}
             style={{ left: place(run.headline.value) }}
-            className={`absolute top-1/2 grid size-6 -translate-1/2 place-items-center rounded-full after:size-[0.86rem] after:rounded-full after:border-2 after:border-page hover:z-1 hover:after:scale-140 ${oracle ? "after:bg-ink-3" : "after:bg-horizon"}`}
+            className={cx(
+              "absolute top-1/2 grid size-6 -translate-1/2 place-items-center rounded-full after:size-[0.86rem] after:rounded-full after:border-2 after:border-page hover:z-1 hover:after:scale-140",
+              oracle ? "after:bg-ink-3" : "after:bg-horizon",
+              run === latest && "group-[:hover:not(:has([data-run]:hover))]/row:z-1 group-[:hover:not(:has([data-run]:hover))]/row:after:scale-140",
+            )}
           />
         ))}
       </div>
-      <p className="tabular text-right font-[600] whitespace-nowrap">{headlineText({ ...best.headline, value: median })}</p>
+      <p className="tabular text-right font-[600] whitespace-nowrap">{headlineText({ ...latest.headline, value: median })}</p>
       <p className="tabular text-right text-sm whitespace-nowrap text-ink-2 max-md:hidden">{plural(runs.length, "résultat")}</p>
     </li>
   );

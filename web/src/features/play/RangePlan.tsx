@@ -3,12 +3,13 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { useLive } from "../../api/hooks";
 import type { Path, RangeSettings } from "../../api/types";
 import { fixed, metres, withUnit } from "../../domain/format";
+import { snap } from "../../domain/stats";
 import { type Frame, halfAngle, leavesSight, pathLength, positionOnPath, RANGE_LIMITS, rangeExtent, reachOf, toPixel } from "../../domain/plan";
 import { useAwake, useReducedMotion } from "../../ui/useAwake";
 import { useFrame } from "../../ui/useFrame";
 import { Ground } from "./Ground";
 import { Handle, useStretch } from "./Handle";
-import { useRange } from "./useGround";
+import { useRange, useViewpoint } from "./useGround";
 
 export const SIZE_NAMES: Record<Path, string> = { still: "Longueur", line: "Longueur", square: "Côté", circle: "Rayon" };
 
@@ -104,36 +105,37 @@ function Grip({ reach, hollow }: { reach: { x: number; ahead: number }; hollow: 
   );
 }
 
-/** Demi-largeur, en radians, de ce que le bot connecté regarde. */
+/** Demi-largeur, en radians, de ce que le bot connecté regarde. `null` : pas de bot, ou il n'a encore reçu aucune image. */
 function useBotAngle(): number | null {
-  return useLive(({ snapshot }) => {
-    if (!snapshot?.bot) return null;
-    // Une largeur nulle veut dire tout l'écran.
-    return halfAngle(snapshot.bot.region[0] || snapshot.view[0], snapshot.view[1], snapshot.verticalFov);
-  });
+  return useLive(({ snapshot }) => (snapshot?.bot?.region[0] ? halfAngle(snapshot.bot.region[0], snapshot.view[1], snapshot.verticalFov) : null));
 }
 
-/** Tout ce qui est dans ce coin est dans l'image du bot. `until` : où commence le trajet, que le nom ne doit pas couvrir. */
+/** Tout ce qui est dans ce coin est dans l'image du bot. `until` : à combien commence le trajet, que le nom ne doit pas couvrir. */
 function Sight({ frame, angle, name, until }: { frame: Frame; angle: number; name: string | null; until: number }) {
-  const far = (frame.origin.top + 40) / frame.scale;
-  const left = toPixel(frame, { x: -Math.tan(angle) * far, ahead: far });
-  const right = toPixel(frame, { x: Math.tan(angle) * far, ahead: far });
-  const { origin } = frame;
-  const label = toPixel(frame, { x: Math.tan(angle) * until * 0.55, ahead: until * 0.55 });
+  const from = useViewpoint();
+  const looking = (from.turn * Math.PI) / 180;
+  /** Le point du plan à cette distance du joueur, à tant de radians à droite de ce qu'il regarde. */
+  const at = (aside: number, distance: number) => toPixel(frame, { x: from.x + Math.sin(looking + aside) * distance, ahead: from.ahead + Math.cos(looking + aside) * distance });
+  const beyond = (3 * (frame.width + frame.height)) / frame.scale;
+  const { left, top } = toPixel(frame, from);
+  const [one, other] = [at(-angle, beyond), at(angle, beyond)];
+  const label = at(angle, (until * 0.55) / Math.cos(angle));
+  /** Tourné de plus de vingt degrés, le nom n'aurait plus sa place le long du trait. */
+  const upright = Math.cos(looking) > 0.94 && top - label.top > 34 && label.top > 12 && label.left < frame.width * 0.8;
   return (
     <g aria-hidden="true">
-      {origin.top - label.top > 34 && (
+      {upright && (
         <text x={label.left + 9} y={label.top} dominantBaseline="central" className="fill-ink-3 text-xs">
           vu par {name}
         </text>
       )}
-      <path d={`M${origin.left} ${origin.top}L${left.left} ${left.top}H${right.left}z`} fill="var(--color-horizon)" fillOpacity="0.1" />
-      <path d={`M${left.left} ${left.top}L${origin.left} ${origin.top}L${right.left} ${right.top}`} stroke="var(--color-horizon)" strokeOpacity="0.75" fill="none" />
+      <path d={`M${left} ${top}L${one.left} ${one.top}L${other.left} ${other.top}z`} fill="var(--color-horizon)" fillOpacity="0.1" />
+      <path d={`M${one.left} ${one.top}L${left} ${top}L${other.left} ${other.top}`} stroke="var(--color-horizon)" strokeOpacity="0.75" fill="none" />
     </g>
   );
 }
 
-/** Les cotes, comme sur un dessin technique : la distance au joueur, la taille du trajet. */
+/** Les cotes, comme sur un dessin technique : la distance au départ, la taille du trajet. */
 function Measure({ frame, range, size, shown }: { frame: Frame; range: RangeSettings; size: string; shown: "distance" | "size" | null }) {
   const reach = reachOf(range);
   const { origin } = frame;
@@ -249,20 +251,24 @@ export function RangeFacts() {
   const { value: range, unknown } = useRange();
   const bot = useLive(({ snapshot }) => snapshot?.bot?.name ?? null);
   const angle = useBotAngle();
+  const from = useViewpoint();
   const total = useLive(({ snapshot }) => (snapshot?.bot?.latency ? Math.round(snapshot.bot.latency.total * 5) / 5 : null));
   if (unknown) return null;
   if (!range || !bot) return <p>Aucun bot ne regarde. Le plan est à l’échelle : une case du sol fait 2 m.</p>;
-  const wide = angle === null ? null : 2 * Math.tan(angle) * range.distance;
-  const escapes = angle !== null && leavesSight(range, angle);
+  const away = snap(Math.hypot(from.x, range.distance - from.ahead), 0.1);
+  const wide = angle === null ? null : 2 * Math.tan(angle) * away;
+  const escapes = angle !== null && leavesSight(range, angle, from);
   const moves = range.path !== "still" && range.speed > 0;
+  const moved = away !== range.distance;
   return (
     <p>
       {wide !== null && (
         <>
-          À {metres(range.distance)}, {bot} voit {withUnit(fixed(wide, 1), "m")} de large{escapes && " : la cible en sort"}.{" "}
+          {moved ? "D’où tu es, à" : "À"} {metres(away)}, {bot} voit {withUnit(fixed(wide, 1), "m")} de large{escapes && " : la cible en sort"}.{" "}
         </>
       )}
-      {moves && total !== null && `${escapes ? "Elle" : "La cible"} avance de ${travelText((range.speed * total) / 1000)} par décision.`}
+      {/* Loin du départ, une seconde phrase ferait passer à la ligne et bouger le plan à chaque pas. */}
+      {moves && !moved && total !== null && `${escapes ? "Elle" : "La cible"} avance de ${travelText((range.speed * total) / 1000)} par décision.`}
     </p>
   );
 }

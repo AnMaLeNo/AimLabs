@@ -43,7 +43,7 @@ function useResultWhenDone(running: boolean): () => void {
 }
 
 function Preparation({ onStarted }: { onStarted(): void }) {
-  const { bench, setBench, setKind } = useDraft();
+  const { bench, setBench, setKind, aimer, setAimer } = useDraft();
   const { question, how, who } = BENCH_TEXTS[bench.kind];
   return (
     <div className="grid gap-px bg-line lg:min-h-full lg:grid-cols-[17.5rem_minmax(0,1fr)_20rem]">
@@ -64,7 +64,7 @@ function Preparation({ onStarted }: { onStarted(): void }) {
         {bench.kind === "aim" && <AimEditor bench={bench} onChange={setBench} />}
       </section>
       <aside className="bg-panel p-4 max-lg:order-2">
-        <Launch bench={bench} onStarted={onStarted} />
+        <Launch bench={bench} aimer={aimer} onAimer={setAimer} onStarted={onStarted} />
       </aside>
     </div>
   );

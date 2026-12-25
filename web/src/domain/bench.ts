@@ -1,4 +1,4 @@
-import type { AimHeight, BenchConfig, BenchStep, Case, CrossingSpeeds, CrossingSuccess, Estimate, Headline, LabInfo, PlayerSummary, Rules, Run, RunSummary } from "../api/types";
+import type { AimHeight, BenchConfig, BenchStep, Case, CrossingResult, CrossingSpeeds, CrossingSuccess, Estimate, Headline, LabInfo, PlayerSummary, Run, RunPlayer, RunSummary } from "../api/types";
 import { fixed, list, metres, percent, plain, plural, withUnit } from "./format.ts";
 
 export type BenchKind = BenchConfig["kind"];
@@ -8,21 +8,25 @@ export type Config<K extends BenchKind> = Extract<BenchConfig, { kind: K }>;
 
 export const BENCH_KINDS: readonly BenchKind[] = ["crossing", "situations", "aim"];
 
-export const BENCH_TEXTS: Record<BenchKind, { name: string; question: string; how: string; who: string }> = {
+/** `short` : son nom là où la place manque. */
+export const BENCH_TEXTS: Record<BenchKind, { name: string; short: string; question: string; how: string; who: string }> = {
   crossing: {
     name: "Traversée",
+    short: "Traversée",
     question: "Jusqu’à quelle vitesse la cible peut-elle passer sous le réticule sans lui échapper ?",
-    how: "La vue est fixe et la cible traverse l’image, de plus en plus vite ou toujours à la même allure.",
+    how: "La vue est fixe et la cible traverse l’image. L’épreuve cherche la vitesse où un passage sur deux réussit, ou garde toujours la même.",
     who: "Pour un bot qui tire sans viser.",
   },
   situations: {
     name: "Situations de partie",
+    short: "Situations",
     question: "Tire-t-il au bon moment quand c’est une main qui bouge la vue ?",
     how: "Un joueur simulé vise comme avec une souris et ne tire jamais : chaque balle vient du bot.",
     who: "Pour un bot qui tire sans viser.",
   },
   aim: {
     name: "Visée",
+    short: "Visée",
     question: "En combien de temps rejoint-il la cible, et reste-t-il dessus ?",
     how: "La cible apparaît loin du réticule : il faut y amener la vue, puis la suivre pendant qu’elle bouge.",
     who: "Pour un bot qui vise, ou pour toi à la souris.",
@@ -30,7 +34,7 @@ export const BENCH_TEXTS: Record<BenchKind, { name: string; question: string; ho
 };
 
 export const SUCCESS_TEXTS: Record<CrossingSuccess, { name: string; help: string }> = {
-  seen: { name: "Vue", help: "Le bot l’a signalée au moins une fois pendant qu’elle était sous le réticule. Il ne tire pas : c’est sa vue seule qui est jugée." },
+  seen: { name: "Vue", help: "Le bot l’a signalée plus souvent à raison, sous le réticule, qu’à tort, à plus d’une largeur de corps. Il ne tire pas : c’est sa vue seule qui est jugée." },
   hit: { name: "Touchée", help: "Au moins une balle l’a touchée, peu importe combien sont parties." },
   oneBullet: { name: "Une seule balle", help: "Une seule balle est partie, et elle l’a touchée." },
 };
@@ -291,35 +295,11 @@ export function presetOf(bench: BenchConfig): Preset | null {
   return (["quick", "full"] as const).find((preset) => sameBench(bench, withPreset(bench, preset))) ?? null;
 }
 
-/** Qui passera l'épreuve, d'après le jeu : tirer sans viser est l'affaire d'un bot, on l'attend ; viser, une personne aussi. */
-export function playerOf(bench: BenchConfig, botConnected: boolean): "bot" | "human" {
-  return bench.kind === "aim" && !botConnected ? "human" : "bot";
-}
-
-export interface Objection {
-  text: string;
-  /** Ce qu'il faut changer aux règles pour la lever, et comment le dire sur un bouton. */
-  fix: { rules: Partial<Rules>; label: string };
-  /** Le jeu refuserait de la lancer. */
-  blocking: boolean;
-}
-
-/** Ce qui gâcherait l'épreuve, dit avant de la lancer plutôt qu'après trois minutes. Les règles ne lient qu'un bot. */
-export function objections(bench: BenchConfig, rules: Rules, player: "bot" | "human"): Objection[] {
-  if (player === "human") return [];
-  const marksOnly = bench.kind === "crossing" && bench.success === "seen";
-  return [
-    !rules.fire && !marksOnly && { text: "Le bot n’a pas le droit de tirer : rien ne pourra réussir.", fix: { rules: { fire: true }, label: "L’autoriser à tirer" }, blocking: true },
-    !rules.look && bench.kind === "aim" && { text: "Le bot n’a pas le droit de tourner la vue : il ne rejoindra aucune cible.", fix: { rules: { look: true }, label: "L’autoriser à viser" }, blocking: true },
-    rules.truth && { text: "Le jeu dit au bot où sont les cibles. Le résultat servira à le mettre au point, il n’entrera pas au classement.", fix: { rules: { truth: false }, label: "Ne plus le lui dire" }, blocking: false },
-    rules.vision !== "native" && { text: "Son image est réduite : il passera l’épreuve avec ce handicap.", fix: { rules: { vision: "native" as const }, label: "Lui rendre l’image intacte" }, blocking: false },
-  ].filter((objection) => objection !== false);
-}
-
 // ------------------------------------------------------------------------------------------------ les résultats
 
+/** Une vitesse limite nulle veut dire qu'aucun passage n'a réussi, pas même au plus lent. */
 export function headlineText({ value, unit }: Headline): string {
-  return unit === "share" ? percent(value) : withUnit(fixed(value, 1), "m/s");
+  return unit === "share" ? percent(value) : value === 0 ? "aucun réussi" : withUnit(fixed(value, 1), "m/s");
 }
 
 /** Ce que compte ce chiffre. La note d'une visée n'est pas une part de réussites : voir `summarizeAim`. */
@@ -338,6 +318,11 @@ export function limitText(limit: Estimate, speeds: CrossingSpeeds): string {
   return limit.value <= speeds.slowest ? `${text} ou moins` : text;
 }
 
+/** Les limites trouvées avec le réticule à cette hauteur, une par distance où quelque chose a réussi. */
+export function limitsAt({ series }: CrossingResult, height: AimHeight): { distance: number; limit: Estimate }[] {
+  return series.flatMap(({ height: own, distance, limit }) => (own === height && limit ? [{ distance, limit }] : []));
+}
+
 /** Une limite trouvée au bout des vitesses essayées n'est qu'une borne ; la note, qui en est la moyenne, aussi. */
 export function headlineBound({ bench, result }: Pick<Run, "bench" | "result">): "au moins" | "au plus" | null {
   if (bench.kind !== "crossing" || bench.speeds.kind !== "limit" || result.kind !== "crossing") return null;
@@ -348,7 +333,16 @@ export function headlineBound({ bench, result }: Pick<Run, "bench" | "result">):
   return over ? "au moins" : "au plus";
 }
 
-export function playerName(player: PlayerSummary): string {
+/** Le grand chiffre d'un résultat, et ce qu'il compte. */
+export function headlineOf(run: Pick<Run, "bench" | "result" | "headline">): { name: string; value: string } {
+  const { result, headline } = run;
+  if (headline.unit === "metresPerSecond" && headline.value === 0 && result.kind === "crossing")
+    return { name: "Passages réussis", value: `0 sur ${result.series.reduce((count, { passes }) => count + passes.length, 0)}` };
+  const bound = headlineBound(run);
+  return { name: `${headlineName(run)}${bound ? `, ${bound}` : ""}`, value: headlineText(headline) };
+}
+
+export function playerName(player: PlayerSummary | RunPlayer): string {
   switch (player.kind) {
     case "human":
       return "Toi, à la souris";

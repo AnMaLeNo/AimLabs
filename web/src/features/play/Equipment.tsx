@@ -1,21 +1,26 @@
 import { useLab, useSection } from "../../api/hooks";
 import { sections } from "../../api/sections";
 import type { AgentInfo, WeaponInfo } from "../../api/types";
-import { plain } from "../../domain/format";
+import { metres, plain } from "../../domain/format";
 import { Picker, type PickerGroup } from "../../ui/Picker";
 
 export function agentGroups(agents: readonly AgentInfo[]): PickerGroup[] {
   return [{ items: agents.map(({ slug, name }) => ({ value: slug, label: name })) }];
 }
 
+/** Les armes à feu, les seules qu'une épreuve accepte : une lame n'atteint aucune de ses cibles. */
+export const firearms = (weapons: readonly WeaponInfo[]) => weapons.filter(({ reach }) => reach === null);
+
 export function weaponGroups(weapons: readonly WeaponInfo[]): PickerGroup[] {
-  const group = (name: string, automatic: boolean) => ({
+  const group = (name: string, of: (weapon: WeaponInfo) => boolean) => ({
     name,
-    items: weapons
-      .filter((weapon) => weapon.automatic === automatic)
-      .map(({ slug, name: label, shotsPerSecond }) => ({ value: slug, label, detail: `${plain(shotsPerSecond, 1)}/s` })),
+    items: weapons.filter(of).map(({ slug, name: label, shotsPerSecond, reach }) => ({ value: slug, label, detail: reach === null ? `${plain(shotsPerSecond, 1)}/s` : metres(reach) })),
   });
-  return [group("Automatiques : elles tirent tant que le bouton est tenu", true), group("Coup par coup", false)];
+  return [
+    group("Automatiques : elles tirent tant que le bouton est tenu", ({ automatic, reach }) => automatic && reach === null),
+    group("Coup par coup", ({ automatic, reach }) => !automatic && reach === null),
+    group("Au contact : jusqu’où elle touche", ({ reach }) => reach !== null),
+  ].filter(({ items }) => items.length > 0);
 }
 
 /** Ce que le joueur a en main. */

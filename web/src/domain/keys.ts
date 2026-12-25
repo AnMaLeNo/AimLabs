@@ -6,20 +6,29 @@ import type { Action, Bindings, ParamSpec } from "../api/types";
  */
 export type Layout = ReadonlyMap<string, string>;
 
-export const ACTIONS: readonly { action: Action; name: string }[] = [
-  { action: "forward", name: "Avancer" },
-  { action: "back", name: "Reculer" },
-  { action: "left", name: "Aller à gauche" },
-  { action: "right", name: "Aller à droite" },
-  { action: "jump", name: "Sauter" },
-  { action: "sprint", name: "Courir" },
-  { action: "fire", name: "Tirer" },
-  { action: "reload", name: "Recharger" },
-  { action: "inspect", name: "Inspecter l’arme" },
-  { action: "resetTargets", name: "Remettre les cibles debout" },
-  { action: "assistToggle", name: "Armer ou désarmer le bot" },
-  { action: "assistHold", name: "L’armer tant qu’on la tient" },
+/** `original` : la touche que le jeu lui donne tant qu'on n'en a pas choisi une autre (`Bindings::default` dans `core`). */
+export const ACTIONS: readonly { action: Action; name: string; original: string }[] = [
+  { action: "forward", name: "Avancer", original: "KeyW" },
+  { action: "back", name: "Reculer", original: "KeyS" },
+  { action: "left", name: "Aller à gauche", original: "KeyA" },
+  { action: "right", name: "Aller à droite", original: "KeyD" },
+  { action: "jump", name: "Sauter", original: "Space" },
+  { action: "sprint", name: "Courir", original: "ShiftLeft" },
+  { action: "fire", name: "Tirer", original: "MouseLeft" },
+  { action: "reload", name: "Recharger", original: "KeyR" },
+  { action: "inspect", name: "Inspecter l’arme", original: "KeyF" },
+  { action: "resetTargets", name: "Revenir au départ, cibles relevées", original: "KeyT" },
+  { action: "assistToggle", name: "Armer ou désarmer le bot", original: "CapsLock" },
+  { action: "assistHold", name: "L’armer tant qu’on la tient", original: "AltLeft" },
 ];
+
+export function originalBindings(): Bindings {
+  return Object.fromEntries(ACTIONS.map(({ action, original }) => [action, [original]]));
+}
+
+export function isOriginal(bindings: Bindings): boolean {
+  return ACTIONS.every(({ action, original }) => bindings[action]?.join() === original);
+}
 
 const MOUSE_BUTTONS = ["MouseLeft", "MouseMiddle", "MouseRight", "MouseBack", "MouseForward"] as const;
 

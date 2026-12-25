@@ -1,9 +1,10 @@
+import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
 import { useChooseReference, useDeleteSession, useReference, useSection, useSession, useSessions } from "../../api/hooks";
 import { sections } from "../../api/sections";
 import type { BehaviorReport, SessionSummary, Stage } from "../../api/types";
-import { sessionPlayer, SOLID_REFERENCE, verdict } from "../../domain/behavior";
+import { lacksManner, lacksReactions, sessionPlayer, SOLID_REFERENCE, verdict } from "../../domain/behavior";
 import { duration, fixed, plural, when } from "../../domain/format";
 import { toggled } from "../../domain/stats";
 import { buttonClass, ConfirmButton } from "../../ui/Button";
@@ -19,9 +20,11 @@ import { MeasureTable } from "./MeasureTable";
 export function BehaviorPage() {
   const { id } = useParams();
   const { data: sessions, error } = useSessions();
+  const [first, setFirst] = useState<string | null>(null);
   if (error)
     return (
       <div className="p-6 max-sm:p-4">
+        <h1 className="sr-only">Comportement</h1>
         <Empty title="Les parties ne se lisent pas">
           <p>{error.message}</p>
         </Empty>
@@ -29,8 +32,11 @@ export function BehaviorPage() {
     );
   if (!sessions) return null;
   if (sessions.length === 0) return <NoSessions />;
-  // Sur un grand écran, la partie la plus récente s'ouvre d'elle-même ; sur un téléphone, on choisit d'abord.
-  const shown = id ?? sessions[0]?.id;
+  // Sur un grand écran, la dernière partie finie s'ouvre d'elle-même, et une nouvelle ne prend pas sa place pendant qu'on
+  // la lit ; sur un téléphone, on choisit d'abord.
+  const opened = (sessions.find((session) => session.id === first) ?? sessions.find(({ ongoing }) => !ongoing) ?? sessions[0])?.id;
+  if (opened !== undefined && opened !== first) setFirst(opened);
+  const shown = id ?? opened;
   return (
     <div className="grid gap-px bg-line md:min-h-full md:grid-cols-[22rem_minmax(0,1fr)]">
       <h1 className="sr-only">Comportement</h1>
@@ -56,6 +62,7 @@ function Recording() {
 function NoSessions() {
   return (
     <div className="max-w-[36rem] space-y-6 p-6 max-sm:p-4">
+      <h1 className="sr-only">Comportement</h1>
       <Empty title="Aucune partie enregistrée">
         <p>Une partie enregistrée dit si l’on a joué comme une personne ou comme un programme : la vitesse des réactions, le rythme des clics, la façon d’arriver sur la cible.</p>
         <p>Joue quelques minutes dans l’arène, sans bot, pour faire une première référence ; puis avec ton bot, pour comparer.</p>
@@ -92,10 +99,10 @@ function Sessions({ sessions, shown, chosen: open }: { sessions: readonly Sessio
         </div>
       </div>
       <ul>
-        {sessions.map(({ id, startedAt, seconds, stage, weapon, bot, score, inReference: chosen }) => (
+        {sessions.map(({ id, startedAt, seconds, stage, weapon, bot, score, inReference: chosen, ongoing }) => (
           <li key={id} className={cx("grid grid-cols-[minmax(0,1fr)_auto] items-center border-b border-line", id === shown ? (open ? "bg-sky" : "md:bg-sky") : "hover:bg-press")}>
             <Link to={`/comportement/${id}`} aria-current={id === shown ? "true" : undefined} className="grid min-w-0 grid-cols-[2.9rem_minmax(0,1fr)] items-center gap-3 py-2 pl-4 focus-visible:outline-offset-[-2px]">
-              <span className="figure text-right text-xl">{score === null ? <span className="text-ink-3">–</span> : fixed(score, 0)}</span>
+              <span className="figure text-right text-xl">{score === null ? <span className={id === shown ? "text-sky-ink" : "text-ink-3"}>–</span> : fixed(score, 0)}</span>
               <span className="min-w-0">
                 <span className="block truncate font-[560]">{sessionPlayer({ bot })}</span>
                 <span className={cx("block truncate text-xs", id === shown ? "text-sky-ink" : "text-ink-2")}>
@@ -103,7 +110,12 @@ function Sessions({ sessions, shown, chosen: open }: { sessions: readonly Sessio
                 </span>
               </span>
             </Link>
-            {bot === null ? (
+            {ongoing ? (
+              <span className="flex items-center gap-1.5 px-4 text-xs whitespace-nowrap">
+                <span aria-hidden="true" className="size-2 rounded-full bg-kill" />
+                en cours
+              </span>
+            ) : bot === null ? (
               <label className="flex cursor-pointer flex-col items-center gap-0.5 self-stretch px-4 py-2 text-xs">
                 <input
                   type="checkbox"
@@ -139,27 +151,27 @@ function Report({ id }: { id: string }) {
       </div>
     );
   if (!report) return null;
-  const { session, reactions, measures, likeness } = report;
+  const { reactions, measures, likeness } = report;
+  const noReactions = lacksReactions(report);
+  const noManner = lacksManner(report);
   return (
     <article className="px-6 pb-10 max-sm:px-4">
       <Verdict report={report} />
       <section aria-labelledby="reactions" className="mt-6">
         <SectionHead id="reactions" title="La vitesse des réactions" score={reactions.score} />
         <p className="mb-3 max-w-[46rem] text-sm text-ink-2">
-          {reactions.appearances === 0
-            ? "La cible était toujours visible : il n’y a pas de réaction à mesurer. Dans l’arène, elle apparaît sans prévenir."
-            : `${plural(reactions.appearances, "apparition")}, ${plural(reactions.hit, "touchée")}${reactions.prefired > 0 ? `, dont ${reactions.prefired} par un tir commencé avant, qui ne comptent pas` : ""}.${reactions.score === null ? " Trop peu pour en tirer une note." : ""}`}
+          {reactions.appearances > 0 &&
+            `${plural(reactions.appearances, "apparition")}, ${plural(reactions.hit, "touchée")}${reactions.prefired > 0 ? `, dont ${reactions.prefired} par un tir commencé avant, qui ne comptent pas` : ""}. `}
+          {noReactions && `Pas de note : ${noReactions}.`}
         </p>
         {reactions.delaysMs.length > 0 && <DelayHistogram reactions={reactions} />}
       </section>
       <section aria-labelledby="manner" className="mt-6">
         <SectionHead id="manner" title="La façon de tirer" score={likeness} />
         <p className="mb-3 max-w-[46rem] text-sm text-ink-2">
-          {likeness === null
-            ? "Pas de note : il n’y a pas de référence humaine, ou pas assez d’appuis dans cette partie."
-            : "Onze mesures, chacune à sa place par rapport à ce que donnent les parties de la référence."}
+          {noManner ? `Pas de note : ${noManner}.` : "Onze mesures, chacune à sa place par rapport à ce que donnent les parties de la référence."}
         </p>
-        {session.shots > 0 && <MeasureTable measures={measures} />}
+        {measures.some(({ value }) => value !== null) && <MeasureTable measures={measures} />}
       </section>
     </article>
   );
@@ -185,7 +197,7 @@ function Verdict({ report: { session } }: { report: BehaviorReport }) {
   const navigate = useNavigate();
   const remove = useDeleteSession();
   const names = useBenchNames();
-  const { id, startedAt, seconds, stage, weapon, shots, hits, score } = session;
+  const { id, startedAt, seconds, stage, weapon, shots, hits, score, ongoing, inReference } = session;
   return (
     <header className="border-b border-line pt-5 pb-5">
       <Link to="/comportement" className="mb-1 inline-flex items-center gap-1 text-sm text-ink-2 hover:text-ink max-sm:min-h-11 md:hidden">
@@ -200,6 +212,7 @@ function Verdict({ report: { session } }: { report: BehaviorReport }) {
         )}
         <div className="min-w-0 flex-1">
           <h2 className="text-xl font-[660] [font-stretch:84%]">{verdict(score)}</h2>
+          {score === null && <p className="mb-1">Une des deux notes ci-dessous suffirait, et chacune dit ce qui lui manque.</p>}
           <p className="text-sm text-ink-2">
             {sessionPlayer(session)}, {when(startedAt)}, {duration(seconds)}, {STAGES[stage]}, {names.weapon(weapon)}. {plural(shots, "tir")}, {plural(hits, "touche")}.
           </p>
@@ -213,10 +226,14 @@ function Verdict({ report: { session } }: { report: BehaviorReport }) {
             </div>
           )}
         </div>
-        <ConfirmButton look="quiet" small icon="trash" confirm="Supprimer pour de bon ?" onConfirm={() => remove.mutate(id, { onSuccess: () => navigate("/comportement") })}>
-          Supprimer
-        </ConfirmButton>
+        {inReference && <p className="max-w-[15rem] text-right text-sm text-ink-3 max-sm:max-w-none max-sm:text-left">Décoche-la de la référence humaine si tu veux la supprimer.</p>}
+        {!ongoing && !inReference && (
+          <ConfirmButton look="quiet" small icon="trash" confirm="Supprimer pour de bon ?" onConfirm={() => remove.mutate(id, { onSuccess: () => navigate("/comportement") })}>
+            Supprimer
+          </ConfirmButton>
+        )}
       </div>
+      {ongoing && <Notice className="mt-3">Cette partie s’enregistre encore : tout ce qui est écrit ici change à mesure qu’on joue.</Notice>}
       {remove.error && <Notice error>{remove.error.message}</Notice>}
     </header>
   );

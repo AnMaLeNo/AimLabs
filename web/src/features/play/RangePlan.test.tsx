@@ -48,7 +48,7 @@ it("ne mène jamais la cible hors de ce que le stand propose", () => {
 it("pendant une épreuve, montre le passage qu'elle joue et ne se laisse plus tirer", () => {
   const { say, sent, target } = open();
   const step = { kind: "crossing", height: "chest", distance: 20, speed: 12 } as const;
-  act(() => say({ ...GAME, bench: { bench: DEFAULTS.crossing, progress: 0, remainingSeconds: 60, step, done: 0, succeeded: 0 } }));
+  act(() => say({ ...GAME, bench: { bench: DEFAULTS.crossing, player: "bot", progress: 0, remainingSeconds: 60, step, done: 0, succeeded: 0 } }));
   expect(target).toHaveAttribute("aria-valuenow", "20");
   expect(target).toHaveAttribute("aria-disabled", "true");
   expect(sent).not.toHaveBeenCalled();

@@ -18,10 +18,12 @@ export const LAB: LabInfo = {
     { slug: "reyna", name: "Reyna" },
   ],
   weapons: [
-    { slug: "vandal", name: "Vandal", automatic: true, shotsPerSecond: 9.75 },
-    { slug: "operator", name: "Operator", automatic: false, shotsPerSecond: 0.6 },
+    { slug: "vandal", name: "Vandal", automatic: true, shotsPerSecond: 9.75, reach: null },
+    { slug: "operator", name: "Operator", automatic: false, shotsPerSecond: 0.6, reach: null },
+    { slug: "melee", name: "Melee", automatic: true, shotsPerSecond: 2, reach: 1.4 },
   ],
   dataDir: "/data",
+  botsDir: "/aimlabs/bots",
   remoteUrls: [],
 };
 
@@ -62,6 +64,7 @@ export const GAME: GameSnapshot = {
   place: { x: 0, z: 0, yaw: 0 },
   view: [1920, 1080],
   verticalFov: 75,
+  keyboard: {},
   gpu: "",
   fps: 400,
   resting: false,
@@ -78,8 +81,11 @@ export function run(change: Partial<RunSummary> = {}): RunSummary {
     id: "a",
     startedAt: 1_000_000,
     seconds: 200,
-    player: { kind: "bot", name: "Tireur", version: "0.3.0", remote: false },
+    player: { kind: "bot", name: "Tireur", version: "0.3.0", changed: [], remote: false },
     rules: GAME.settings.rules,
+    view: [1920, 1080],
+    gpu: "RTX 3080",
+    fps: 400,
     bench: DEFAULTS.crossing,
     headline: { value: 40, unit: "metresPerSecond" },
     interrupted: null,
@@ -88,7 +94,7 @@ export function run(change: Partial<RunSummary> = {}): RunSummary {
 }
 
 export function session(change: Partial<SessionSummary> = {}): SessionSummary {
-  return { id: "p", startedAt: 1_000_000, seconds: 300, stage: "arena", weapon: "vandal", bot: null, shots: 40, hits: 30, score: 90, inReference: false, ...change };
+  return { id: "p", startedAt: 1_000_000, seconds: 300, stage: "arena", weapon: "vandal", bot: null, shots: 40, hits: 30, score: 90, inReference: false, ongoing: false, ...change };
 }
 
 /** Un WebSocket que le test ouvre, coupe et fait parler lui-même. */
@@ -133,7 +139,7 @@ export function show(page: ReactNode, live: Live, path = "/") {
   return render(
     <QueryClientProvider client={queries}>
       <LiveContext value={live}>
-        <MemoryRouter initialEntries={[path]}>{page}</MemoryRouter>
+        <MemoryRouter initialEntries={[path]} useTransitions={false}>{page}</MemoryRouter>
       </LiveContext>
     </QueryClientProvider>,
   );

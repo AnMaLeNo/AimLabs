@@ -2,9 +2,11 @@ import { Link, useNavigate, useParams } from "react-router";
 
 import { useDeleteRun, useRun, useRuns } from "../../api/hooks";
 import type { Run, RunSummary } from "../../api/types";
-import { BENCH_TEXTS, benchKey, counts, headlineBound, headlineName, headlineText, playerName } from "../../domain/bench";
+import { BENCH_TEXTS, benchKey, counts, headlineOf, headlineText, playerName } from "../../domain/bench";
 import { duration, plural, when } from "../../domain/format";
+import { silence } from "../../domain/obstacles";
 import { sightOf } from "../../domain/plan";
+import { unlike, whyStopped } from "../../domain/ranking";
 import { buttonClass, ConfirmButton } from "../../ui/Button";
 import { Icon } from "../../ui/icons";
 import { Empty, Notice } from "../../ui/Notice";
@@ -19,6 +21,7 @@ export function RunPage() {
   if (error)
     return (
       <div className="p-6 max-sm:p-4">
+        <h1 className="sr-only">Résultat</h1>
         <Empty title="Ce résultat ne s’ouvre pas" action={<Link className={buttonClass()} to="/resultats">Tous les résultats</Link>}>
           <p>{error.message}</p>
         </Empty>
@@ -37,7 +40,8 @@ function RunSheet({ run }: { run: Run }) {
         <div className="min-w-0">
           <ResultView run={run} />
         </div>
-        <aside className="grid content-start gap-6 sm:max-lg:grid-cols-3">
+        {/* Une colonne qui grandirait avec son contenu sortirait de la page. */}
+        <aside className="grid grid-cols-[minmax(0,1fr)] content-start gap-6 sm:max-lg:grid-cols-[repeat(3,minmax(0,1fr))]">
           <Neighbours run={run} />
           <FieldList title="L’épreuve" fields={fields.bench} />
           <FieldList title="Le bot" fields={fields.params} />
@@ -59,8 +63,8 @@ function ResultView({ run: { bench, result, conditions } }: { run: Run }) {
 function Header({ run }: { run: Run }) {
   const navigate = useNavigate();
   const remove = useDeleteRun();
-  const { player, bench, startedAt, seconds, headline } = run;
-  const bound = headlineBound(run);
+  const { player, bench, startedAt, seconds } = run;
+  const headline = headlineOf(run);
   return (
     <header className="flex flex-wrap items-end gap-x-8 gap-y-3 border-b border-line pt-4 pb-4">
       <div className="min-w-0 flex-1 basis-[20rem]">
@@ -76,14 +80,11 @@ function Header({ run }: { run: Run }) {
         </p>
       </div>
       <div>
-        <p className="text-xs text-ink-2">
-          {headlineName(run)}
-          {bound && `, ${bound}`}
-        </p>
-        <p className="figure text-3xl">{headlineText(headline)}</p>
+        <p className="text-xs text-ink-2">{headline.name}</p>
+        <p className="figure text-3xl">{headline.value}</p>
       </div>
       <div className="flex flex-wrap gap-2">
-        <Link className={buttonClass()} to="/epreuves" state={{ bench }}>
+        <Link className={buttonClass()} to="/epreuves" state={{ bench, player: player.kind }}>
           Repasser cette épreuve
         </Link>
         <ConfirmButton look="quiet" icon="trash" confirm="Supprimer pour de bon ?" onConfirm={() => remove.mutate(run.id, { onSuccess: () => navigate("/resultats") })}>
@@ -95,11 +96,13 @@ function Header({ run }: { run: Run }) {
   );
 }
 
-/** Ce qui empêche ce résultat de se comparer aux autres. */
+/** Ce qu'il faut savoir avant de lire ce résultat : ce qui l'a gâché, ou l'empêche de se comparer aux autres. */
 function Reservations({ run }: { run: Run }) {
+  const silent = silence(run);
   return (
     <div className="space-y-2 empty:hidden *:mt-3">
-      {run.interrupted && <Notice>L’épreuve a été arrêtée avant la fin. Ce qui suit est partiel et n’entre pas au classement.</Notice>}
+      {silent && <Notice>{silent}</Notice>}
+      {run.interrupted && <Notice>{whyStopped(run.interrupted)} Ce qui suit est partiel et n’entre pas au classement.</Notice>}
       {run.conditions.rules.truth && run.player.kind === "bot" && (
         <Notice>Le jeu disait au bot où étaient les cibles. Ce résultat sert à le mettre au point : il ne dit pas ce qu’il vaut et n’entre pas au classement.</Notice>
       )}
@@ -107,7 +110,7 @@ function Reservations({ run }: { run: Run }) {
   );
 }
 
-/** Les résultats auxquels celui-ci se compare : les mêmes réglages, exactement. */
+/** Les résultats de la même épreuve, réglée exactement pareil. */
 function Neighbours({ run }: { run: Run }) {
   const { data: runs } = useRuns();
   if (!runs) return null;
@@ -118,22 +121,22 @@ function Neighbours({ run }: { run: Run }) {
   const previous = others.filter((other) => other.startedAt < run.startedAt && playerName(other.player) === playerName(run.player)).sort((a, b) => b.startedAt - a.startedAt)[0];
   const best = others.find(({ id }) => id !== previous?.id);
   const ceiling = same.find(({ player, id }) => player.kind === "oracle" && id !== run.id);
+  const own = runs.find(({ id }) => id === run.id);
+  const detail = (other: RunSummary) => [other.player.kind === "bot" && other.player.version, ...(own ? unlike(other, own) : [])].filter(Boolean).join(", ");
   return (
     <section>
-      <h2 className="mb-1 text-base">Avec les mêmes réglages</h2>
+      <h2 className="mb-1 text-base">À la même épreuve</h2>
       <p className="text-sm text-ink-2">
         {others.length === 0 ? "Aucun autre résultat pour l’instant : rien à quoi le comparer." : rank > 0 ? `${rank === 1 ? "Le meilleur" : `${rank}e`} sur ${ranked.length}.` : `${plural(others.length, "autre résultat", "autres résultats")}.`}
       </p>
       <ul className="mt-1.5 space-y-1.5">
-        {previous && <Against run={run} other={previous} name={`Le précédent de ${playerName(run.player)}`} detail={version(previous)} />}
-        {best && <Against run={run} other={best} name={rank === 1 ? "Le suivant" : "Le meilleur"} detail={`${playerName(best.player)} ${version(best)}`.trim()} />}
+        {previous && <Against run={run} other={previous} name={`Le précédent de ${playerName(run.player)}`} detail={detail(previous)} />}
+        {best && <Against run={run} other={best} name={rank === 1 ? "Le suivant" : "Le meilleur"} detail={[playerName(best.player), detail(best)].filter(Boolean).join(" ")} />}
         {ceiling && <Against run={run} other={ceiling} name="Le plafond" detail="" />}
       </ul>
     </section>
   );
 }
-
-const version = ({ player }: RunSummary) => (player.kind === "bot" ? player.version : "");
 
 function Against({ run, other, name, detail }: { run: Run; other: RunSummary; name: string; detail: string }) {
   return (
@@ -141,7 +144,7 @@ function Against({ run, other, name, detail }: { run: Run; other: RunSummary; na
       <Link to={`/resultats/comparer?ids=${run.id},${other.id}`} className="group flex items-baseline justify-between gap-2 rounded-sm border border-line-strong px-2.5 py-1.5 text-sm hover:bg-press">
         <span className="min-w-0">
           <span className="block font-[540]">{name}</span>
-          <span className="block truncate text-xs text-ink-2">{[detail, when(other.startedAt)].filter(Boolean).join(", ")}</span>
+          <span className="line-clamp-3 text-xs text-ink-2">{[detail, when(other.startedAt)].filter(Boolean).join(", ")}</span>
         </span>
         <span className="tabular text-right font-[600] whitespace-nowrap">{headlineText(other.headline)}</span>
       </Link>

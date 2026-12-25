@@ -33,6 +33,9 @@ export function useVision(canvas: RefObject<HTMLCanvasElement | null>, active: b
         const picture = await createImageBitmap(new Blob([frame.jpeg], { type: "image/jpeg" }));
         if (!closed && canvas.current) paint(canvas.current, picture, frame.meta);
         picture.close();
+      } catch {
+        // Illisible, ou la page s'en va pendant qu'on la décode : la suivante arrive déjà.
+        return;
       } finally {
         drawing = false;
       }

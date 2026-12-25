@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
 import { WebSocket, WebSocketServer } from "ws";
 
-import type { BenchConfig, GameCommand, LiveMessage, ReferenceChoice, TrainingRequest } from "../src/api/types.ts";
+import type { BenchConfig, GameCommand, LiveMessage, NewBot, ReferenceChoice, TrainingRequest } from "../src/api/types.ts";
 import { FakeLab, Refused, type Scenario, SCENARIOS } from "./lab.ts";
 import { drawVision } from "./vision.ts";
 
@@ -71,6 +71,8 @@ export function fakeLab(): Plugin {
         response.end();
       });
       server.middlewares.use("/api", (request, response) => {
+        // Un labo arrêté ne répond pas une erreur : il ne répond pas.
+        if (lab.scenario === "coupe" && !request.url?.startsWith("/faux")) return void request.socket.destroy();
         void answer(lab, request, (scenario) => {
           if (scenario === "coupe") for (const socket of [...live.keys(), ...vision]) socket.terminate();
         })
@@ -99,18 +101,19 @@ async function answer(lab: FakeLab, request: IncomingMessage, changed: (scenario
     changed(scenario);
     return undefined;
   }
-  if (lab.scenario === "coupe") throw new Refused("Le faux labo fait le mort.", 503);
   if (lab.scenario === "code") throw new Refused("Il faut le code affiché par le jeu.", 401);
 
   switch (`${method} /${first}`) {
     case "GET /lab":
       return lab.info(isEmbedded(request));
+    case "POST /lab":
+      return lab.renewCode();
     case "POST /game":
       return lab.command(body as GameCommand);
     case "POST /bench":
       return lab.plan(body as BenchConfig);
     case "POST /bots":
-      return second === "stop" ? lab.stop() : lab.start(second);
+      return second === "" ? lab.create((body as NewBot).name) : second === "stop" ? lab.stop() : lab.start(second);
     case "GET /runs":
       return second ? lab.run(second) : lab.runs();
     case "DELETE /runs":

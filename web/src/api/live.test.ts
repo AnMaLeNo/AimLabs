@@ -58,6 +58,27 @@ describe("la connexion", () => {
 });
 
 describe("le direct", () => {
+  it("garde les avis jusqu'à ce qu'on les ferme, même le même texte deux fois", () => {
+    const { live } = fakeLive();
+    const texts = () => live.getState().notices.map(({ text }) => text);
+    for (const text of ["plein", "abîmé", "plein"]) live.receive({ kind: "notice", text });
+    expect(texts()).toEqual(["plein", "abîmé", "plein"]);
+    live.dismiss(live.getState().notices[0]?.id ?? -1);
+    expect(texts()).toEqual(["abîmé", "plein"]);
+  });
+
+  it("suit le journal de l'entraînement à part de celui du bot", () => {
+    const { live } = fakeLive();
+    const line = (text: string) => ({ from: "output" as const, text });
+    live.receive({ kind: "botLog", reset: true, lines: [line("bot")] });
+    live.receive({ kind: "trainingLog", reset: true, lines: [line("un")] });
+    live.receive({ kind: "trainingLog", reset: false, lines: [line("deux")] });
+    expect(live.getState().trainingLog.map(({ text }) => text)).toEqual(["un", "deux"]);
+    live.receive({ kind: "trainingLog", reset: true, lines: [line("neuf")] });
+    expect(live.getState().trainingLog.map(({ text }) => text)).toEqual(["neuf"]);
+    expect(live.getState().log.map(({ text }) => text)).toEqual(["bot"]);
+  });
+
   it("ne change que ce qui a changé : le reste garde ses objets", () => {
     const { live, say } = fakeLive();
     say(GAME);
@@ -114,7 +135,7 @@ describe("le direct", () => {
     const { live, say } = fakeLive();
     const step = (speed: number) => ({ kind: "crossing", height: "chest", distance: 10, speed }) as const;
     const bench = (done: number, succeeded: number, speed: number): GameSnapshot => {
-      const running: BenchSnapshot = { bench: DEFAULTS.crossing, progress: 0, remainingSeconds: null, step: step(speed), done, succeeded };
+      const running: BenchSnapshot = { bench: DEFAULTS.crossing, player: "bot", progress: 0, remainingSeconds: null, step: step(speed), done, succeeded };
       return { ...GAME, bench: running };
     };
     say(GAME);
@@ -136,7 +157,7 @@ describe("le direct", () => {
     const { live, say } = fakeLive();
     const bench = (done: number, succeeded: number): GameSnapshot => ({
       ...GAME,
-      bench: { bench: DEFAULTS.crossing, progress: 0, remainingSeconds: null, step: { kind: "crossing", height: "chest", distance: 10, speed: 3 }, done, succeeded },
+      bench: { bench: DEFAULTS.crossing, player: "bot", progress: 0, remainingSeconds: null, step: { kind: "crossing", height: "chest", distance: 10, speed: 3 }, done, succeeded },
     });
     live.start();
     say(bench(0, 0));
@@ -177,6 +198,27 @@ describe("un réglage demandé au jeu", () => {
     expect(distance(live)).toBe(10);
     expect(live.getState().refusals).toEqual({ range: "Une épreuve est en cours." });
     live.change(sections.range, farther);
+    expect(live.getState().refusals).toEqual({});
+  });
+
+  it("oublie un refus quand ce qui l'a causé est passé : la coupure, ou l'épreuve", async () => {
+    const { live, say, sockets } = fakeLive(() => Promise.reject(new RequestError("Le labo ne répond pas.", null)));
+    const refused = async () => {
+      live.change(sections.range, farther);
+      await settle();
+      expect(live.getState().refusals).toHaveProperty("range");
+    };
+    live.start();
+    say(GAME);
+    await refused();
+    sockets[0]?.onclose?.();
+    live.start();
+    say(GAME);
+    expect(live.getState().refusals).toEqual({});
+
+    say({ ...GAME, bench: { bench: DEFAULTS.crossing, player: "bot", progress: 0, remainingSeconds: null, step: { kind: "settling" }, done: 0, succeeded: 0 } });
+    await refused();
+    say(GAME);
     expect(live.getState().refusals).toEqual({});
   });
 

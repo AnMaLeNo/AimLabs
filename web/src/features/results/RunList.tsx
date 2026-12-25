@@ -1,14 +1,12 @@
 import { Link } from "react-router";
 
 import type { RunSummary } from "../../api/types";
-import { type BenchKind, describeBench, headlineText, playerName } from "../../domain/bench";
+import { BENCH_TEXTS, describeBench, headlineText, playerName } from "../../domain/bench";
 import { when } from "../../domain/format";
 import { MOST_COMPARED, remarksOf } from "../../domain/ranking";
 import { toggled } from "../../domain/stats";
 import { cx } from "../../ui/classes";
 import { useBenchNames } from "./facts";
-
-export const SHORT_NAMES: Record<BenchKind, string> = { crossing: "Traversée", situations: "Situations", aim: "Visée" };
 
 interface RunListProps {
   runs: readonly RunSummary[];
@@ -48,7 +46,7 @@ export function RunList({ runs, choice }: RunListProps) {
                 {player.kind === "bot" && <span className="font-[440] text-ink-2"> {player.version}</span>}
               </span>
               <span className="truncate text-sm text-ink-2 max-md:order-5 max-md:col-span-2">
-                <span className="text-ink">{SHORT_NAMES[bench.kind]}</span>, {describeBench(bench, names)}
+                <span className="text-ink">{BENCH_TEXTS[bench.kind].short}</span>, {describeBench(bench, names)}
               </span>
               <span className="text-right text-sm text-ink-3 max-md:order-4">{remarksOf(run).join(", ")}</span>
               <span className="tabular text-right text-lg font-[600] whitespace-nowrap max-md:order-2">{headlineText(headline)}</span>

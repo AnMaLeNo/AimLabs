@@ -38,8 +38,8 @@ function NoGame() {
     <div className="space-y-9 p-6 max-sm:p-4">
       <h1 className="sr-only">Partie</h1>
       <Empty title="Aucun jeu ouvert">
-        <p>Lance AimLabs : le terrain, l’image du bot et ses réglages apparaîtront ici d’eux-mêmes. En attendant, tout ce qui a été gardé reste lisible.</p>
-        <CopyText name="la commande" text="aimlabs" />
+        <p>Lance AimLabs depuis son dossier : le terrain, l’image du bot et ses réglages apparaîtront ici d’eux-mêmes. En attendant, tout ce qui a été gardé reste lisible.</p>
+        <CopyText name="la commande" text="cargo run --release" />
       </Empty>
       {runs && runs.length > 0 && (
         <section aria-labelledby="latest">

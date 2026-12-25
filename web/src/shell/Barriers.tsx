@@ -10,8 +10,9 @@ export function Unreachable() {
   return (
     <div className="p-6 max-sm:p-4">
       <Empty title="Le labo ne répond pas">
-        <p>AimLabs n’est peut-être pas lancé, ou plus à cette adresse. Lance le jeu, ou le labo seul pour relire ce qui est gardé :</p>
-        <CopyText name="la commande" text="aimlabs lab" />
+        <p>AimLabs n’est peut-être pas lancé, ou plus à cette adresse. Dans son dossier, lance le jeu, ou le labo seul pour relire ce qui est gardé :</p>
+        <CopyText name="la commande qui lance le jeu" text="cargo run --release" />
+        <CopyText name="la commande qui lance le labo" text="cargo run --release -- lab" />
         <p>La page se connectera toute seule dès qu’il répondra.</p>
       </Empty>
     </div>
@@ -29,7 +30,7 @@ export function Locked({ reason }: { reason: string }) {
   return (
     <form onSubmit={submit} className="max-w-[26rem] p-6 max-sm:p-4">
       <h1 className="text-lg">Un code protège cette interface</h1>
-      <p className="mt-1.5 text-ink-2">{reason} Il est aussi dans l’adresse que donne la page Réglages, sur la machine du jeu.</p>
+      <p className="mt-1.5 text-ink-2">{reason}</p>
       <label htmlFor={id} className="mt-4 mb-0.5 block text-xs text-ink-2">
         Code
       </label>
