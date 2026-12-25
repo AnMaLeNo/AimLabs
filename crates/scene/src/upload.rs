@@ -1,0 +1,134 @@
+//! L'envoi des modèles à la carte graphique pendant que le jeu dessine.
+
+use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+use std::sync::{Mutex, PoisonError};
+
+use bytemuck::NoUninit;
+use wgpu::{BufferUsages, Extent3d, TextureDimension, TextureFormat, TextureUsages};
+
+use crate::gpu::Gpu;
+use crate::model::texture::Texture;
+
+/// Ce qui part d'un coup, en octets. La carte graphique le copie en moins d'un demi-millième de seconde : c'est ce qu'une
+/// image du jeu peut attendre au plus.
+const CHUNK: usize = 4 << 20;
+
+/// Envoie de grosses données morceau par morceau, un seul en route à la fois. D'un bloc, elles retiendraient l'image que le
+/// jeu dessine en même temps.
+#[derive(Debug)]
+pub(crate) struct Uploader {
+    gpu: Gpu,
+    ferry: Mutex<Ferry>,
+}
+
+/// Le tampon qui fait la navette. Entre deux envois, on peut y écrire.
+#[derive(Debug)]
+struct Ferry {
+    buffer: wgpu::Buffer,
+    done: SyncSender<()>,
+    ready: Receiver<()>,
+}
+
+impl Uploader {
+    pub fn new(gpu: &Gpu) -> Self {
+        let (done, ready) = sync_channel(1);
+        let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("navette"),
+            size: CHUNK as u64,
+            usage: BufferUsages::COPY_SRC | BufferUsages::MAP_WRITE,
+            mapped_at_creation: true,
+        });
+        Self { gpu: gpu.clone(), ferry: Mutex::new(Ferry { buffer, done, ready }) }
+    }
+
+    pub fn gpu(&self) -> &Gpu {
+        &self.gpu
+    }
+
+    /// Un tampon rempli de ces valeurs une fois pour toutes.
+    pub fn buffer<T: NoUninit>(&self, label: &str, usage: BufferUsages, content: &[T]) -> wgpu::Buffer {
+        let bytes: &[u8] = bytemuck::cast_slice(content);
+        let target = self.gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some(label),
+            size: bytes.len() as u64,
+            usage: usage | BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        for (offset, chunk) in (0..).step_by(CHUNK).zip(bytes.chunks(CHUNK)) {
+            self.send(chunk, |encoder, ferry| {
+                encoder.copy_buffer_to_buffer(ferry, 0, &target, offset, chunk.len() as u64);
+            });
+        }
+        target
+    }
+
+    pub fn texture(&self, texture: &Texture) -> wgpu::TextureView {
+        let size = Extent3d { width: texture.width, height: texture.height, depth_or_array_layers: 1 };
+        let target = self.gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("matière"),
+            size,
+            mip_level_count: texture.levels.len() as u32,
+            sample_count: 1,
+            dimension: TextureDimension::D2,
+            format: if texture.srgb { TextureFormat::Rgba8UnormSrgb } else { TextureFormat::Rgba8Unorm },
+            usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        for (mip_level, pixels) in (0..).zip(&texture.levels) {
+            let Extent3d { width, .. } = size.mip_level_size(mip_level, TextureDimension::D2);
+            let line = width as usize * 4;
+            // Chaque ligne d'une copie commence à un multiple de 256 octets.
+            let row = line.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as usize);
+            let most = CHUNK / row;
+            for (y, lines) in (0..).step_by(most).zip(pixels.chunks(most * line)) {
+                let mut padded = Vec::new();
+                let mut content = lines;
+                if row != line {
+                    for line in lines.chunks(line) {
+                        padded.extend_from_slice(line);
+                        padded.resize(padded.len().next_multiple_of(row), 0);
+                    }
+                    content = &padded;
+                }
+                self.send(content, |encoder, buffer| {
+                    let layout = wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(row as u32),
+                        rows_per_image: None,
+                    };
+                    let place = wgpu::TexelCopyTextureInfo {
+                        mip_level,
+                        origin: wgpu::Origin3d { x: 0, y, z: 0 },
+                        ..target.as_image_copy()
+                    };
+                    let extent = Extent3d { width, height: (lines.len() / line) as u32, depth_or_array_layers: 1 };
+                    encoder.copy_buffer_to_texture(wgpu::TexelCopyBufferInfo { buffer, layout }, place, extent);
+                });
+            }
+        }
+        target.create_view(&Default::default())
+    }
+
+    /// Un voyage : écrit `content` dans la navette, la vide par `copy`, et attend qu'elle soit revenue.
+    fn send(&self, content: &[u8], copy: impl FnOnce(&mut wgpu::CommandEncoder, &wgpu::Buffer)) {
+        // Un fil qui se serait arrêté en la tenant n'aurait rien laissé d'à moitié fait : elle se remplit de zéro.
+        let ferry = self.ferry.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Ok(mut space) = ferry.buffer.slice(..content.len() as u64).get_mapped_range_mut() {
+            space.copy_from_slice(content);
+        }
+        ferry.buffer.unmap();
+        let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
+        copy(&mut encoder, &ferry.buffer);
+        let submission = self.gpu.queue.submit([encoder.finish()]);
+        let done = ferry.done.clone();
+        ferry.buffer.slice(..).map_async(wgpu::MapMode::Write, move |_| {
+            let _ = done.try_send(());
+        });
+        let wait = wgpu::PollType::Wait { submission_index: Some(submission), timeout: None };
+        // Le rappel peut avoir été pris par un autre fil qui interroge la carte graphique : on l'attend lui, pas la fin de la
+        // copie. Si elle ne répond plus, il n'y a plus rien à dessiner non plus.
+        if self.gpu.device.poll(wait).is_ok() {
+            let _ = ferry.ready.recv();
+        }
+    }
+}

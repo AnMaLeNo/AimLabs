@@ -10,7 +10,8 @@ use gltf::animation::Interpolation;
 use gltf::animation::util::ReadOutputs;
 use gltf::mesh::Mode;
 
-use super::rig::{Bone, Clip, Keys, Local};
+use super::clip::{BoneKeys, Clip, Keys};
+use super::rig::Local;
 
 pub(crate) struct Glb {
     path: PathBuf,
@@ -82,30 +83,31 @@ impl Glb {
     pub fn clip(&self, name: &str) -> Result<Clip, Error> {
         let clip = self.document.animations().find(|clip| clip.name() == Some(name));
         let clip = clip.ok_or_else(|| self.bad(format!("il lui manque l'animation « {name} »")))?;
-        let mut bones: Vec<Bone> = Vec::new();
-        // Les pistes d'un même os se suivent, à raison d'une pour chaque façon de bouger.
+        // Un os a une piste pour chaque façon de bouger.
+        let mut bones: Vec<BoneKeys> = Vec::new();
         let mut places = vec![None; self.document.nodes().len()];
         for channel in clip.channels() {
             let node = channel.target().node();
             let place = *places[node.index()].get_or_insert_with(|| {
-                bones.push(Bone::new(node.name().unwrap_or_default()));
+                bones.push(BoneKeys { name: node.name().unwrap_or_default().into(), ..BoneKeys::default() });
                 bones.len() - 1
             });
             let reader = channel.reader(|_| Some(&self.data));
             let (Some(times), Some(values)) = (reader.read_inputs(), reader.read_outputs()) else {
                 return Err(self.bad(format!("l'animation « {name} » est incomplète")));
             };
-            let (times, jumps) = (times.collect(), channel.sampler().interpolation() == Interpolation::Step);
+            let (times, jumps) =
+                (times.collect::<Vec<f32>>(), channel.sampler().interpolation() == Interpolation::Step);
             match values {
                 ReadOutputs::Translations(values) => {
-                    bones[place].translation = Keys::new(times, values.map(Vec3::from).collect(), jumps);
+                    bones[place].translation = Keys { times, values: values.map(Vec3::from).collect(), jumps };
                 }
                 ReadOutputs::Rotations(values) => {
                     let values = values.into_f32().map(Quat::from_array).collect();
-                    bones[place].rotation = Keys::new(times, values, jumps);
+                    bones[place].rotation = Keys { times, values, jumps };
                 }
                 ReadOutputs::Scales(values) => {
-                    bones[place].scale = Keys::new(times, values.map(Vec3::from).collect(), jumps);
+                    bones[place].scale = Keys { times, values: values.map(Vec3::from).collect(), jumps };
                 }
                 ReadOutputs::MorphTargetWeights(_) => {}
             }

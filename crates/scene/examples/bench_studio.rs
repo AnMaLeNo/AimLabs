@@ -27,7 +27,7 @@ fn main() {
         let figures = (0..=index % 3).map(|rank| Figure {
             agent: agents[(index * 7 + rank * 11) % agents.len()].clone(),
             position: Vec3::new(spread(0.618) * 4.0 - 2.0 + rank as f32, 0.0, -3.0 - 37.0 * spread(0.377)),
-            yaw: spread(0.271) * 6.28,
+            yaw: spread(0.271) * std::f32::consts::TAU,
             shown: true,
             pose: if idle { Pose::Idle } else { Pose::Neutral },
             tilt: 0.0,

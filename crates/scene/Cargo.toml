@@ -14,6 +14,8 @@ bevy = { version = "=0.20.1", default-features = false, features = [
   "std", "async_executor", "bevy_asset", "bevy_camera", "bevy_image", "bevy_log", "bevy_mesh", "bevy_render",
   "bevy_window",
 ] }
+# Bevy l'amène, et le compile en C si personne ne demande sa version tout en Rust.
+blake3 = { version = "1.8", default-features = false, features = ["pure"] }
 bytemuck = { version = "1", features = ["derive"] }
 glam.workspace = true
 gltf = { version = "1.4", default-features = false, features = ["names", "utils"] }

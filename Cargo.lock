@@ -184,6 +184,7 @@ dependencies = [
  "aimlabs-assets",
  "aimlabs-core",
  "bevy",
+ "blake3",
  "bytemuck",
  "glam",
  "gltf",

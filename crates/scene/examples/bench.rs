@@ -72,11 +72,15 @@ fn main() {
     shoot(play.step(0.0, Vec2::ZERO, false));
     let first = start.elapsed();
     let start = Instant::now();
-    let mut worst = Duration::ZERO;
+    let (mut worst, mut wanted, mut half) = (Duration::ZERO, 0, None);
     let loaded = loop {
-        let [_, total, loading] = shoot(play.step(0.001, Vec2::ZERO, false));
+        let (_, total, missing) = shoot(play.step(0.001, Vec2::ZERO, false));
         worst = worst.max(total);
-        if loading == Duration::ZERO {
+        wanted = wanted.max(missing);
+        if missing <= wanted / 2 {
+            half.get_or_insert_with(|| start.elapsed());
+        }
+        if missing == 0 {
             break start.elapsed();
         }
     };
@@ -91,7 +95,7 @@ fn main() {
         }
         let sweep = 3.0 * (image as f32 * 0.004).cos();
         let picture = play.step(0.002, Vec2::new(sweep, 0.0), image % 60 == 0);
-        let [prepared, total, _] = shoot(picture);
+        let (prepared, total, _) = shoot(picture);
         if image >= warm_up {
             spans.push((prepared, total));
         }
@@ -100,7 +104,11 @@ fn main() {
 
     let gpu = camera.app.world().resource::<RenderAdapterInfo>().name.clone();
     println!("{gpu}, {stage:?}, {}x{} : {:.0} images/s", size.x, size.y, images as f64 / elapsed.as_secs_f64());
-    println!("  ouverture {opened:.1?}, première image {first:.1?}, modèles {loaded:.2?} (pire image {worst:.1?})");
+    println!("  ouverture {opened:.1?}, première image {first:.1?}");
+    println!(
+        "  {wanted} modèles en {loaded:.2?}, la moitié en {:.2?}, pire image {worst:.1?}",
+        half.unwrap_or_default()
+    );
     let show = |name, mut values: Vec<Duration>| {
         values.sort();
         let at = |part: f64| values[((values.len() - 1) as f64 * part) as usize].as_secs_f64() * 1e3;
@@ -112,7 +120,7 @@ fn main() {
 }
 
 /// Dessine une image et attend les octets de son carré. Rend le temps jusqu'à l'envoi à la carte graphique, le temps
-/// jusqu'aux octets, et autre chose que zéro tant que des modèles se chargent.
+/// jusqu'aux octets, et combien de modèles se chargent encore.
 fn shoot(
     app: &mut bevy::app::App,
     picture: Picture,
@@ -120,19 +128,20 @@ fn shoot(
     device: &RenderDevice,
     done: &Sender<()>,
     ready: &Receiver<()>,
-) -> [Duration; 3] {
+) -> (Duration, Duration, usize) {
     *app.world_mut().resource_mut::<Picture>() = picture;
     let start = Instant::now();
     app.update();
     let prepared = start.elapsed();
     let done = done.clone();
-    square.slice(..).map_async(MapMode::Read, move |_| drop(done.send(())));
+    square.slice(..).map_async(MapMode::Read, move |_| {
+        let _ = done.send(());
+    });
     device.wgpu_device().poll(PollType::wait_indefinitely()).expect("la carte graphique répond");
     ready.recv().expect("le carré");
     let total = start.elapsed();
     square.unmap();
-    let loading = app.world().resource::<Scene>().loading();
-    [prepared, total, Duration::from_secs(loading as u64)]
+    (prepared, total, app.world().resource::<Scene>().loading())
 }
 
 fn copy_square(canvas: Option<Res<CanvasTexture>>, square: Res<Square>, mut context: RenderContext) {

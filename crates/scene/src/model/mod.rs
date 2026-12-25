@@ -1,6 +1,7 @@
 //! Un modèle prêt à être dessiné : son squelette, ses clips, et sa surface sur la carte graphique.
 
 pub(crate) mod assembly;
+pub(crate) mod clip;
 pub(crate) mod glb;
 pub(crate) mod mesh;
 pub(crate) mod rig;
@@ -11,8 +12,7 @@ use std::sync::Arc;
 
 use wgpu::{BufferUsages, IndexFormat};
 
-use crate::gpu::Gpu;
-use crate::render::constant_buffer;
+use crate::upload::Uploader;
 use mesh::Mesh;
 use rig::Rig;
 
@@ -51,7 +51,12 @@ pub(crate) enum Nature {
 
 impl Model {
     /// `parts`, dans l'ordre de leur nature.
-    pub fn new(gpu: &Gpu, rig: Rig, mesh: &Mesh, parts: Vec<(Nature, Range<u32>, Arc<wgpu::BindGroup>)>) -> Self {
+    pub fn new(
+        uploader: &Uploader,
+        rig: Rig,
+        mesh: &Mesh,
+        parts: Vec<(Nature, Range<u32>, Arc<wgpu::BindGroup>)>,
+    ) -> Self {
         let end = |last: Nature| {
             let before = parts.iter().filter(|(nature, ..)| *nature <= last);
             before.map(|(_, indices, _)| indices.end).max().unwrap_or(0)
@@ -69,9 +74,9 @@ impl Model {
                     spare: nature == Nature::Spare,
                 })
                 .collect(),
-            shapes: constant_buffer(gpu, "formes", BufferUsages::VERTEX, &mesh.shapes),
-            surfaces: constant_buffer(gpu, "surfaces", BufferUsages::VERTEX, &mesh.surfaces),
-            indices: constant_buffer(gpu, "triangles", BufferUsages::INDEX, &mesh.indices),
+            shapes: uploader.buffer("formes", BufferUsages::VERTEX, &mesh.shapes),
+            surfaces: uploader.buffer("surfaces", BufferUsages::VERTEX, &mesh.surfaces),
+            indices: uploader.buffer("triangles", BufferUsages::INDEX, &mesh.indices),
         }
     }
 

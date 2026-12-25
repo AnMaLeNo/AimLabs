@@ -1,4 +1,6 @@
-//! Une application sans fenêtre dont on récupère les images : pour les planches, les mesures et les tests.
+//! Une application sans fenêtre dont on récupère les images : pour les planches, les mesures et les tests. Chacun n'en prend
+//! que ce qui lui sert.
+#![allow(dead_code)]
 
 pub mod play;
 
@@ -76,7 +78,6 @@ impl Camera {
         self.shoot(picture)
     }
 
-    #[allow(dead_code)]
     pub fn resize(&mut self, size: UVec2) {
         self.app.world_mut().resource_mut::<Canvas>().resize(size);
     }

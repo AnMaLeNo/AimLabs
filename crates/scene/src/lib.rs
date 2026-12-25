@@ -40,6 +40,10 @@ mod plugin;
 mod render;
 mod stage;
 mod studio;
+mod upload;
+
+// Rien ici ne s'en sert : voir `Cargo.toml`.
+use blake3 as _;
 
 pub use look::{Ground, Look};
 pub use picture::*;

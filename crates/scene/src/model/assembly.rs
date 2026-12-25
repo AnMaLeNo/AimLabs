@@ -161,7 +161,6 @@ mod tests {
     use aimlabs_assets::Catalog;
 
     use super::*;
-    use crate::model::rig::Pose;
 
     const ASSETS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/ka");
 
@@ -174,9 +173,8 @@ mod tests {
             let glb = Glb::open(catalog.path(&agent.body.file)).unwrap();
             let assembly = assemble(&catalog, &glb, &agent.body, &shape.parts, &[]).unwrap();
             let clip = glb.clip(&agent.neutral).unwrap();
-            let pose: Pose = assembly.rig.pose(Some((&clip, &assembly.rig.bind(&clip))), 0.0);
-            let joints: Vec<Affine3A> = assembly.rig.carry(&pose).collect();
-            let posed = assembly.skin.posed(&joints);
+            let pose = assembly.rig.pose(&clip, &assembly.rig.bind(&clip), 0.0);
+            let posed = assembly.skin.posed(&assembly.rig.carry(&pose));
             assert_eq!(posed.len(), shape.positions.len(), "{id}");
             let gap = posed.iter().zip(&shape.positions).map(|(a, b)| a.distance(*b)).fold(0.0, f32::max);
             assert!(gap < 1e-5, "{id} : un sommet à {gap} m de sa place");

@@ -1,7 +1,8 @@
-//! Les personnages et les armes, chargés en tâche de fond à la première demande et gardés ensuite.
+//! Les personnages et les armes, chargés en tâche de fond à la première demande et gardés ensuite. Ce qu'on regarde passe
+//! devant.
 
 use std::collections::{BTreeSet, HashMap};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use aimlabs_assets::Error;
 use aimlabs_assets::catalog::{self, Catalog, Motion, Placement, first_person};
@@ -9,13 +10,14 @@ use glam::{Affine3A, Quat, Vec3};
 use rayon::prelude::*;
 use rayon::{ThreadPool, ThreadPoolBuilder};
 
-use crate::gpu::Gpu;
 use crate::model::Model;
 use crate::model::assembly::{self, Assembly, Skin};
+use crate::model::clip::Clip;
 use crate::model::glb::Glb;
-use crate::model::rig::{Binding, Clip};
+use crate::model::rig::{Binding, Pose as RigPose};
 use crate::picture::{Gesture, Pose};
 use crate::render::{Layouts, material};
+use crate::upload::Uploader;
 
 /// Côté des textures au plus, en pixels : de près dans la main, et partout ailleurs, où l'œil n'en approche pas autant.
 const SHARP: usize = 2048;
@@ -32,15 +34,35 @@ pub(crate) struct Library {
 /// Un modèle en route, puis arrivé ; vide s'il n'a pas pu être lu.
 type Slot<T> = Arc<OnceLock<Option<Arc<T>>>>;
 
+/// Une matière de cette taille, une fois envoyée à la carte graphique.
+type MaterialSlot = Arc<OnceLock<Arc<wgpu::BindGroup>>>;
+
 /// Ce que les fils de chargement se partagent.
 struct Shelf {
     catalog: Catalog,
-    gpu: Gpu,
+    uploader: Uploader,
     layouts: Arc<Layouts>,
     /// Plusieurs personnages ont la même matière : elle n'est lue qu'une fois par taille.
-    materials: Mutex<HashMap<(String, usize), Arc<OnceLock<Arc<wgpu::BindGroup>>>>>,
+    materials: Mutex<HashMap<(String, usize), MaterialSlot>>,
     troubles: Mutex<Vec<String>>,
+    /// Les modèles demandés dont aucun fil ne s'occupe encore.
+    waiting: Mutex<Vec<Request>>,
     threads: ThreadPool,
+}
+
+struct Request {
+    /// L'adresse de la place qui attend ce modèle : de quoi le reconnaître.
+    slot: usize,
+    urgency: Urgency,
+    load: Box<dyn FnOnce(&Shelf) + Send>,
+}
+
+/// À quel point un modèle est attendu, du plus pressé au moins pressé.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Urgency {
+    InHand,
+    InSight,
+    Elsewhere,
 }
 
 /// Un personnage.
@@ -100,6 +122,10 @@ impl Bound {
     pub fn new(model: &Model, clip: Clip) -> Self {
         Self { binding: model.rig.bind(&clip), clip }
     }
+
+    pub fn pose(&self, model: &Model, seconds: f32) -> RigPose {
+        model.rig.pose(&self.clip, &self.binding, seconds)
+    }
 }
 
 impl HeldWeapon {
@@ -130,11 +156,9 @@ impl Body {
 
     /// Ses os pendant qu'il attend, `now` étant l'horloge des animations.
     pub fn moving(&self, now: f64) -> Vec<Affine3A> {
-        let Bound { clip, binding } = &self.idle;
-        let lap = f64::from(clip.seconds - self.idle_from);
+        let lap = f64::from(self.idle.clip.seconds - self.idle_from);
         let seconds = self.idle_from + if lap > 0.0 { now.rem_euclid(lap) as f32 } else { 0.0 };
-        let rig = &self.model.rig;
-        rig.carry(&rig.pose(Some((clip, binding)), seconds)).collect()
+        self.model.rig.carry(&self.idle.pose(&self.model, seconds))
     }
 
     /// Les sommets de sa forme, dans l'ordre de [`aimlabs_assets::AgentShape`], ses os étant là.
@@ -144,16 +168,17 @@ impl Body {
 }
 
 impl Library {
-    pub fn new(catalog: Catalog, gpu: &Gpu, layouts: Arc<Layouts>) -> Self {
+    pub fn new(catalog: Catalog, uploader: Uploader, layouts: Arc<Layouts>) -> Self {
         // Deux fils restent libres : celui du jeu, et celui qui donne ses images au programme de visée.
         let count = std::thread::available_parallelism().map_or(1, |count| count.get().saturating_sub(2).max(1));
         let threads = ThreadPoolBuilder::new().num_threads(count).thread_name(|index| format!("modèles {index}"));
         let shelf = Shelf {
             catalog,
-            gpu: gpu.clone(),
+            uploader,
             layouts,
             materials: Mutex::default(),
             troubles: Mutex::default(),
+            waiting: Mutex::default(),
             threads: threads.build().expect("des fils pour charger les modèles"),
         };
         Self {
@@ -169,9 +194,9 @@ impl Library {
         &self.shelf.catalog
     }
 
-    pub fn body(&mut self, id: &str) -> Option<Arc<Body>> {
+    pub fn body(&mut self, id: &str, urgency: Urgency) -> Option<Arc<Body>> {
         let known = self.shelf.catalog.agents.contains_key(id);
-        fetch(&self.shelf, &mut self.bodies, id, known, Shelf::load_body)
+        fetch(&self.shelf, &mut self.bodies, id, known, urgency, Shelf::load_body)
     }
 
     /// Ce personnage, s'il est déjà là.
@@ -181,17 +206,17 @@ impl Library {
 
     pub fn arms(&mut self, id: &str) -> Option<Arc<Arms>> {
         let known = self.shelf.catalog.agents.contains_key(id);
-        fetch(&self.shelf, &mut self.arms, id, known, Shelf::load_arms)
+        fetch(&self.shelf, &mut self.arms, id, known, Urgency::InHand, Shelf::load_arms)
     }
 
     pub fn held_weapon(&mut self, id: &str) -> Option<Arc<HeldWeapon>> {
         let known = self.shelf.catalog.weapons.get(id).is_some_and(|weapon| weapon.held.is_some());
-        fetch(&self.shelf, &mut self.held, id, known, Shelf::load_held)
+        fetch(&self.shelf, &mut self.held, id, known, Urgency::InHand, Shelf::load_held)
     }
 
-    pub fn laid_weapon(&mut self, id: &str) -> Option<Arc<LaidWeapon>> {
+    pub fn laid_weapon(&mut self, id: &str, urgency: Urgency) -> Option<Arc<LaidWeapon>> {
         let known = self.shelf.catalog.weapons.contains_key(id);
-        fetch(&self.shelf, &mut self.laid, id, known, Shelf::load_laid)
+        fetch(&self.shelf, &mut self.laid, id, known, urgency, Shelf::load_laid)
     }
 
     /// Combien de modèles demandés ne sont pas encore là.
@@ -217,50 +242,80 @@ impl Library {
 
     /// Ce qui n'a pas pu être lu depuis le dernier appel : des phrases à montrer telles quelles.
     pub fn take_troubles(&self) -> Vec<String> {
-        self.shelf.troubles.lock().map(|mut troubles| std::mem::take(&mut *troubles)).unwrap_or_default()
+        std::mem::take(&mut *lock(&self.shelf.troubles))
     }
 }
 
-/// Ce modèle, s'il est là ; à la première demande, lance son chargement.
+/// Ce modèle, s'il est là ; à la première demande, le met sur la liste.
 fn fetch<T: Send + Sync + 'static>(
     shelf: &Arc<Shelf>,
     slots: &mut HashMap<String, Slot<T>>,
     id: &str,
     known: bool,
+    urgency: Urgency,
     load: fn(&Shelf, &str) -> Result<T, Error>,
 ) -> Option<Arc<T>> {
     if !known {
         return None;
     }
     if let Some(slot) = slots.get(id) {
-        return slot.get()?.clone();
+        let loaded = slot.get();
+        if loaded.is_none() {
+            shelf.hurry(Arc::as_ptr(slot).addr(), urgency);
+        }
+        return loaded?.clone();
     }
     let slot = Slot::default();
     slots.insert(id.to_owned(), slot.clone());
-    let (shelf, id) = (shelf.clone(), id.to_owned());
-    shelf.clone().threads.spawn_fifo(move || {
-        let loaded = load(&shelf, &id);
-        let loaded = loaded.map_err(|error| shelf.troubles.lock().map(|mut list| list.push(error.to_string())));
+    let (address, id) = (Arc::as_ptr(&slot).addr(), id.to_owned());
+    let load = move |shelf: &Shelf| {
+        let loaded = load(shelf, &id).map_err(|error| lock(&shelf.troubles).push(error.to_string()));
         let _ = slot.set(loaded.ok().map(Arc::new));
-    });
+    };
+    lock(&shelf.waiting).push(Request { slot: address, urgency, load: Box::new(load) });
+    let shelf = shelf.clone();
+    shelf.clone().threads.spawn_fifo(move || shelf.load_next());
     None
 }
 
+/// Un fil qui se serait arrêté en tenant une liste ne l'aurait pas laissée à moitié écrite.
+fn lock<T>(list: &Mutex<T>) -> MutexGuard<'_, T> {
+    list.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 impl Shelf {
+    /// Charge le plus pressé de ceux qui attendent ; entre deux aussi pressés, le premier demandé.
+    fn load_next(&self) {
+        let next = {
+            let mut waiting = lock(&self.waiting);
+            let index = (0..waiting.len()).min_by_key(|&index| waiting[index].urgency);
+            index.map(|index| waiting.remove(index))
+        };
+        if let Some(request) = next {
+            (request.load)(self);
+        }
+    }
+
+    /// Un modèle encore sur la liste est maintenant attendu ainsi.
+    fn hurry(&self, slot: usize, urgency: Urgency) {
+        let mut waiting = lock(&self.waiting);
+        if let Some(request) = waiting.iter_mut().find(|request| request.slot == slot) {
+            request.urgency = urgency;
+        }
+    }
+
     fn load_body(&self, id: &str) -> Result<Body, Error> {
         let agent = self.catalog.agent(id)?;
         let glb = Glb::open(self.catalog.path(&agent.body.file))?;
         let shape = self.catalog.shape(id)?;
         let assembly = assembly::assemble(&self.catalog, &glb, &agent.body, &shape.parts, &[])?;
         let (model, skin) = self.send(assembly, PLAIN)?;
-        let neutral = glb.clip(&agent.neutral)?;
-        let mut idle = glb.clip(&agent.idle.clip)?;
-        idle.hide_what_is_put_away(&neutral);
-        let neutral = Bound::new(&model, neutral);
-        let neutral = model.rig.pose(Some((&neutral.clip, &neutral.binding)), 0.0);
+        let neutral = Bound::new(&model, glb.clip(&agent.neutral)?);
+        let idle = glb.clip(&agent.idle.clip)?;
+        let binding = model.rig.bind_without_what_is_put_away(&idle, &neutral.binding);
         Ok(Body {
-            neutral: model.rig.carry(&neutral).collect(),
-            idle: Bound::new(&model, idle),
+            neutral: model.rig.carry(&neutral.pose(&model, 0.0)),
+            idle: Bound { clip: idle, binding },
             idle_from: agent.idle.from,
             model,
             skin,
@@ -314,10 +369,11 @@ impl Shelf {
         let glb = Glb::open(self.catalog.path(&weapon.model.file))?;
         let assembly = assembly::assemble(&self.catalog, &glb, &weapon.model, &[], &[])?;
         let model = self.send(assembly, PLAIN)?.0;
-        let pose = weapon.ground.pose.as_ref().map(|pose| Ok::<_, Error>(Bound::new(&model, glb.clip(pose)?)));
-        let pose = pose.transpose()?;
-        let pose = model.rig.pose(pose.as_ref().map(|pose| (&pose.clip, &pose.binding)), 0.0);
-        let joints = model.rig.carry(&pose).collect();
+        let pose = match &weapon.ground.pose {
+            Some(pose) => Bound::new(&model, glb.clip(pose)?).pose(&model, 0.0),
+            None => model.rig.rest(),
+        };
+        let joints = model.rig.carry(&pose);
         Ok(LaidWeapon { joints, placement: weapon.ground.placement, model })
     }
 
@@ -328,22 +384,16 @@ impl Shelf {
         let materials = names.into_par_iter().map(|name| Ok((name, self.material(name, limit)?)));
         let materials: HashMap<&str, _> = materials.collect::<Result<_, Error>>()?;
         let parts = parts.into_iter().map(|(nature, indices, name)| (nature, indices, materials[name].clone()));
-        Ok((Arc::new(Model::new(&self.gpu, rig, &mesh, parts.collect())), skin))
+        Ok((Arc::new(Model::new(&self.uploader, rig, &mesh, parts.collect())), skin))
     }
 
     fn material(&self, name: &str, limit: usize) -> Result<Arc<wgpu::BindGroup>, Error> {
-        let slot = self
-            .materials
-            .lock()
-            .expect("aucun fil ne s'arrête en la tenant")
-            .entry((name.to_owned(), limit))
-            .or_default()
-            .clone();
+        let slot = lock(&self.materials).entry((name.to_owned(), limit)).or_default().clone();
         if let Some(material) = slot.get() {
             return Ok(material.clone());
         }
         let material = &self.catalog.materials[name];
-        let loaded = Arc::new(material::load(&self.gpu, &self.layouts, &self.catalog, material, limit)?);
+        let loaded = Arc::new(material::load(&self.uploader, &self.layouts, &self.catalog, material, limit)?);
         Ok(slot.get_or_init(|| loaded).clone())
     }
 }

@@ -101,7 +101,7 @@ impl Sprite {
 
 /// De 1 à 0 en `lasts` secondes, puis rien.
 fn fading(age: f64, lasts: f64) -> Option<f32> {
-    (age < lasts).then(|| (1.0 - age / lasts) as f32)
+    (age < lasts).then_some((1.0 - age / lasts) as f32)
 }
 
 #[cfg(test)]

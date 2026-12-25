@@ -14,9 +14,7 @@ use wgpu::{BufferUsages, TextureUsages};
 
 use crate::cast::{Cast, Shot};
 use crate::gpu::Gpu;
-use crate::library::Library;
 use crate::look::Look;
-use crate::mannequin;
 use crate::model::mesh::zone_code;
 use crate::picture::{Figure, Hands};
 use crate::render::frame::{Camera, Frame, Tile};
@@ -117,7 +115,7 @@ impl Studio {
         let gpu = Gpu::open().ok_or(StudioError::NoGpu)?;
         let layouts = Arc::new(Layouts::new(&gpu));
         let grid = (LARGEST / side).min(MOST_SCENES.isqrt()).max(1);
-        let cast = Cast::new(Library::new(catalog, &gpu, layouts.clone()), mannequin::build(&gpu, &layouts));
+        let cast = Cast::new(catalog, &gpu, layouts.clone());
         let renderer = Renderer::new(&gpu, layouts, [grid * SHADOWS; 2]);
         let images = Target::new(&gpu, OUTPUT, COLOR, grid * side);
         let zones = Target::new(&gpu, ZONES, ZONES, grid * side);
