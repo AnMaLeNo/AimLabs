@@ -1,0 +1,263 @@
+//! Le jeu dans une fenêtre : ce qu'elle reçoit, et qui tient la souris.
+
+#[cfg(target_os = "macos")]
+mod mac;
+mod page;
+#[cfg(any(target_os = "macos", windows))]
+mod view;
+
+use std::sync::Arc;
+
+use aimlabs_core::run::Run;
+use aimlabs_lab::Lab;
+use winit::application::ApplicationHandler;
+use winit::dpi::{LogicalSize, PhysicalPosition};
+use winit::event::{DeviceEvent, DeviceId, ElementState, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId};
+
+use crate::clock::Clock;
+use crate::display::Display;
+use crate::engine::{Engine, Graphics};
+use crate::play::{ESCAPE, Opening, Play, button_name, key_name};
+use crate::{GameError, GameOptions, Watch};
+use page::Page;
+
+const SIZE: LogicalSize<f64> = LogicalSize::new(1280.0, 720.0);
+const SMALLEST: LogicalSize<f64> = LogicalSize::new(640.0, 360.0);
+
+pub fn run(lab: &Lab, options: GameOptions) -> Result<Option<Run>, GameError> {
+    let events = EventLoop::new().map_err(|error| GameError::Window(error.to_string()))?;
+    // Le jeu tourne à plein régime, fenêtre devant ou non : un programme de visée peut y travailler sans nous.
+    events.set_control_flow(ControlFlow::Poll);
+    let mut shell = Shell { lab, options: Some(options), table: None, ending: Ok(None) };
+    events.run_app(&mut shell).map_err(|error| GameError::Window(error.to_string()))?;
+    shell.ending
+}
+
+/// Ce que winit appelle. La fenêtre n'existe qu'une fois sa boucle lancée.
+struct Shell<'lab> {
+    lab: &'lab Lab,
+    options: Option<GameOptions>,
+    table: Option<Table<'lab>>,
+    ending: Result<Option<Run>, GameError>,
+}
+
+/// La fenêtre ouverte, et la partie dedans.
+struct Table<'lab> {
+    window: Arc<Window>,
+    play: Play<'lab>,
+    engine: Engine,
+    display: Display,
+    page: Page,
+    /// L'épreuve demandée au lancement : le jeu se ferme quand elle est finie.
+    sitting: bool,
+    watch: Option<Watch>,
+    watched_enough: bool,
+    focused: bool,
+    fullscreen: bool,
+    /// La souris est à nous : cachée, immobile, seuls ses mouvements comptent.
+    captured: bool,
+    #[cfg(target_os = "macos")]
+    natives: mac::Natives,
+}
+
+impl ApplicationHandler for Shell<'_> {
+    fn resumed(&mut self, events: &ActiveEventLoop) {
+        if let Some(options) = self.options.take() {
+            match Table::open(self.lab, options, events) {
+                Ok(table) => self.table = Some(table),
+                Err(error) => self.leave(events, Err(error)),
+            }
+        }
+    }
+
+    fn window_event(&mut self, events: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        if event == WindowEvent::CloseRequested {
+            self.leave(events, Ok(None));
+        } else if let Some(table) = &mut self.table {
+            table.window_event(event);
+        }
+    }
+
+    fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, event: DeviceEvent) {
+        // macOS y a déjà mis son accélération : là-bas, les mouvements bruts viennent de `mac`.
+        if let (DeviceEvent::MouseMotion { delta: (right, down) }, Some(table), false) =
+            (event, &mut self.table, cfg!(target_os = "macos"))
+            && table.captured
+        {
+            table.play.hands.move_mouse(right, down);
+        }
+    }
+
+    /// Tout ce qui est arrivé a été dit : une image.
+    fn about_to_wait(&mut self, events: &ActiveEventLoop) {
+        let Some(table) = &mut self.table else { return };
+        if let Err(error) = table.frame() {
+            self.leave(events, Err(error));
+        } else if table.play.is_quitting() || table.watched_enough {
+            self.leave(events, Ok(None));
+        } else if let Some(run) = table.play.take_ending().filter(|_| table.sitting) {
+            self.leave(events, Ok(run));
+        }
+    }
+}
+
+impl Shell<'_> {
+    fn leave(&mut self, events: &ActiveEventLoop, ending: Result<Option<Run>, GameError>) {
+        if let Some(table) = self.table.take() {
+            table.window.set_visible(false);
+            table.play.close();
+        }
+        self.ending = ending;
+        events.exit();
+    }
+}
+
+impl<'lab> Table<'lab> {
+    fn open(lab: &'lab Lab, options: GameOptions, events: &ActiveEventLoop) -> Result<Self, GameError> {
+        let GameOptions { settings, roster, bot_port, trial, interface, watch, .. } = options;
+        let shape =
+            Window::default_attributes().with_title("AimLabs").with_inner_size(SIZE).with_min_inner_size(SMALLEST);
+        let display = settings.display.clone();
+        let shape = shape.with_fullscreen(display.fullscreen.then_some(Fullscreen::Borderless(None)));
+        let window = events.create_window(shape).map_err(|error| GameError::Window(error.to_string()))?;
+        let window = Arc::new(window);
+        let (graphics, surface) = Graphics::open(Some(&window))?;
+        let surface = surface.ok_or_else(|| GameError::Graphics("elle n'a pas d'écran".into()))?;
+        let clock = Clock::start();
+        let mut play = Play::open(lab, clock, Opening { roster, settings, bot_port, gpu: graphics.name() })?;
+        let (size, density) = (size_of(&window), window.scale_factor() as f32);
+        let display_ = Display::new(&graphics, surface, size, density, display.vsync)?;
+        let engine = Engine::new(graphics, play.server(), clock, size)?;
+        let sitting = trial.is_some();
+        if let Some(trial) = trial {
+            play.sit(trial)?;
+        }
+        Ok(Self {
+            page: Page::new(interface),
+            #[cfg(target_os = "macos")]
+            natives: mac::Natives::watch(),
+            focused: window.has_focus(),
+            fullscreen: display.fullscreen,
+            captured: false,
+            window,
+            play,
+            engine,
+            display: display_,
+            sitting,
+            watch,
+            watched_enough: false,
+        })
+    }
+
+    fn window_event(&mut self, event: WindowEvent) {
+        match event {
+            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                let size = self.window.inner_size();
+                // Réduite dans la barre des tâches, elle n'a plus de taille : la partie garde la sienne.
+                if size.width > 0 && size.height > 0 {
+                    self.engine.resize(size.into());
+                    self.display.resize(size.into(), self.window.scale_factor() as f32);
+                    self.page.follow(&self.window);
+                }
+            }
+            WindowEvent::Focused(focused) => {
+                self.focused = focused;
+                if !focused {
+                    self.play.leave();
+                }
+            }
+            WindowEvent::KeyboardInput { event, .. } if !event.repeat => {
+                let Some(key) = key_name(event.physical_key) else { return };
+                match event.state {
+                    ElementState::Pressed if key == ESCAPE => self.play.escape(),
+                    ElementState::Pressed if self.play.is_playing() => self.play.hands.press(&key),
+                    ElementState::Pressed => {}
+                    ElementState::Released => self.play.hands.release(&key),
+                }
+            }
+            WindowEvent::MouseInput { state, button, .. } => {
+                let Some(button) = button_name(button) else { return };
+                match state {
+                    // Le clic qui entre dans le jeu ne fait que cela.
+                    ElementState::Pressed if !self.play.is_playing() => self.play.enter(),
+                    ElementState::Pressed if self.captured => self.play.hands.press(button),
+                    ElementState::Pressed => {}
+                    ElementState::Released => self.play.hands.release(button),
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn frame(&mut self) -> Result<(), GameError> {
+        #[cfg(target_os = "macos")]
+        self.hear_natives();
+        self.follow_play();
+        let shown = self.play.step(self.engine.screen.size());
+        let sent = self.engine.draw(shown);
+        let card = if self.play.is_playing() { None } else { self.page.card() };
+        self.display.show(&self.engine.graphics, &self.engine.screen, || self.play.hud(card));
+        self.engine.await_image(sent);
+        let finished = self.engine.take_finished();
+        if let Some(watch) = &mut self.watch {
+            self.watched_enough |= finished.into_iter().any(|times| watch(times).is_break());
+        }
+        // À la fin plutôt qu'au début : les entrées arrivées pendant cette attente comptent pour l'image suivante.
+        self.engine.wait_for_room()
+    }
+
+    /// Met la fenêtre, la souris et l'interface dans l'état que veut la partie.
+    fn follow_play(&mut self) {
+        let display = self.play.display();
+        self.display.set_vsync(display.vsync);
+        if display.fullscreen != self.fullscreen {
+            self.fullscreen = display.fullscreen;
+            self.window.set_fullscreen(display.fullscreen.then_some(Fullscreen::Borderless(None)));
+        }
+        let playing = self.play.is_playing();
+        self.page.set_open(!playing, &self.window);
+        self.capture(playing && self.focused);
+    }
+
+    fn capture(&mut self, captured: bool) {
+        if captured == self.captured {
+            return;
+        }
+        self.captured = captured;
+        self.window.set_cursor_visible(!captured);
+        if captured {
+            // Arrêtée hors de la fenêtre, la souris y cliquerait ailleurs que dans le jeu. Wayland refuse, et n'en a pas
+            // besoin : une souris verrouillée y clique toujours dans la fenêtre.
+            let [width, height] = size_of(&self.window);
+            let _ = self.window.set_cursor_position(PhysicalPosition::new(width / 2, height / 2));
+        }
+        let mode = if captured { CursorGrabMode::Locked } else { CursorGrabMode::None };
+        // X11 et Windows ne savent que l'enfermer dans la fenêtre : ses mouvements bruts continuent au bord.
+        if self.window.set_cursor_grab(mode).is_err() && captured {
+            let _ = self.window.set_cursor_grab(CursorGrabMode::Confined);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn hear_natives(&mut self) {
+        for native in self.natives.take() {
+            match native {
+                mac::Native::Moved { right, down } if self.captured => self.play.hands.move_mouse(right, down),
+                mac::Native::Moved { .. } => {}
+                mac::Native::CapsLock if self.play.is_playing() => self.play.hands.stroke("CapsLock"),
+                mac::Native::CapsLock => {}
+                mac::Native::Escape => self.page.escape_pressed(),
+            }
+        }
+        if self.page.is_frozen() {
+            self.play.escape();
+        }
+    }
+}
+
+fn size_of(window: &Window) -> [u32; 2] {
+    let size = window.inner_size();
+    [size.width.max(1), size.height.max(1)]
+}

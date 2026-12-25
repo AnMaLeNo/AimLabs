@@ -1,0 +1,128 @@
+//! Ce que winit ne dit pas sous macOS : les mouvements bruts de la souris, la touche Verr. Maj, Échap quand l'interface a
+//! le clavier ; et le menu sans lequel copier et coller ne marchent pas dans l'interface.
+
+use std::cell::RefCell;
+use std::ptr::NonNull;
+use std::rc::Rc;
+
+use block2::RcBlock;
+use objc2::rc::Retained;
+use objc2::runtime::AnyObject;
+use objc2::{MainThreadMarker, MainThreadOnly, sel};
+use objc2_app_kit::{NSApplication, NSEvent, NSEventMask, NSEventType, NSMenu, NSMenuItem, NSView};
+use objc2_core_graphics::{CGEvent, CGEventField};
+use objc2_foundation::{NSString, ns_string};
+use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use winit::window::Window;
+
+const CAPS_LOCK: u16 = 57;
+const ESCAPE: u16 = 53;
+
+/// Un évènement que winit ne rapporte pas, ou pas tel quel.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Native {
+    /// En points de souris, vers la droite et vers le bas, avant l'accélération du système.
+    Moved {
+        right: f64,
+        down: f64,
+    },
+    CapsLock,
+    /// Enfoncée, où que soit le clavier dans notre fenêtre.
+    Escape,
+}
+
+/// Regarde passer les évènements de l'application, sans en retenir aucun.
+pub struct Natives {
+    heard: Rc<RefCell<Vec<Native>>>,
+    monitor: Option<Retained<AnyObject>>,
+}
+
+impl Natives {
+    pub fn watch() -> Self {
+        add_edit_menu();
+        let heard = Rc::new(RefCell::new(Vec::new()));
+        let hears = heard.clone();
+        let block = RcBlock::new(move |event: NonNull<NSEvent>| {
+            // SAFETY : AppKit prête l'évènement le temps de cet appel.
+            hears.borrow_mut().extend(translate(unsafe { event.as_ref() }));
+            event.as_ptr()
+        });
+        let mask = NSEventMask::KeyDown
+            | NSEventMask::FlagsChanged
+            | NSEventMask::MouseMoved
+            | NSEventMask::LeftMouseDragged
+            | NSEventMask::RightMouseDragged
+            | NSEventMask::OtherMouseDragged;
+        // SAFETY : le bloc rend l'évènement qu'il a reçu, donc un pointeur valide.
+        let monitor = unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(mask, &block) };
+        Self { heard, monitor }
+    }
+
+    pub fn take(&self) -> Vec<Native> {
+        self.heard.take()
+    }
+}
+
+impl Drop for Natives {
+    fn drop(&mut self) {
+        if let Some(monitor) = self.monitor.take() {
+            // SAFETY : c'est bien ce que `addLocalMonitorForEventsMatchingMask_handler` a rendu, une seule fois.
+            unsafe { NSEvent::removeMonitor(&monitor) };
+        }
+    }
+}
+
+fn translate(event: &NSEvent) -> Option<Native> {
+    match event.r#type() {
+        NSEventType::KeyDown => (event.keyCode() == ESCAPE && !event.isARepeat()).then_some(Native::Escape),
+        // macOS n'en dit que l'appui, une fois à l'allumage et une fois à l'extinction ; winit, rien du tout.
+        NSEventType::FlagsChanged => (event.keyCode() == CAPS_LOCK).then_some(Native::CapsLock),
+        _ => {
+            let source = event.CGEvent();
+            let raw = |field| CGEvent::integer_value_field(source.as_deref(), field) as f64;
+            let (right, down) = (
+                raw(CGEventField::EventUnacceleratedPointerMovementX),
+                raw(CGEventField::EventUnacceleratedPointerMovementY),
+            );
+            // Une souris simulée (bureau à distance) n'a pas de mouvement brut : celui qu'elle annonce est le bon.
+            let (right, down) =
+                if (right, down) == (0.0, 0.0) { (event.deltaX(), event.deltaY()) } else { (right, down) };
+            Some(Native::Moved { right, down })
+        }
+    }
+}
+
+/// wry rend les raccourcis au menu de l'application, et celui de winit n'a pas d'entrée Édition.
+fn add_edit_menu() {
+    let Some(main) = MainThreadMarker::new() else { return };
+    let Some(bar) = NSApplication::sharedApplication(main).mainMenu() else { return };
+    let edit = NSMenu::initWithTitle(NSMenu::alloc(main), ns_string!("Édition"));
+    for (title, action, key) in [
+        ("Annuler", sel!(undo:), "z"),
+        ("Rétablir", sel!(redo:), "Z"),
+        ("Couper", sel!(cut:), "x"),
+        ("Copier", sel!(copy:), "c"),
+        ("Coller", sel!(paste:), "v"),
+        ("Tout sélectionner", sel!(selectAll:), "a"),
+    ] {
+        let (title, key) = (NSString::from_str(title), NSString::from_str(key));
+        // SAFETY : des actions d'AppKit, que reçoit la vue qui a le clavier.
+        let item = unsafe {
+            NSMenuItem::initWithTitle_action_keyEquivalent(NSMenuItem::alloc(main), &title, Some(action), &key)
+        };
+        edit.addItem(&item);
+    }
+    let holder = NSMenuItem::new(main);
+    holder.setSubmenu(Some(&edit));
+    bar.addItem(&holder);
+}
+
+/// Le clavier va au jeu, pas à l'interface.
+pub fn game_has_keyboard(window: &Window) -> bool {
+    let Ok(handle) = window.window_handle() else { return false };
+    let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return false };
+    // SAFETY : la vue de winit, qui vit autant que la fenêtre, lue du fil principal.
+    let view: &NSView = unsafe { handle.ns_view.cast().as_ref() };
+    let first = view.window().and_then(|window| window.firstResponder());
+    first.is_some_and(|first| std::ptr::eq(Retained::as_ptr(&first).cast(), view))
+}

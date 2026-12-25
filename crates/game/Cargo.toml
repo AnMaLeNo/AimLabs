@@ -1,0 +1,47 @@
+[package]
+name = "aimlabs-game"
+description = "Le jeu : la fenêtre, les entrées, l'image donnée au programme de visée, ce que le joueur voit par-dessus."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+ab_glyph = "0.2"
+aimlabs-assets.workspace = true
+aimlabs-bridge.workspace = true
+aimlabs-core.workspace = true
+aimlabs-lab.workspace = true
+aimlabs-scene.workspace = true
+bevy = { workspace = true, features = [
+    "std", "async_executor", "multi_threaded",
+    "bevy_asset", "bevy_log", "bevy_color", "bevy_image", "bevy_mesh", "bevy_shader", "bevy_material",
+    "bevy_camera", "bevy_light", "bevy_animation", "bevy_render", "bevy_core_pipeline", "bevy_pbr",
+    "bevy_gltf", "gltf_animation", "bevy_world_serialization", "bevy_mikktspace",
+    "reflect_auto_register",
+    "png", "webp", "ktx2", "zstd_rust", "tonemapping_luts",
+] }
+bytemuck = { version = "1", features = ["derive"] }
+glam.workspace = true
+if-addrs = "0.16"
+thiserror.workspace = true
+# La même version de wgpu que Bevy, qui n'en réexporte pas tout.
+wgpu = { version = "30.0.2", default-features = false }
+winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "wayland", "wayland-csd-adwaita", "wayland-dlopen", "x11"] }
+
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
+wry = "0.58"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSEvent", "NSMenu", "NSMenuItem", "NSResponder", "NSView", "NSWindow", "block2"] }
+objc2-core-graphics = { version = "0.3", features = ["CGEvent", "CGEventTypes"] }
+objc2-foundation = { version = "0.3", features = ["NSString", "NSThread"] }
+
+[dev-dependencies]
+png = "0.18"
+tempfile = "3"
+
+[lints]
+workspace = true
