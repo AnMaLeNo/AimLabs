@@ -93,11 +93,33 @@ pub struct RunSummary {
     #[ts(type = "number")]
     pub started_at: u64,
     pub seconds: f32,
-    pub player: RunPlayer,
+    pub player: PlayerSummary,
     pub rules: Rules,
     pub bench: BenchConfig,
     pub headline: Headline,
     pub interrupted: bool,
+}
+
+/// Qui a passé l'épreuve, en une ligne : ses paramètres sont dans le résultat entier.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export_to = "types.ts")]
+pub enum PlayerSummary {
+    Human,
+    Bot { name: String, version: String, remote: bool },
+    Oracle,
+}
+
+impl From<&RunPlayer> for PlayerSummary {
+    fn from(player: &RunPlayer) -> Self {
+        match player {
+            RunPlayer::Human => Self::Human,
+            RunPlayer::Bot { name, version, remote, .. } => {
+                Self::Bot { name: name.clone(), version: version.clone(), remote: *remote }
+            }
+            RunPlayer::Oracle => Self::Oracle,
+        }
+    }
 }
 
 impl From<&Run> for RunSummary {
@@ -106,7 +128,7 @@ impl From<&Run> for RunSummary {
             id: run.id.clone(),
             started_at: run.started_at,
             seconds: run.seconds,
-            player: run.player.clone(),
+            player: PlayerSummary::from(&run.player),
             rules: run.conditions.rules,
             bench: run.bench.clone(),
             headline: run.headline,

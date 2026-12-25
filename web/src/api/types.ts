@@ -375,7 +375,7 @@ total: number,
  */
 totalP90: number, };
 
-export type LiveMessage = { "kind": "game", snapshot: GameSnapshot | null, } | { "kind": "bots", programs: Array<BotProgram>, } | { "kind": "botLog", reset: boolean, lines: Array<LogLine>, } | { "kind": "runSaved", run: RunSummary, } | { "kind": "detector", overview: DetectorOverview, };
+export type LiveMessage = { "kind": "lab", info: LabInfo, } | { "kind": "game", snapshot: GameSnapshot | null, } | { "kind": "bots", programs: Array<BotProgram>, } | { "kind": "botLog", reset: boolean, lines: Array<LogLine>, } | { "kind": "runSaved", run: RunSummary, } | { "kind": "sessionSaved", session: SessionSummary, } | { "kind": "detector", overview: DetectorOverview, };
 
 export type Loadout = { 
 /**
@@ -440,6 +440,11 @@ export type ParamValue = boolean | number | string;
  * Le trajet de la cible au stand de tir.
  */
 export type Path = "still" | "line" | "square" | "circle";
+
+/**
+ * Qui a passé l'épreuve, en une ligne : ses paramètres sont dans le résultat entier.
+ */
+export type PlayerSummary = { "kind": "human" } | { "kind": "bot", name: string, version: string, remote: boolean, } | { "kind": "oracle" };
 
 export type RangeSettings = { 
 /**
@@ -565,7 +570,7 @@ values: { [key in string]: ParamValue }, remote: boolean, } | { "kind": "oracle"
 /**
  * Une ligne de la liste des résultats.
  */
-export type RunSummary = { id: string, startedAt: number, seconds: number, player: RunPlayer, rules: Rules, bench: BenchConfig, headline: Headline, interrupted: boolean, };
+export type RunSummary = { id: string, startedAt: number, seconds: number, player: PlayerSummary, rules: Rules, bench: BenchConfig, headline: Headline, interrupted: boolean, };
 
 /**
  * Une ligne de la liste des parties enregistrées.

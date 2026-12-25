@@ -12,7 +12,7 @@ use aimlabs_core::settings::{Settings, Stage};
 use aimlabs_lab::{Lab, LabOptions};
 
 use crate::client::Client;
-use crate::world::{World, options, recording, run, whole};
+use crate::world::{World, eventually, options, recording, run, whole};
 
 #[test]
 fn settings_come_back() {
@@ -48,6 +48,24 @@ fn a_session_cut_by_a_crash_is_recovered() {
     let sessions: Vec<SessionSummary> = world.client.get("/api/sessions").json();
     assert_eq!((sessions[0].id.as_str(), sessions[0].started_at), ("1kvp5f0x7qa", 1_740_314_080));
     assert!((6..9).contains(&sessions[0].shots), "{}", sessions[0].shots);
+}
+
+/// `aimlabs runs` pendant une partie ouvre un second labo sur le même dossier.
+#[test]
+fn another_lab_leaves_the_session_being_recorded_alone() {
+    let world = World::new();
+    let ongoing = || {
+        let files = std::fs::read_dir(world.data("sessions")).unwrap().flatten();
+        files.filter(|file| file.path().extension().is_some_and(|extension| extension == "ongoing")).count()
+    };
+    let bytes = recording(7);
+    world.lab.record(RecordingChunk { session: 1, bytes: bytes[..40].to_vec(), last: false });
+    eventually("la partie s'enregistre", || ongoing() == 1);
+    drop(Lab::open(options(world.scratch.path())).unwrap());
+    assert_eq!(ongoing(), 1);
+    world.lab.record(RecordingChunk { session: 1, bytes: bytes[40..].to_vec(), last: true });
+    let list = || world.client.get("/api/sessions").json::<Vec<SessionSummary>>();
+    eventually("elle est gardée entière", || list().first().is_some_and(|session| session.shots == 7));
 }
 
 #[test]

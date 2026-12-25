@@ -1,7 +1,8 @@
 //! `/api/live` : ce qui se passe, au moment où ça se passe.
 //!
 //! Chaque sorte de message a sa dernière valeur, que tous les navigateurs lisent à leur rythme : un navigateur lent
-//! saute les états qu'il n'a pas eu le temps de voir, et n'en voit jamais un plus ancien que le précédent.
+//! saute les états qu'il n'a pas eu le temps de voir, et n'en voit jamais un plus ancien que le précédent. Ce qui est
+//! gardé s'annonce chose par chose, et rien ne s'en perd (voir [`crate::news`]).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -25,20 +26,24 @@ impl LiveMessage {
     }
 }
 
-pub async fn show(lab: Arc<Shared>, mut viewer: Viewer) {
+/// `embedded` : la page est dans la fenêtre du jeu.
+pub async fn show(lab: Arc<Shared>, mut viewer: Viewer, embedded: bool) {
     let _ticket = lab.audience.enter();
     // Personne ne regardait, peut-être : ce qui a été montré la dernière fois a vieilli.
     lab.game.refresh().await;
     lab.refresh_folders().await;
 
+    let mut remote_urls = lab.remote_urls.subscribe();
     let mut game = lab.game.subscribe();
     let mut bots = lab.bots.subscribe();
     let mut detector = lab.detector.subscribe();
-    let mut runs = lab.saved.subscribe();
     let mut log = lab.journal.reader();
+    let mut runs = lab.runs.saved();
+    let mut sessions = lab.sessions.saved();
 
     let news = log.next().await;
     let opening = [
+        LiveMessage::Lab { info: lab.info(embedded) }.to_text(),
         latest(&mut game),
         LiveMessage::Bots { programs: latest(&mut bots) }.to_text(),
         LiveMessage::Detector { overview: latest(&mut detector) }.to_text(),
@@ -52,12 +57,13 @@ pub async fn show(lab: Arc<Shared>, mut viewer: Viewer) {
     loop {
         let message = tokio::select! {
             _ = viewer.gone() => return,
+            Ok(()) = remote_urls.changed() => LiveMessage::Lab { info: lab.info(embedded) }.to_text(),
             Ok(()) = game.changed() => latest(&mut game),
             Ok(()) = bots.changed() => LiveMessage::Bots { programs: latest(&mut bots) }.to_text(),
             Ok(()) = detector.changed() => LiveMessage::Detector { overview: latest(&mut detector) }.to_text(),
             news = log.next() => LiveMessage::BotLog { reset: news.reset, lines: news.lines }.to_text(),
-            // Un navigateur très en retard ne voit pas passer les plus anciens : la liste, elle, les aura.
-            Ok(run) = runs.recv() => LiveMessage::RunSaved { run }.to_text(),
+            run = runs.next() => LiveMessage::RunSaved { run }.to_text(),
+            session = sessions.next() => LiveMessage::SessionSaved { session }.to_text(),
         };
         if viewer.send(Message::Text(message)).await.is_err() {
             return;
@@ -68,6 +74,15 @@ pub async fn show(lab: Arc<Shared>, mut viewer: Viewer) {
 /// La dernière valeur, notée comme vue.
 pub fn latest<T: Clone>(feed: &mut watch::Receiver<T>) -> T {
     feed.borrow_and_update().clone()
+}
+
+/// Montre une valeur à ceux qui la suivent, si elle a changé.
+pub fn publish<T: PartialEq>(feed: &watch::Sender<T>, value: T) {
+    feed.send_if_modified(|shown| {
+        let news = *shown != value;
+        *shown = value;
+        news
+    });
 }
 
 /// Relit l'état du jeu tant que quelqu'un regarde.

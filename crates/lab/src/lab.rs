@@ -10,10 +10,10 @@ use aimlabs_core::behavior::RecordingChunk;
 use aimlabs_core::run::{Run, RunSummary};
 use aimlabs_core::settings::Settings;
 use tokio::runtime::{Builder, Runtime};
-use tokio::sync::{broadcast, mpsc, watch};
+use tokio::sync::{mpsc, watch};
 use tokio::task::spawn_blocking;
 
-use crate::api::{AgentInfo, LogSource, ModelInfo, WeaponInfo};
+use crate::api::{AgentInfo, LabInfo, LogSource, ModelInfo, WeaponInfo};
 use crate::audience::Audience;
 use crate::bots::Bots;
 use crate::detector::Detector;
@@ -23,7 +23,7 @@ use crate::game::{Game, Seat};
 use crate::id::Id;
 use crate::journal::Journal;
 use crate::runs::Runs;
-use crate::server::{self, Door, Network};
+use crate::server::{self, Door};
 use crate::sessions::Sessions;
 use crate::vision::Vision;
 use crate::writer::{Job, Writer};
@@ -96,13 +96,12 @@ pub struct Shared {
     pub disk: Arc<Disk>,
     pub journal: Arc<Journal>,
     pub settings: watch::Sender<Settings>,
-    pub network: watch::Sender<Network>,
+    /// Où ouvrir l'interface depuis une autre machine, code compris.
+    pub remote_urls: watch::Sender<Vec<String>>,
     pub game: Seat,
     pub bots: Arc<Bots>,
     pub detector: Arc<Detector>,
     pub runs: Runs,
-    /// Les résultats qui viennent d'être enregistrés.
-    pub saved: broadcast::Sender<RunSummary>,
     pub sessions: Sessions,
     pub vision: Vision,
     /// Ceux qui suivent le direct.
@@ -120,17 +119,15 @@ impl Lab {
         let disk = Arc::new(disk);
         let settings: Settings = disk.read_json(&disk.path(Self::SETTINGS)).unwrap_or_default();
         let bots_dir = std::path::absolute(bots_dir).map_err(LabError::Start)?;
-        let models = std::path::absolute(disk.path(Disk::MODELS)).map_err(LabError::Start)?;
-        let (bots, supervisor) = Bots::new(bots_dir, models, journal.clone());
+        let (bots, supervisor) = Bots::new(bots_dir, disk.path(Disk::MODELS), journal.clone());
         let shared = Arc::new(Shared {
             catalog,
             settings: watch::Sender::new(settings),
-            network: watch::Sender::default(),
+            remote_urls: watch::Sender::default(),
             game: Seat::empty(),
             bots,
             detector: Detector::new(disk.clone(), builtin_models, trainer),
             runs: Runs::new(disk.clone()),
-            saved: broadcast::Sender::new(16),
             sessions: Sessions::new(disk.clone()),
             vision: Vision::default(),
             audience: Arc::default(),
@@ -155,7 +152,7 @@ impl Lab {
         // La liste des résultats est prête avant qu'on la demande.
         let lab = shared.clone();
         runtime.spawn_blocking(move || _ = lab.runs.list());
-        let writer = Writer::start(shared.clone()).map_err(LabError::Start)?;
+        let writer = Writer::start(shared.clone(), runtime.handle().clone()).map_err(LabError::Start)?;
         Ok(Self { shared, port, door: Mutex::default(), log, writer: Some(writer), runtime: Some(runtime) })
     }
 
@@ -265,8 +262,20 @@ impl Drop for Lab {
 }
 
 impl Shared {
-    /// Exécute ce qui attend le disque dans un fil fait pour ça.
-    pub async fn on_disk<T: Send + 'static>(
+    /// `embedded` : la page qui le demande est dans la fenêtre du jeu.
+    pub fn info(&self, embedded: bool) -> LabInfo {
+        LabInfo {
+            version: env!("CARGO_PKG_VERSION").into(),
+            embedded,
+            agents: self.catalog.agents.clone(),
+            weapons: self.catalog.weapons.clone(),
+            data_dir: self.disk.root().display().to_string(),
+            remote_urls: self.remote_urls.borrow().clone(),
+        }
+    }
+
+    /// Exécute à part ce qui attend le disque ou calcule un moment : les fils du labo ont d'autres pages à servir.
+    pub async fn aside<T: Send + 'static>(
         self: &Arc<Self>,
         work: impl FnOnce(&Self) -> T + Send + 'static,
     ) -> Result<T, ApiError> {
@@ -276,7 +285,7 @@ impl Shared {
     }
 
     pub async fn refresh_folders(self: &Arc<Self>) {
-        let refreshed = self.on_disk(|lab| {
+        let refreshed = self.aside(|lab| {
             lab.bots.refresh();
             lab.detector.refresh();
         });
@@ -290,7 +299,7 @@ impl Shared {
         let game =
             game.ok_or_else(|| ApiError::conflict("Aucun jeu n'est ouvert : le programme n'aurait rien à voir."))?;
         // Il vient peut-être d'être ajouté.
-        let address = self.on_disk(move |lab| {
+        let address = self.aside(move |lab| {
             lab.bots.refresh();
             game.bot_address()
         });

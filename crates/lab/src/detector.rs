@@ -17,6 +17,7 @@ use crate::api::{DetectorOverview, EvaluationRow, LogSource, ModelInfo, Training
 use crate::disk::{Disk, Folder, files};
 use crate::error::ApiError;
 use crate::id::Id;
+use crate::live::publish;
 use crate::lock;
 use crate::process::{self, Launch, Tree};
 
@@ -212,11 +213,7 @@ impl Detector {
         }));
         models[self.builtin.len()..].sort_by_key(|model| Reverse(model.created_at));
         let overview = DetectorOverview { models, training: state.training.clone() };
-        self.shown.send_if_modified(|shown| {
-            let news = *shown != overview;
-            shown.clone_from(&overview);
-            news
-        });
+        publish(&self.shown, overview.clone());
         overview
     }
 }

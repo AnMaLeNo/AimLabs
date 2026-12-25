@@ -7,6 +7,7 @@ use std::time::Duration;
 use aimlabs_core::control::GameCommand;
 use aimlabs_core::settings::Network;
 use aimlabs_lab::api::LabInfo;
+use aimlabs_lab::network_addresses;
 
 use crate::client::{Answer, Client};
 use crate::world::{World, eventually};
@@ -111,13 +112,16 @@ fn answers_cannot_be_framed_nor_read_from_elsewhere() {
 /// Ouvre l'interface au réseau comme le ferait la page, et rend une adresse affichée et son code. `None` : cette
 /// machine n'est sur aucun réseau.
 fn open_to_network(world: &World) -> Option<(Client, String)> {
-    allow_network(world, true);
-    let info: LabInfo = world.client.get("/api/lab").json();
-    let Some(url) = info.remote_urls.first() else {
+    if network_addresses().is_empty() {
         eprintln!("cette machine n'a pas d'adresse sur un réseau : rien à essayer");
         return None;
-    };
-    let (address, code) = url.strip_prefix("http://").unwrap().split_once("/?code=").unwrap();
+    }
+    let mut page = world.client.page();
+    assert_eq!(page.lab.remote_urls, Vec::<String>::new());
+    allow_network(world, true);
+    page.until("les adresses sont annoncées", |page| !page.lab.remote_urls.is_empty());
+    assert_eq!(page.lab, world.client.get("/api/lab").json::<LabInfo>());
+    let (address, code) = page.lab.remote_urls[0].strip_prefix("http://").unwrap().split_once("/?code=").unwrap();
     let address: SocketAddr = address.parse().unwrap();
     assert!(!address.ip().is_loopback());
     Some((Client::at(address), code.to_owned()))
@@ -180,8 +184,7 @@ fn closing_the_network_sends_everyone_out() {
     eventually("la porte du réseau est fermée", || {
         TcpStream::connect_timeout(&phone.address, Duration::from_millis(200)).is_err()
     });
-    assert_eq!(world.client.get("/api/lab").json::<LabInfo>().remote_urls, Vec::<String>::new());
-    assert!(here.listen());
+    here.until("l'interface locale apprend qu'il n'y a plus d'adresse", |page| page.lab.remote_urls.is_empty());
 }
 
 #[test]
@@ -192,6 +195,7 @@ fn the_network_setting_and_the_code_survive_a_restart() {
     drop(game);
     let world = world.reopened();
     assert!(world.lab.settings().network.remote_lab);
-    let info: LabInfo = world.client.get("/api/lab").json();
-    assert!(!info.remote_urls.is_empty() && info.remote_urls.iter().all(|url| url.ends_with(&code)), "{info:?}");
+    let mut page = world.client.page();
+    page.until("les adresses reviennent", |page| !page.lab.remote_urls.is_empty());
+    assert!(page.lab.remote_urls.iter().all(|url| url.ends_with(&code)), "{:?}", page.lab);
 }

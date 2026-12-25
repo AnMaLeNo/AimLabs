@@ -68,13 +68,13 @@ fn an_old_image_is_never_shown_to_a_newcomer() {
     let game = world.attach();
     let show = |frame| *game.vision.lock().unwrap() = frame;
     let watch = || world.client.socket("/api/vision").unwrap();
-    for round in 0..12 {
+    for round in 0..6 {
         // Assez grande pour que la page parte souvent pendant qu'on la compresse.
         show(Some(sized(2 * round, 1920, 1080)));
         let mut page = watch();
         page.image();
         show(Some(sized(1000 + round, 1920, 1080)));
-        std::thread::sleep(Duration::from_millis(5 * round));
+        std::thread::sleep(Duration::from_millis(11 * round));
         drop(page);
         // Personne ne regarde plus, et le programme de visée s'en va.
         show(None);

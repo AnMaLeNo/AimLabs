@@ -3,9 +3,10 @@
 //! | | |
 //! |---|---|
 //! | `GET /api/lab` | [`LabInfo`] |
-//! | `GET /api/live` (WebSocket) | une suite de [`LiveMessage`] ; à l'ouverture, un de chaque sorte (sauf `runSaved`, qui n'est pas un état mais un évènement) |
+//! | `GET /api/live` (WebSocket) | une suite de [`LiveMessage`] ; à l'ouverture, un de chaque sorte (sauf `runSaved` et `sessionSaved`, qui ne sont pas des états mais des évènements) |
 //! | `GET /api/vision` (WebSocket) | ce que voit le programme : une image JPEG et ses dessins, voir [`VisionMeta`] |
 //! | `POST /api/game` | une `GameCommand` ; 409 et [`Refusal`] si le jeu ne peut pas |
+//! | `POST /api/bench/plan` | reçoit une `BenchConfig`, rend son `BenchPlan` ; 422 et [`Refusal`] si elle ne peut pas se jouer. Il n'y a pas besoin de jeu |
 //! | `POST /api/bots/{id}/start`, `POST /api/bots/stop` | lance un programme (un seul à la fois), l'arrête ; répond quand c'est fait |
 //! | `GET /api/runs` | `RunSummary[]`, les plus récents d'abord |
 //! | `GET /api/runs/{id}`, `DELETE /api/runs/{id}` | `Run` |
@@ -21,6 +22,7 @@
 //! quelle sorte : 401 il faut le code, 403 la demande vient d'ailleurs que de l'interface, 404 cela n'existe pas, 409 pas
 //! maintenant, 422 la demande n'a pas de sens.
 
+use aimlabs_core::behavior::SessionSummary;
 use aimlabs_core::bot::DrawnShape;
 use aimlabs_core::control::GameSnapshot;
 use aimlabs_core::run::RunSummary;
@@ -66,6 +68,11 @@ pub struct WeaponInfo {
 #[ts(export_to = "types.ts")]
 #[expect(clippy::large_enum_variant, reason = "un message est écrit en JSON aussitôt fait, il ne voyage pas")]
 pub enum LiveMessage {
+    /// Le labo lui-même : à l'ouverture, puis quand ses adresses changent, donc quand on l'ouvre ou qu'on le ferme au
+    /// réseau.
+    Lab {
+        info: LabInfo,
+    },
     /// Dix fois par seconde. `null` : aucun jeu n'est ouvert, le labo ne montre que ce qui est gardé.
     Game {
         snapshot: Option<GameSnapshot>,
@@ -82,6 +89,10 @@ pub enum LiveMessage {
     /// Un résultat vient d'être enregistré.
     RunSaved {
         run: RunSummary,
+    },
+    /// Une partie vient d'être gardée, ou ce qu'en dit la liste a changé : sa note, sa place dans la référence.
+    SessionSaved {
+        session: SessionSummary,
     },
     Detector {
         overview: DetectorOverview,

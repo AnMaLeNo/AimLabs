@@ -17,6 +17,7 @@ use super::code::Code;
 use super::guard::Reach;
 use super::routes;
 use crate::lab::Shared;
+use crate::live::publish;
 use crate::viewer::Leash;
 
 /// Ce qui peut attendre dans le système avant de partir. Sans borne, un navigateur lent recevrait des états vieux de
@@ -30,15 +31,6 @@ pub struct Door {
     pub port: u16,
     holder: watch::Sender<()>,
     server: JoinHandle<()>,
-}
-
-/// L'accès par le réseau, tel qu'il est en ce moment.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Network {
-    /// Le réglage que cet état applique.
-    pub allowed: bool,
-    /// Ce qu'il faut ouvrir depuis une autre machine, code compris.
-    pub urls: Vec<String>,
 }
 
 /// La porte de cette machine. Si le port demandé est pris, elle en a un autre.
@@ -93,7 +85,7 @@ pub async fn follow_network(lab: Arc<Shared>, port: u16) {
         changed.expect("le labo garde ses réglages tant que cette tâche existe");
     };
     loop {
-        lab.network.send_replace(Network::default());
+        publish(&lab.remote_urls, Vec::new());
         wait_until(true).await;
         let disk = lab.disk.clone();
         match spawn_blocking(move || Code::open(&disk)).await.unwrap_or_else(|error| Err(error.into())) {
@@ -105,7 +97,6 @@ pub async fn follow_network(lab: Arc<Shared>, port: u16) {
                 let why =
                     format!("L'interface reste fermée au réseau : son code n'a pas pu être enregistré ({error}).");
                 lab.journal.notice(&why);
-                lab.network.send_replace(Network { allowed: true, urls: Vec::new() });
                 wait_until(false).await;
             }
         }
@@ -131,7 +122,7 @@ async fn keep_open(lab: &Arc<Shared>, port: u16, code: &Code) {
             let port = doors.get(address)?.port;
             Some(format!("http://{address}:{port}/?code={}", code.as_str()))
         };
-        lab.network.send_replace(Network { allowed: true, urls: addresses.iter().filter_map(url).collect() });
+        publish(&lab.remote_urls, addresses.iter().filter_map(url).collect());
         tokio::time::sleep(ADDRESSES_PACE).await;
     }
 }

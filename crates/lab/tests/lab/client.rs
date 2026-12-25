@@ -4,9 +4,10 @@ use std::io::{ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::time::{Duration, Instant};
 
+use aimlabs_core::behavior::SessionSummary;
 use aimlabs_core::control::GameSnapshot;
 use aimlabs_core::run::RunSummary;
-use aimlabs_lab::api::{BotProgram, BotProgramState, DetectorOverview, LiveMessage, LogLine, LogSource};
+use aimlabs_lab::api::{BotProgram, BotProgramState, DetectorOverview, LabInfo, LiveMessage, LogLine, LogSource};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use socket2::{Domain, Type};
@@ -110,9 +111,11 @@ impl Client {
 
     /// Ouvre le direct, et y lit tout ce qu'une page apprend en s'ouvrant.
     pub fn page(&self) -> Page {
-        let socket = self.socket("/api/live").unwrap();
-        let (programs, journal, saved) = Default::default();
-        let mut page = Page { socket, game: None, programs, journal, detector: DetectorOverview::default(), saved };
+        let mut socket = self.socket("/api/live").unwrap();
+        let Some(LiveMessage::Lab { info: lab }) = socket.next() else { panic!("le labo se présente d'abord") };
+        let (programs, journal, saved, sessions) = Default::default();
+        let detector = DetectorOverview::default();
+        let mut page = Page { socket, lab, game: None, programs, journal, detector, saved, sessions };
         for _ in 0..4 {
             assert!(page.listen());
         }
@@ -181,24 +184,40 @@ pub struct Socket(WebSocket<TcpStream>);
 impl Socket {
     /// Le message suivant de `/api/live`. `None` : le labo a fermé.
     pub fn next(&mut self) -> Option<LiveMessage> {
-        loop {
-            match self.0.read() {
-                Ok(Message::Text(text)) => return Some(serde_json::from_str(&text).unwrap()),
-                Ok(Message::Close(_)) => return None,
-                Ok(_) => {}
-                // Fermée avec une réponse à un « ping » encore en route : l'au revoir a pu se perdre.
-                Err(tungstenite::Error::Io(error)) if error.kind() == ErrorKind::ConnectionReset => return None,
-                Err(tungstenite::Error::Protocol(ProtocolError::ResetWithoutClosingHandshake)) => return None,
-                Err(error) => panic!("{error}"),
-            }
+        match self.read(Instant::now() + PATIENCE).expect("le labo n'a rien dit") {
+            Message::Text(text) => Some(serde_json::from_str(&text).unwrap()),
+            Message::Close(_) => None,
+            other => panic!("{other:?}"),
         }
     }
 
     /// Le message suivant de `/api/vision`.
     pub fn image(&mut self) -> Vec<u8> {
+        match self.read(Instant::now() + PATIENCE).expect("le labo n'a rien montré") {
+            Message::Binary(image) => image.into(),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// Un message du labo, ou sa fermeture. `None` : il n'a rien dit avant l'échéance. Ses « ping » ne comptent pas,
+    /// alors qu'ils font patienter le socket.
+    fn read(&mut self, deadline: Instant) -> Option<Message> {
         loop {
-            if let Message::Binary(image) = self.0.read().unwrap() {
-                return image.into();
+            let left = deadline.saturating_duration_since(Instant::now()).max(Duration::from_millis(1));
+            self.0.get_ref().set_read_timeout(Some(left)).unwrap();
+            match self.0.read() {
+                Ok(Message::Ping(_) | Message::Pong(_)) => {}
+                Ok(message) => return Some(message),
+                Err(tungstenite::Error::Io(error)) => match error.kind() {
+                    ErrorKind::WouldBlock | ErrorKind::TimedOut => return None,
+                    // Fermée avec une réponse à un « ping » encore en route : l'au revoir a pu se perdre.
+                    ErrorKind::ConnectionReset => return Some(Message::Close(None)),
+                    _ => panic!("{error}"),
+                },
+                Err(tungstenite::Error::Protocol(ProtocolError::ResetWithoutClosingHandshake)) => {
+                    return Some(Message::Close(None));
+                }
+                Err(error) => panic!("{error}"),
             }
         }
     }
@@ -207,30 +226,37 @@ impl Socket {
 /// Une page ouverte sur le direct : elle retient ce qu'elle apprend, message après message.
 pub struct Page {
     socket: Socket,
+    pub lab: LabInfo,
     pub game: Option<GameSnapshot>,
     pub programs: Vec<BotProgram>,
     pub journal: Vec<LogLine>,
     pub detector: DetectorOverview,
     pub saved: Vec<RunSummary>,
+    /// Chaque annonce d'une partie, dans l'ordre.
+    pub sessions: Vec<SessionSummary>,
 }
 
 impl Page {
     /// Reçoit un message. `false` : le labo a fermé.
     pub fn listen(&mut self) -> bool {
-        match self.socket.next() {
-            Some(LiveMessage::Game { snapshot }) => self.game = snapshot,
-            Some(LiveMessage::Bots { programs }) => self.programs = programs,
-            Some(LiveMessage::BotLog { reset, lines }) => {
+        self.socket.next().map(|message| self.learn(message)).is_some()
+    }
+
+    fn learn(&mut self, message: LiveMessage) {
+        match message {
+            LiveMessage::Lab { info } => self.lab = info,
+            LiveMessage::Game { snapshot } => self.game = snapshot,
+            LiveMessage::Bots { programs } => self.programs = programs,
+            LiveMessage::BotLog { reset, lines } => {
                 if reset {
                     self.journal.clear();
                 }
                 self.journal.extend(lines);
             }
-            Some(LiveMessage::RunSaved { run }) => self.saved.push(run),
-            Some(LiveMessage::Detector { overview }) => self.detector = overview,
-            None => return false,
+            LiveMessage::RunSaved { run } => self.saved.push(run),
+            LiveMessage::SessionSaved { session } => self.sessions.push(session),
+            LiveMessage::Detector { overview } => self.detector = overview,
         }
-        true
     }
 
     /// Écoute jusqu'à ce que la page montre ce qu'on attend. Un état qui ne fait que passer se voit aussi.
@@ -238,7 +264,11 @@ impl Page {
     pub fn until(&mut self, what: &str, mut ready: impl FnMut(&Self) -> bool) {
         let deadline = Instant::now() + PATIENCE;
         while !ready(self) {
-            assert!(self.listen(), "le labo a fermé avant : {what}");
+            match self.socket.read(deadline) {
+                Some(Message::Text(text)) => self.learn(serde_json::from_str(&text).unwrap()),
+                Some(_) => panic!("le labo a fermé avant : {what}"),
+                None => panic!("toujours pas : {what}\n{}\n{:?}", self.text(), self.programs),
+            }
             assert!(Instant::now() < deadline, "toujours pas : {what}\n{}\n{:?}", self.text(), self.programs);
         }
     }
