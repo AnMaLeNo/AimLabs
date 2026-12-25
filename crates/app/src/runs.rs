@@ -1,7 +1,7 @@
 //! Les résultats, au terminal.
 
 use aimlabs_core::bench::{BenchConfig, BenchResult, CrossingSeries, CrossingSpeeds, Headline, HeadlineUnit};
-use aimlabs_core::run::{Run, RunPlayer, RunSummary};
+use aimlabs_core::run::{PlayerSummary, Run, RunSummary};
 use anyhow::Context;
 use clap::Args;
 
@@ -44,7 +44,7 @@ pub fn run(home: &Home, args: &RunsArgs) -> anyhow::Result<()> {
 pub fn print(run: &Run) {
     let partial = if run.interrupted { ", interrompue" } else { "" };
     println!("{} : {}{partial}", bench_name(&run.bench), figure(&run.headline));
-    println!("  {}, {:.0} s, résultat {}", player_name(&run.player), run.seconds, run.id);
+    println!("  {}, {:.0} s, résultat {}", player_name(&PlayerSummary::from(&run.player)), run.seconds, run.id);
     let conditions = &run.conditions;
     let [width, height] = conditions.view;
     println!("  {width}×{height} à {:.0} images/s, {}", conditions.fps, conditions.gpu);
@@ -114,11 +114,11 @@ fn bench_name(bench: &BenchConfig) -> &'static str {
     }
 }
 
-fn player_name(player: &RunPlayer) -> &str {
+fn player_name(player: &PlayerSummary) -> &str {
     match player {
-        RunPlayer::Human => "à la souris",
-        RunPlayer::Bot { name, .. } => name,
-        RunPlayer::Oracle => "le plafond",
+        PlayerSummary::Human => "à la souris",
+        PlayerSummary::Bot { name, .. } => name,
+        PlayerSummary::Oracle => "le plafond",
     }
 }
 

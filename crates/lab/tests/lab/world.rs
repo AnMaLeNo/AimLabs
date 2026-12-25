@@ -75,12 +75,7 @@ pub fn options(scratch: &Path) -> LabOptions {
         port: 0,
         catalog: Catalog {
             agents: vec![AgentInfo { slug: "jett".into(), name: "Jett".into() }],
-            weapons: vec![WeaponInfo {
-                slug: "vandal".into(),
-                name: "Vandal".into(),
-                automatic: true,
-                shots_per_second: 9.75,
-            }],
+            weapons: vec![weapon("vandal", 9.75), weapon("escargot", 0.1)],
         },
         builtin_models: vec![ModelInfo {
             id: "livre-avec-le-jeu".into(),
@@ -92,6 +87,10 @@ pub fn options(scratch: &Path) -> LabOptions {
         }],
         trainer: vec!["sh".into(), scratch.join("train.sh").into()],
     }
+}
+
+fn weapon(slug: &str, shots_per_second: f32) -> WeaponInfo {
+    WeaponInfo { slug: slug.into(), name: slug.to_uppercase(), automatic: true, shots_per_second }
 }
 
 pub fn write_bot(scratch: &Path, id: &str, run: &[&str]) {

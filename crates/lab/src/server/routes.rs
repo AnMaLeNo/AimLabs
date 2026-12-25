@@ -1,9 +1,9 @@
 //! Ce qui répond à chaque adresse du tableau de [`crate::api`].
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use aimlabs_core::behavior::{BehaviorReport, Reference, SessionSummary};
+use aimlabs_core::bench::{BenchConfig, BenchPlan};
 use aimlabs_core::control::GameCommand;
 use aimlabs_core::run::{Run, RunSummary};
 use axum::extract::{Extension, Path, State, WebSocketUpgrade};
@@ -12,7 +12,7 @@ use axum::middleware::from_fn_with_state;
 use axum::response::Response;
 use axum::routing::{any, delete, get, post};
 use axum::{Json, Router};
-use tokio::time::timeout;
+use tokio::task::spawn_blocking;
 
 use super::guard::{self, Reach};
 use super::pages;
@@ -39,6 +39,7 @@ pub fn router(lab: Arc<Shared>, reach: Reach, leash: Leash) -> Router {
         .route("/api/live", get(watch_live))
         .route("/api/vision", get(watch_vision))
         .route("/api/game", post(command))
+        .route("/api/bench/plan", post(plan_bench))
         .route("/api/bots/{id}/start", post(start_bot))
         .route("/api/bots/stop", post(stop_bot))
         .route("/api/runs", get(runs))
@@ -61,23 +62,18 @@ pub fn router(lab: Arc<Shared>, reach: Reach, leash: Leash) -> Router {
 }
 
 async fn info(State(lab): Lab, headers: HeaderMap) -> Json<LabInfo> {
-    // Le réglage vient peut-être de changer : la réponse attend que les portes l'aient suivi.
-    let allowed = lab.settings.borrow().network.remote_lab;
-    let mut network = lab.network.subscribe();
-    let settled = timeout(Duration::from_secs(2), network.wait_for(|network| network.allowed == allowed)).await;
-    let remote_urls = settled.ok().and_then(Result::ok).map(|network| network.urls.clone()).unwrap_or_default();
-    Json(LabInfo {
-        version: env!("CARGO_PKG_VERSION").into(),
-        embedded: pages::is_embedded(&headers),
-        agents: lab.catalog.agents.clone(),
-        weapons: lab.catalog.weapons.clone(),
-        data_dir: lab.disk.root().display().to_string(),
-        remote_urls,
-    })
+    Json(lab.info(pages::is_embedded(&headers)))
 }
 
-async fn watch_live(State(lab): Lab, Extension(leash): Extension<Leash>, upgrade: WebSocketUpgrade) -> Response {
-    upgrade.max_message_size(MESSAGE_BYTES).on_upgrade(|socket| live::show(lab, Viewer::new(socket, leash)))
+async fn watch_live(
+    State(lab): Lab,
+    Extension(leash): Extension<Leash>,
+    headers: HeaderMap,
+    upgrade: WebSocketUpgrade,
+) -> Response {
+    let embedded = pages::is_embedded(&headers);
+    let upgrade = upgrade.max_message_size(MESSAGE_BYTES);
+    upgrade.on_upgrade(move |socket| live::show(lab, Viewer::new(socket, leash), embedded))
 }
 
 async fn watch_vision(State(lab): Lab, Extension(leash): Extension<Leash>, upgrade: WebSocketUpgrade) -> Response {
@@ -87,6 +83,15 @@ async fn watch_vision(State(lab): Lab, Extension(leash): Extension<Leash>, upgra
 async fn command(State(lab): Lab, Json(command): Json<GameCommand>) -> Done {
     lab.game.request(command).await?;
     DONE
+}
+
+async fn plan_bench(State(lab): Lab, Json(bench): Json<BenchConfig>) -> Answer<BenchPlan> {
+    let plan = lab.aside(move |lab| match lab.catalog.weapons.iter().find(|weapon| weapon.slug == bench.weapon()) {
+        Some(weapon) => bench.plan_at(weapon.shots_per_second),
+        // Le jeu met l'arme de départ à la place de celle qu'il n'a pas.
+        None => bench.plan(),
+    });
+    plan.await?.map(Json).map_err(|refused| ApiError::invalid(refused.to_string()))
 }
 
 async fn start_bot(State(lab): Lab, Path(id): Path<String>) -> Done {
@@ -100,17 +105,17 @@ async fn stop_bot(State(lab): Lab) -> Done {
 }
 
 async fn runs(State(lab): Lab) -> Answer<Vec<RunSummary>> {
-    lab.on_disk(|lab| lab.runs.list()).await.map(Json)
+    lab.aside(|lab| lab.runs.list()).await.map(Json)
 }
 
 async fn run(State(lab): Lab, Path(id): Path<String>) -> Answer<Run> {
-    let found = lab.on_disk(move |lab| lab.runs.get(&Id::parse(&id)?)).await?;
+    let found = lab.aside(move |lab| lab.runs.get(&Id::parse(&id)?)).await?;
     found.map(Json).ok_or_else(unknown_run)
 }
 
 async fn remove_run(State(lab): Lab, Path(id): Path<String>) -> Done {
     let id = Id::parse(&id).ok_or_else(unknown_run)?;
-    lab.on_disk(move |lab| lab.runs.remove(&id)).await?.map_err(|error| match error.kind() {
+    lab.aside(move |lab| lab.runs.remove(&id)).await?.map_err(|error| match error.kind() {
         std::io::ErrorKind::NotFound => unknown_run(),
         _ => ApiError::internal(format!("Ce résultat n'a pas pu être supprimé : {error}")),
     })?;
@@ -118,17 +123,17 @@ async fn remove_run(State(lab): Lab, Path(id): Path<String>) -> Done {
 }
 
 async fn sessions(State(lab): Lab) -> Answer<Vec<SessionSummary>> {
-    lab.on_disk(|lab| lab.sessions.list()).await.map(Json)
+    lab.aside(|lab| lab.sessions.list()).await.map(Json)
 }
 
 async fn session(State(lab): Lab, Path(id): Path<String>) -> Answer<BehaviorReport> {
-    let found = lab.on_disk(move |lab| lab.sessions.report(&Id::parse(&id)?)).await?;
+    let found = lab.aside(move |lab| lab.sessions.report(&Id::parse(&id)?)).await?;
     found.map(Json).ok_or_else(sessions::unknown)
 }
 
 async fn remove_session(State(lab): Lab, Path(id): Path<String>) -> Done {
     let id = Id::parse(&id).ok_or_else(sessions::unknown)?;
-    lab.on_disk(move |lab| lab.sessions.remove(&id)).await??;
+    lab.aside(move |lab| lab.sessions.remove(&id)).await??;
     DONE
 }
 
@@ -137,11 +142,14 @@ async fn reference(State(lab): Lab) -> Json<Reference> {
 }
 
 async fn choose_reference(State(lab): Lab, Json(choice): Json<ReferenceChoice>) -> Answer<Reference> {
-    lab.on_disk(move |lab| lab.sessions.choose(choice.sessions)).await?.map(Json)
+    let reference = lab.aside(move |lab| lab.sessions.choose(choice.sessions)).await??;
+    // Toutes les notes en dépendent : elles se refont sans faire attendre, et celles qui changent s'annoncent.
+    spawn_blocking(move || lab.sessions.list());
+    Ok(Json(reference))
 }
 
 async fn detector(State(lab): Lab) -> Answer<DetectorOverview> {
-    lab.on_disk(|lab| lab.detector.refresh()).await.map(Json)
+    lab.aside(|lab| lab.detector.refresh()).await.map(Json)
 }
 
 async fn train(State(lab): Lab, Json(request): Json<TrainingRequest>) -> Done {
@@ -155,7 +163,7 @@ async fn stop_training(State(lab): Lab) -> Done {
 }
 
 async fn remove_model(State(lab): Lab, Path(id): Path<String>) -> Done {
-    lab.on_disk(move |lab| lab.detector.remove(&id)).await??;
+    lab.aside(move |lab| lab.detector.remove(&id)).await??;
     DONE
 }
 

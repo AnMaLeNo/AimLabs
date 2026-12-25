@@ -30,6 +30,7 @@ mod id;
 mod journal;
 mod lab;
 mod live;
+mod news;
 mod process;
 mod runs;
 mod server;

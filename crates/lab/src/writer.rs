@@ -8,7 +8,8 @@ use std::thread::{Builder, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use aimlabs_core::behavior::RecordingChunk;
-use aimlabs_core::run::{Run, RunSummary};
+use aimlabs_core::run::Run;
+use tokio::runtime::Handle;
 
 use crate::lab::{Lab, Shared};
 use crate::sessions::Ongoing;
@@ -32,9 +33,9 @@ pub struct Writer {
 }
 
 impl Writer {
-    pub fn start(lab: Arc<Shared>) -> io::Result<Self> {
+    pub fn start(lab: Arc<Shared>, runtime: Handle) -> io::Result<Self> {
         let (jobs, inbox) = channel();
-        let thread = Builder::new().name("labo-disque".into()).spawn(move || work(&lab, &inbox))?;
+        let thread = Builder::new().name("labo-disque".into()).spawn(move || work(&lab, &runtime, &inbox))?;
         Ok(Self { jobs: Some(jobs), thread: Some(thread) })
     }
 
@@ -55,8 +56,8 @@ impl Drop for Writer {
     }
 }
 
-fn work(lab: &Shared, inbox: &Receiver<Job>) {
-    let mut recordings = Recordings { lab, ongoing: BTreeMap::new() };
+fn work(lab: &Arc<Shared>, runtime: &Handle, inbox: &Receiver<Job>) {
+    let mut recordings = Recordings { lab, runtime, ongoing: BTreeMap::new() };
     let mut settings_due: Option<Instant> = None;
     loop {
         let job = match settings_due {
@@ -65,11 +66,11 @@ fn work(lab: &Shared, inbox: &Receiver<Job>) {
         };
         match job {
             Ok(Job::Settings) => _ = settings_due.get_or_insert_with(|| Instant::now() + SETTINGS_PAUSE),
-            Ok(Job::Run(run)) => match lab.runs.save(&run) {
-                // Sans personne qui regarde, il n'y a personne à prévenir.
-                Ok(()) => _ = lab.saved.send(RunSummary::from(&*run)),
-                Err(error) => lab.journal.notice(&format!("Le résultat {} est perdu : {error}", run.id)),
-            },
+            Ok(Job::Run(run)) => {
+                if let Err(error) = lab.runs.save(&run) {
+                    lab.journal.notice(&format!("Le résultat {} est perdu : {error}", run.id));
+                }
+            }
             Ok(Job::Recording(chunk)) => recordings.write(&chunk),
             Ok(Job::GameLeft) => recordings.finish_all(),
             Err(end) => {
@@ -89,7 +90,8 @@ fn work(lab: &Shared, inbox: &Receiver<Job>) {
 
 /// Les parties en cours d'enregistrement.
 struct Recordings<'a> {
-    lab: &'a Shared,
+    lab: &'a Arc<Shared>,
+    runtime: &'a Handle,
     /// Par numéro. `None` : le disque l'a refusée, la suite est ignorée.
     ongoing: BTreeMap<u32, Option<Ongoing>>,
 }
@@ -113,8 +115,17 @@ impl Recordings<'_> {
     }
 
     fn finish(&mut self, session: u32) {
-        if let Some(Err(error)) = self.ongoing.remove(&session).flatten().map(Ongoing::finish) {
-            lost(self.lab, &error);
+        let Some(ongoing) = self.ongoing.remove(&session).flatten() else { return };
+        let id = ongoing.id.clone();
+        match ongoing.finish() {
+            // Personne à prévenir : elle sera jugée quand on lira la liste.
+            Ok(()) if self.lab.audience.is_empty() => {}
+            Ok(()) => {
+                // Pas dans ce fil : il attendrait que toutes les autres soient jugées, et retiendrait ce qui la suit.
+                let lab = self.lab.clone();
+                self.runtime.spawn_blocking(move || lab.sessions.announce(&id));
+            }
+            Err(error) => lost(self.lab, &error),
         }
     }
 

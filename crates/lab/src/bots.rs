@@ -11,6 +11,7 @@ use crate::api::{BotProgram, BotProgramState, LogSource};
 use crate::disk::{Folder, Found};
 use crate::error::ApiError;
 use crate::journal::Journal;
+use crate::live::publish;
 use crate::lock;
 use crate::process::{self, Launch, Tree};
 
@@ -140,11 +141,7 @@ impl Bots {
         {
             programs.push(program(&bot.id, &bot.manifest));
         }
-        self.shown.send_if_modified(|shown| {
-            let news = *shown != programs;
-            *shown = programs;
-            news
-        });
+        publish(&self.shown, programs);
     }
 
     fn say(&self, text: &str) {

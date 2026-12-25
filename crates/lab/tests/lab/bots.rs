@@ -59,6 +59,7 @@ fn a_program_is_heard_line_by_line_without_its_colours() {
            printf 'aïe\n' >&2
            printf '10 %%\r50 %%\r100 %%\n'
            ls -d bots
+           echo "$AIMLABS_MODELS"
            printf 'sans fin'
            echo > parlé
            exec sleep 100"#,
@@ -66,12 +67,14 @@ fn a_program_is_heard_line_by_line_without_its_colours() {
     let mut page = world.client.page();
     start(&world, "bavard");
     page.until("il tourne", |page| page.state("bavard") == Some(&BotProgramState::Running));
+    let models = world.data("models").display().to_string();
     for (from, text) in [
         (LogSource::Output, "prêt sur 127.0.0.1:7777"),
         (LogSource::Error, "aïe"),
         (LogSource::Output, "100 %"),
         // Lancé depuis le dossier qui contient `bots/`.
         (LogSource::Output, "bots"),
+        (LogSource::Output, &models),
     ] {
         page.until(text, |page| page.has_line(from, text));
     }

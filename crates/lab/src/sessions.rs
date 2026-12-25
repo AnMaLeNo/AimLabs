@@ -12,12 +12,14 @@ use crate::disk::{Disk, Folder, Found, files};
 use crate::error::ApiError;
 use crate::id::Id;
 use crate::lock;
+use crate::news::{News, Reader};
 
 pub struct Sessions {
     disk: Arc<Disk>,
     reference: Mutex<Reference>,
     /// Peut rester verrouillé longtemps : le temps de refaire toutes les analyses, après un changement de référence.
     summaries: Mutex<Folder<SessionSummary>>,
+    news: News<SessionSummary>,
 }
 
 impl Sessions {
@@ -28,24 +30,45 @@ impl Sessions {
 
     pub fn new(disk: Arc<Disk>) -> Self {
         let reference = disk.read_json(&disk.path(Self::REFERENCE)).unwrap_or_default();
-        // Le jeu s'est arrêté sans les finir : elles se lisent jusqu'à leur dernier morceau.
         for Found { path, .. } in files(&disk.path(Disk::SESSIONS), Self::ONGOING) {
-            let _ = fs::rename(&path, path.with_extension(Self::RECORDING));
+            // Un jeu ouvert à côté tient encore la sienne. Celles que personne ne tient n'ont pas été finies : elles se
+            // lisent jusqu'à leur dernier morceau.
+            if File::open(&path).is_ok_and(|file| file.try_lock().is_ok()) {
+                let _ = fs::rename(&path, path.with_extension(Self::RECORDING));
+            }
         }
-        Self { disk, reference: Mutex::new(reference), summaries: Mutex::default() }
+        Self { disk, reference: Mutex::new(reference), summaries: Mutex::default(), news: News::default() }
     }
 
-    /// Les plus récentes d'abord.
+    /// Les parties qui se garderont désormais, et celles dont la note changera.
+    pub fn saved(&self) -> Reader<SessionSummary> {
+        self.news.reader()
+    }
+
+    /// Les plus récentes d'abord. Celles qui ne sont pas jugées, ou plus, le sont au passage ; une note qui en change
+    /// s'annonce.
     pub fn list(&self) -> Vec<SessionSummary> {
         let mut summaries = lock(&self.summaries);
         // Lue sous ce verrou : si elle change ensuite, `choose` fera oublier ce qui est calculé ici.
         let reference = self.reference();
         summaries.refresh(files(&self.disk.path(Disk::SESSIONS), Self::RECORDING), |name, _| {
-            Some(self.report_against(&Id::parse(name)?, &reference)?.session)
+            let session = self.report_against(&Id::parse(name)?, &reference)?.session;
+            self.news.observe(name, &session);
+            Some(session)
         });
         let mut sessions: Vec<_> = summaries.iter().map(|(_, session)| session.clone()).collect();
         sessions.sort_by(|a, b| (b.started_at, &b.id).cmp(&(a.started_at, &a.id)));
         sessions
+    }
+
+    /// Annonce une partie qui vient d'être gardée. Peut attendre longtemps le verrou des notes.
+    pub fn announce(&self, id: &Id) {
+        // Sous le même verrou que la liste : une note faite avec l'ancienne référence ne doit pas passer après la
+        // nouvelle.
+        let _judging = lock(&self.summaries);
+        if let Some(report) = self.report(id) {
+            self.news.announce(id.as_str(), report.session);
+        }
     }
 
     pub fn report(&self, id: &Id) -> Option<BehaviorReport> {
@@ -54,8 +77,13 @@ impl Sessions {
 
     /// Commence le fichier d'une partie. Elle n'est dans la liste qu'une fois finie.
     pub fn begin(&self, started_at: u64) -> io::Result<Ongoing> {
-        let path = self.path(&Id::new(started_at));
-        Ok(Ongoing { file: File::create_new(path.with_extension(Self::ONGOING))?, path })
+        let id = Id::new(started_at);
+        let path = self.path(&id);
+        let file = File::create_new(path.with_extension(Self::ONGOING))?;
+        // Un autre labo ouvert sur ce dossier (`aimlabs runs` pendant la partie) voit ainsi qu'elle n'est pas abandonnée.
+        // Certains disques ne savent pas le faire : au pire, il la range avant qu'elle soit finie.
+        let _ = file.try_lock();
+        Ok(Ongoing { id, file, path })
     }
 
     pub fn remove(&self, id: &Id) -> Result<(), ApiError> {
@@ -67,7 +95,9 @@ impl Sessions {
         fs::remove_file(self.path(id)).map_err(|error| match error.kind() {
             io::ErrorKind::NotFound => unknown(),
             _ => ApiError::internal(format!("Cette partie n'a pas pu être supprimée : {error}")),
-        })
+        })?;
+        self.news.forget(id.as_str());
+        Ok(())
     }
 
     pub fn reference(&self) -> Reference {
@@ -89,12 +119,13 @@ impl Sessions {
         if !all_read {
             return Err(unknown());
         }
+        // D'un seul tenant : deux personnes peuvent la choisir en même temps, et toutes les notes en dépendent.
+        let mut summaries = lock(&self.summaries);
         self.disk
             .write_json(&self.disk.path(Self::REFERENCE), &reference)
             .map_err(|error| ApiError::internal(format!("La référence n'a pas pu être enregistrée : {error}")))?;
         *lock(&self.reference) = reference.clone();
-        // Toutes les notes en dépendent.
-        lock(&self.summaries).forget();
+        summaries.forget();
         Ok(reference)
     }
 
@@ -118,6 +149,7 @@ impl Sessions {
 
 /// Une partie qui s'enregistre.
 pub struct Ongoing {
+    pub id: Id,
     file: File,
     /// Où elle ira une fois finie.
     path: PathBuf,

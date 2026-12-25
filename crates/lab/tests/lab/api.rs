@@ -1,8 +1,9 @@
 //! Chaque adresse du tableau de `api.rs`, et ses refus.
 
 use aimlabs_core::behavior::{BehaviorReport, RecordingChunk, Reference, SessionSummary};
+use aimlabs_core::bench::{BenchConfig, BenchPlan, CrossingConfig};
 use aimlabs_core::control::GameCommand;
-use aimlabs_core::run::{Run, RunSummary};
+use aimlabs_core::run::{PlayerSummary, Run, RunSummary};
 use aimlabs_core::settings::Stage;
 use aimlabs_lab::api::{LabInfo, ReferenceChoice};
 
@@ -58,6 +59,26 @@ fn a_senseless_request_is_refused_in_a_sentence() {
 }
 
 #[test]
+fn a_bench_is_planned_with_the_real_weapon() {
+    let world = World::new();
+    let plan = |bench: &BenchConfig| world.client.send("POST", "/api/bench/plan", bench);
+    let crossing = |weapon: &str| {
+        BenchConfig::Crossing(CrossingConfig { weapon: weapon.into(), distances: vec![5.0], ..Default::default() })
+    };
+    // Une arme du catalogue, à sa cadence ; le jeu remplace celle qu'il n'a pas, et le plan aussi.
+    let slow = plan(&crossing("escargot")).json::<BenchPlan>();
+    assert_eq!(slow, crossing("escargot").plan_at(0.1).unwrap());
+    assert_ne!(slow, crossing("escargot").plan().unwrap());
+    assert_eq!(plan(&crossing("inconnue")).json::<BenchPlan>(), crossing("inconnue").plan().unwrap());
+
+    // Ce qui ne peut pas se jouer : la phrase que dirait le jeu.
+    let empty = BenchConfig::Crossing(CrossingConfig { distances: vec![], ..Default::default() });
+    assert_eq!(plan(&empty).refusal(422), empty.check().unwrap_err().to_string());
+    let nonsense = world.client.call("POST", "/api/bench/plan", Some(("application/json", "{\"kind\":\"danse\"}")));
+    assert!(nonsense.refusal(422).contains("danse"));
+}
+
+#[test]
 fn results_are_listed_read_and_removed() {
     let world = World::new();
     let list = || world.client.get("/api/runs").json::<Vec<RunSummary>>();
@@ -70,6 +91,10 @@ fn results_are_listed_read_and_removed() {
     let full: Run = world.client.get(&format!("/api/runs/{older}")).json();
     assert_eq!(full, Run { id: older.clone(), ..run(1_798_000_000, 0.5) });
     assert_eq!(list()[1], RunSummary::from(&full));
+    // La liste dit qui a joué, pas avec quels réglages.
+    let player = PlayerSummary::Bot { name: "Tireur".into(), version: "1".into(), remote: false };
+    assert_eq!(list()[1].player, player);
+    assert!(!world.client.get("/api/runs").text().contains("Confiance minimale"));
 
     world.client.delete(&format!("/api/runs/{older}")).done();
     world.client.delete(&format!("/api/runs/{older}")).refusal(404);

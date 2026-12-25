@@ -9,15 +9,22 @@ use aimlabs_core::run::{Run, RunSummary};
 use crate::disk::{Disk, Folder, files};
 use crate::id::Id;
 use crate::lock;
+use crate::news::{News, Reader};
 
 pub struct Runs {
     disk: Arc<Disk>,
     summaries: Mutex<Folder<RunSummary>>,
+    news: News<RunSummary>,
 }
 
 impl Runs {
     pub fn new(disk: Arc<Disk>) -> Self {
-        Self { disk, summaries: Mutex::default() }
+        Self { disk, summaries: Mutex::default(), news: News::default() }
+    }
+
+    /// Les résultats qui s'enregistreront désormais.
+    pub fn saved(&self) -> Reader<RunSummary> {
+        self.news.reader()
     }
 
     /// Les plus récents d'abord. La première fois, lit tous les fichiers ; ensuite, seulement les nouveaux.
@@ -37,12 +44,17 @@ impl Runs {
         Some(Run { id: id.to_string(), ..run })
     }
 
+    /// Garde un résultat et l'annonce.
     pub fn save(&self, run: &Run) -> io::Result<()> {
-        self.disk.write_json(&self.path(&Id::parse(&run.id).ok_or(io::ErrorKind::InvalidFilename)?), run)
+        self.disk.write_json(&self.path(&Id::parse(&run.id).ok_or(io::ErrorKind::InvalidFilename)?), run)?;
+        self.news.announce(&run.id, RunSummary::from(run));
+        Ok(())
     }
 
     pub fn remove(&self, id: &Id) -> io::Result<()> {
-        std::fs::remove_file(self.path(id))
+        std::fs::remove_file(self.path(id))?;
+        self.news.forget(id.as_str());
+        Ok(())
     }
 
     fn path(&self, id: &Id) -> PathBuf {

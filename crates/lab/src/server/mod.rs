@@ -6,5 +6,5 @@ mod guard;
 mod pages;
 mod routes;
 
-pub use doors::{Door, Network, follow_network, network_addresses, open_local};
+pub use doors::{Door, follow_network, network_addresses, open_local};
 pub use pages::EMBEDDED;
