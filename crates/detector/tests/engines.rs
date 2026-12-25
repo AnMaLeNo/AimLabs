@@ -46,6 +46,20 @@ fn the_fast_engine_sees_what_the_processor_sees() {
     }
 }
 
+/// Changer de modèle n'arrête pas celui qui sert : l'un se prépare pendant que l'autre regarde.
+#[test]
+#[ignore = "carte graphique"]
+fn a_detector_works_while_another_gets_ready() {
+    let mut detector = open("petit", FAST);
+    let rgb = picture("deux", 256);
+    let expected = detector.look(&rgb, 256).unwrap().people.to_vec();
+    let other = std::thread::spawn(|| drop(open("grand", FAST)));
+    while !other.is_finished() {
+        assert_eq!(detector.look(&rgb, 256).unwrap().people, expected);
+    }
+    other.join().unwrap();
+}
+
 /// Un programme de visée peut préparer son détecteur dans un fil et s'en servir dans un autre.
 #[test]
 #[ignore = "carte graphique"]

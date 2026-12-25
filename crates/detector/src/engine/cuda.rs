@@ -5,7 +5,7 @@
 //! rejeu et une lecture.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock};
 
 use burn_cubecl::CubeBackend;
 use burn_cubecl::cubecl::config::cache::CacheConfig;
@@ -25,6 +25,10 @@ type Recording = Graph<Tensor<1>, Box<dyn FnMut() -> Tensor<1> + Send>>;
 /// Combien de fois essayer d'enregistrer le graphe.
 const ATTEMPTS: usize = 10;
 
+/// CubeCL enregistre en mode global : pendant ce temps, CUDA refuse aux autres fils du programme jusqu'à la lecture d'un
+/// résultat. Un enregistrement est donc seul, et les regards des autres détecteurs l'attendent.
+static RECORDING: RwLock<()> = RwLock::new(());
+
 pub(crate) struct Cuda {
     /// Le flux de travail où le graphe a été enregistré. CubeCL en donne un à chaque fil, et ne garantit l'ordre que dans
     /// un même flux.
@@ -40,6 +44,7 @@ pub(crate) struct Cuda {
 impl Cuda {
     pub fn new(plan: &Plan, weights: &[Weights], side: usize) -> Result<Self, String> {
         let device = device()?;
+        let _alone = RECORDING.write().unwrap_or_else(PoisonError::into_inner);
         // Burn panique quand la carte refuse quelque chose : pilote trop ancien, plus de mémoire…
         catch_unwind(AssertUnwindSafe(|| Self::record(plan, weights, side, device)))
             .unwrap_or_else(|_| Err("la carte a refusé le réseau (voir plus haut)".into()))
@@ -73,6 +78,7 @@ impl Cuda {
 
 impl Runner for Cuda {
     fn run(&mut self, rgb: &[u8]) -> Result<Maps<'_>, String> {
+        let _nobody_records = RECORDING.read().unwrap_or_else(PoisonError::into_inner);
         let maps = self.stream.executes(|| {
             self.input.client.write(&self.input.handle, Bytes::from_bytes_vec(rgb.to_vec()));
             // SAFETY : `self` garde l'entrée et la sortie, et la fermeture que porte le graphe garde les poids ; personne
