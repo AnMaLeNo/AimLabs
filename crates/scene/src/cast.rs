@@ -11,13 +11,13 @@ use glam::{Affine3A, Quat, Vec3};
 use crate::gpu::Gpu;
 use crate::hands::{self, Grip};
 use crate::library::Library;
+use crate::loader::Urgency;
 use crate::look::Look;
 use crate::mannequin;
 use crate::model::Model;
 use crate::picture::{Figure, Hands};
 use crate::render::Layouts;
 use crate::render::frame::{Ball, Camera, Drawn, Frame, Instance, Placement, Shadows, Tile, View, ViewUniform};
-use crate::requests::Urgency;
 use crate::upload::Uploader;
 
 /// Durée du rougissement d'un personnage touché, en secondes, et part de rouge à l'instant de la balle.
@@ -86,7 +86,6 @@ impl Cast {
         shadows: Tile,
         map: [u32; 2],
     ) -> Option<Vec3> {
-        self.library.calm_down();
         let walls = frame.add_walls(shot.walls);
         let mut casters: Vec<Ball> = shot.walls.iter().map(around_wall).collect();
 
