@@ -19,7 +19,7 @@ pub struct Moves {
     pub mouse: Vec2,
     pub held: Held,
     pub pressed: Pressed,
-    /// Les touches enfoncées, dans l'ordre : celles d'un programme de visée ne sont pas des actions du jeu.
+    /// Les touches enfoncées, dans l'ordre : celles d'un bot ne sont pas des actions du jeu.
     pub strokes: Vec<String>,
 }
 

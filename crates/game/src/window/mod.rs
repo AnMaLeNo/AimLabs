@@ -213,7 +213,8 @@ impl<'lab> Table<'lab> {
 
     /// Se ferme, parce qu'on le lui demande ou que le jeu ne peut pas continuer.
     fn close(mut self, failure: Option<&GameError>) {
-        if let Some(place) = self.place {
+        // Une épreuve demandée au lancement a ses propres réglages, que rien ne doit faire garder.
+        if let Some(place) = self.place.filter(|_| !self.sitting) {
             self.play.keep_window(place);
         }
         self.play.close(failure);

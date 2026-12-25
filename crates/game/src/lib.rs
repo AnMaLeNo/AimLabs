@@ -1,9 +1,9 @@
 //! Le jeu : la boucle, la fenêtre, les entrées, l'image donnée au bot, ce que le joueur voit par-dessus.
 //! Ce qui décide est dans `aimlabs-core`, ce qui dessine la partie dans `aimlabs-scene`.
 //!
-//! Une image, dans l'ordre : les entrées et les commandes du programme, un pas de simulation, le rendu dans une texture à
-//! la taille de l'écran, la découpe pour le programme, puis, si l'écran veut bien d'une image, le HUD par-dessus. Le
-//! programme n'attend donc jamais ni le HUD ni l'écran.
+//! Une image, dans l'ordre : les entrées et les commandes du bot, un pas de simulation, le rendu dans une texture à la
+//! taille de l'écran, la découpe pour le bot, puis, si l'écran veut bien d'une image, le HUD par-dessus. Le bot
+//! n'attend donc jamais ni le HUD ni l'écran.
 
 mod clock;
 mod display;

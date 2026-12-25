@@ -1,5 +1,5 @@
-//! L'écran du joueur, à son propre rythme : le système ne libère une image d'écran que quand il a fini d'en montrer une,
-//! et le programme de visée n'a pas à l'attendre.
+//! L'écran du joueur, à son propre rythme : le système ne libère une image d'écran que quand il a fini d'en montrer
+//! une, et le bot n'a pas à l'attendre.
 //!
 //! Un fil à part demande l'image d'écran suivante et attend qu'elle se libère ([`Turns`]). La boucle du jeu s'en sert si
 //! elle est là, et sinon passe à l'image suivante de la partie. Mesuré sur un MacBook en plein écran : sans cela, le jeu

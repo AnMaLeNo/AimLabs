@@ -20,7 +20,7 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Redirect, Response};
 
 use super::code::Code;
-use super::pages;
+use super::pages::{self, Given};
 use crate::error::ApiError;
 
 /// D'où viennent les demandes qui passent par une porte.
@@ -34,7 +34,7 @@ pub enum Reach {
 
 /// Le témoin qu'un navigateur a donné le bon code.
 const COOKIE: &str = "aimlabs-code";
-/// Un an : le code, lui, ne change pas.
+/// Un an : le code, lui, ne change que si on le demande.
 const COOKIE_SECONDS: u32 = 365 * 24 * 3600;
 
 pub async fn check(State(reach): State<Reach>, request: Request, next: Next) -> Response {
@@ -43,11 +43,16 @@ pub async fn check(State(reach): State<Reach>, request: Request, next: Next) -> 
     let mut response = match entry(&reach, &request, api) {
         Ok(()) => next.run(request).await,
         Err(Refused::Stranger(why)) => ApiError::new(StatusCode::FORBIDDEN, why).into_response(),
-        Err(Refused::NoCode) if api => {
+        Err(Refused::Closed(Given::Outdated)) if api => {
+            let why = "Le code a changé : entre le nouveau, que le jeu affiche dans ses réglages.";
+            ApiError::new(StatusCode::UNAUTHORIZED, why).into_response()
+        }
+        Err(Refused::Closed(_)) if api => {
             ApiError::new(StatusCode::UNAUTHORIZED, "Il faut le code affiché par le jeu.").into_response()
         }
-        Err(Refused::NoCode) => pages::ask_for_code(),
-        Err(Refused::CodeGiven(code)) => signed_in(&code),
+        Err(Refused::Closed(given)) => pages::ask_for_code(given),
+        // Le code quitte l'adresse, où l'historique et les captures d'écran le montreraient.
+        Err(Refused::CodeGiven(code)) => ([pass(&code)], Redirect::to("/")).into_response(),
     };
     if api && (response.status().is_client_error() || response.status().is_server_error()) {
         response = in_json(response).await;
@@ -62,7 +67,7 @@ enum Refused {
     /// La demande ne vient pas de notre interface.
     Stranger(&'static str),
     /// Il manque le code, ou ce n'est pas le bon.
-    NoCode,
+    Closed(Given),
     /// Le bon code, dans l'adresse : il passe dans un témoin.
     CodeGiven(Code),
 }
@@ -90,13 +95,15 @@ fn entry(reach: &Reach, request: &Request, api: bool) -> Result<(), Refused> {
         return Ok(());
     }
     let mut parameters = request.uri().query().unwrap_or_default().split('&');
+    // Un formulaire écrit « + » les espaces qu'on a pu copier avec le code.
     let given = parameters.find_map(|parameter| parameter.strip_prefix("code="));
-    match given {
-        Some(given) if request.method() == Method::GET && code.is(&given.to_ascii_lowercase()) => {
-            Err(Refused::CodeGiven(code.clone()))
-        }
-        _ => Err(Refused::NoCode),
-    }
+    let given = given.map(|given| given.replace('+', "").to_ascii_lowercase());
+    Err(match given {
+        Some(given) if request.method() == Method::GET && code.is(&given) => Refused::CodeGiven(code.clone()),
+        Some(_) => Refused::Closed(Given::Wrong),
+        None if cookies(headers, COOKIE).next().is_some() => Refused::Closed(Given::Outdated),
+        None => Refused::Closed(Given::Nothing),
+    })
 }
 
 /// `host` désigne-t-il cette machine sans passer par un nom que quelqu'un d'autre pourrait faire pointer ici ?
@@ -129,13 +136,12 @@ pub fn cookies<'a>(headers: &'a HeaderMap, name: &'a str) -> impl Iterator<Item 
         .filter_map(move |cookie| cookie.trim().strip_prefix(name)?.strip_prefix('='))
 }
 
-/// Le code quitte l'adresse, où l'historique et les captures d'écran le montreraient.
-fn signed_in(code: &Code) -> Response {
+/// Le témoin que ce navigateur rendra à chaque demande : il a donné le bon code.
+pub fn pass(code: &Code) -> (HeaderName, String) {
     // `Lax` et non `Strict` : ouvert depuis un message, le lien arrive d'un autre site, et `Strict` retiendrait le témoin
     // juste après l'avoir posé.
     let code = code.as_str();
-    let cookie = format!("{COOKIE}={code}; Path=/; Max-Age={COOKIE_SECONDS}; HttpOnly; SameSite=Lax");
-    ([(header::SET_COOKIE, cookie)], Redirect::to("/")).into_response()
+    (header::SET_COOKIE, format!("{COOKIE}={code}; Path=/; Max-Age={COOKIE_SECONDS}; HttpOnly; SameSite=Lax"))
 }
 
 /// Une erreur née hors de nos fonctions (une adresse inconnue, une demande illisible) prend la forme des autres.
@@ -148,6 +154,7 @@ async fn in_json(response: Response) -> Response {
     let what = match status {
         StatusCode::NOT_FOUND => "Cette adresse n'existe pas",
         StatusCode::METHOD_NOT_ALLOWED => "Cette adresse ne s'utilise pas ainsi",
+        StatusCode::REQUEST_TIMEOUT => "La suite de cette demande n'est pas arrivée",
         StatusCode::PAYLOAD_TOO_LARGE => "Cette demande est trop longue",
         StatusCode::UNSUPPORTED_MEDIA_TYPE => "Une demande s'envoie en JSON",
         _ => "Cette demande est illisible",
@@ -210,7 +217,7 @@ mod tests {
 
     fn code() -> Code {
         let scratch = tempfile::tempdir().unwrap();
-        let disk = crate::disk::Disk::open(scratch.path().into(), crate::journal::Journal::new()).unwrap();
+        let disk = crate::disk::Disk::open(scratch.path().into(), Default::default()).unwrap();
         Code::open(&disk).unwrap()
     }
 }

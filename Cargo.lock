@@ -244,6 +244,8 @@ dependencies = [
  "anstream",
  "axum",
  "getrandom 0.4.4",
+ "hyper",
+ "hyper-util",
  "if-addrs",
  "jpeg-encoder",
  "process-wrap",

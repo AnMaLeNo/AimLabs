@@ -1,15 +1,19 @@
-//! Les programmes de visée que le labo sait lancer : ceux qu'un `bots/<nom>/bot.toml` décrit. Un seul tourne à la fois.
+//! Les bots que le labo sait lancer : ceux que décrit un `bots/<nom>/bot.toml`, ou un simple `bots/<nom>.toml` quand le
+//! programme est rangé ailleurs. Un seul tourne à la fois.
 
-use std::ffi::OsString;
+use std::collections::BTreeMap;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde::Deserialize;
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::api::{BotProgram, BotProgramState, LogSource};
-use crate::disk::{Folder, Found};
-use crate::error::ApiError;
+use crate::cargo::{self, Stage};
+use crate::disk::{Folder, Found, entries, files};
+use crate::error::{ApiError, reason};
 use crate::journal::Journal;
 use crate::live::publish;
 use crate::lock;
@@ -27,7 +31,7 @@ struct Manifest {
 
 pub struct Bots {
     dir: PathBuf,
-    /// Où sont les modèles entraînés ici : un programme les trouve par `AIMLABS_MODELS`.
+    /// Où sont les modèles entraînés ici : un bot les trouve par `AIMLABS_MODELS`.
     models: PathBuf,
     journal: Arc<Journal>,
     state: Mutex<State>,
@@ -38,6 +42,8 @@ pub struct Bots {
 #[derive(Default)]
 struct State {
     programs: Folder<Manifest>,
+    /// Ce qui ne va pas dans le dossier, et si la personne le sait déjà.
+    troubles: BTreeMap<String, bool>,
     /// Le dernier lancé : le seul qui puisse être ailleurs qu'à l'arrêt.
     current: Option<(Bot, BotProgramState)>,
 }
@@ -48,7 +54,7 @@ struct Bot {
     manifest: Manifest,
 }
 
-/// L'état d'un programme, à regarder de temps en temps pendant que le jeu tourne.
+/// L'état d'un bot, à regarder de temps en temps pendant que le jeu tourne.
 pub struct BotWatch {
     id: String,
     programs: watch::Receiver<Vec<BotProgram>>,
@@ -90,28 +96,62 @@ impl Bots {
         BotWatch { id: id.to_owned(), programs: self.subscribe() }
     }
 
-    /// Relit les `bot.toml` qui ont changé. Lit le disque.
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    /// Relit les descriptions qui ont changé. Lit le disque.
     pub fn refresh(&self) {
-        let manifests = std::fs::read_dir(&self.dir).into_iter().flatten().flatten().filter_map(|entry| {
-            let path = entry.path().join("bot.toml");
-            let metadata = std::fs::metadata(&path).ok()?;
-            Some(Found::new(entry.file_name().into_string().ok()?, path, &metadata))
+        let (Ok(folders), Ok(files)) = (entries(&self.dir), files(&self.dir, "toml")) else { return };
+        let described = folders.into_iter().filter_map(|folder| {
+            let path = folder.path().join("bot.toml");
+            let metadata = path.metadata().ok()?;
+            Some(Found::new(folder.file_name().into_string().ok()?, path, &metadata))
         });
-        let changed = lock(&self.state).programs.refresh(manifests.collect(), |id, path| {
-            read_manifest(path)
-                .map_err(|why| self.journal.notice(&format!("bots/{id}/bot.toml ne va pas : {why}")))
-                .ok()
+        let mut found: Vec<_> = described.collect();
+        let mut troubles = Vec::from_iter(cargo::stray_folder(&self.dir));
+        for file in files {
+            let id = &file.name;
+            if found.iter().any(|folder| folder.name == *id) {
+                troubles.push(format!("bots/{id}.toml est ignoré : bots/{id}/bot.toml porte déjà ce nom."));
+            } else {
+                found.push(file);
+            }
+        }
+
+        let mut state = lock(&self.state);
+        let State { programs, troubles: known, .. } = &mut *state;
+        let changed = programs.refresh(found, |id, path| {
+            let single = path.parent() == Some(&self.dir);
+            let shown = if single { format!("bots/{id}.toml") } else { format!("bots/{id}/bot.toml") };
+            read_manifest(path).map_err(|why| self.journal.notice(&format!("{shown} ne va pas : {why}."))).ok()
         });
+        // Un ennui se dit la deuxième fois qu'on le voit : un dossier qu'on est en train de remplir n'en est pas un.
+        let seen_before = |trouble: String| {
+            let told = known.get(&trouble).copied();
+            if told == Some(false) {
+                self.journal.notice(&trouble);
+            }
+            (trouble, told.is_some())
+        };
+        *known = troubles.into_iter().map(seen_before).collect();
+        drop(state);
         if changed {
             self.show();
         }
     }
 
-    /// Lance un programme ; celui qui tournait s'arrête d'abord. Rend la main une fois qu'il est lancé, ou que sa
-    /// compilation a commencé.
+    /// Pourquoi ce bot ne peut pas être lancé, si on le sait d'avance. Lit le disque.
+    pub fn check(&self, id: &str) -> Result<(), ApiError> {
+        let manifest = lock(&self.state).programs.get(id).cloned().ok_or_else(|| unknown(id))?;
+        let by_cargo = manifest.run.first().is_some_and(|program| cargo::is_cargo(OsStr::new(program)));
+        cargo::stray_folder(&self.dir).filter(|_| by_cargo).map_or(Ok(()), |stray| Err(ApiError::conflict(stray)))
+    }
+
+    /// Lance un bot ; celui qui tournait s'arrête d'abord. Rend la main une fois qu'il est lancé, ou que sa compilation a
+    /// commencé.
     pub async fn start(&self, id: &str, game: String) -> Result<(), ApiError> {
-        let manifest = lock(&self.state).programs.get(id).cloned();
-        let manifest = manifest.ok_or_else(|| ApiError::not_found(format!("Aucun bot ne s'appelle « {id} ».")))?;
+        let manifest = lock(&self.state).programs.get(id).cloned().ok_or_else(|| unknown(id))?;
         let (launched, answer) = oneshot::channel();
         let _ = self.orders.send(Order::Start { bot: Bot { id: id.to_owned(), manifest }, game, launched });
         match answer.await {
@@ -120,7 +160,7 @@ impl Bots {
         }
     }
 
-    /// Arrête le programme qui tourne, s'il y en a un, et attend qu'il n'en reste rien.
+    /// Arrête le bot qui tourne, s'il y en a un, et attend qu'il n'en reste rien.
     pub async fn stop(&self) {
         let _ = self.order_stop().await;
     }
@@ -166,8 +206,12 @@ impl Bots {
     }
 }
 
+fn unknown(id: &str) -> ApiError {
+    ApiError::not_found(format!("Aucun bot ne s'appelle « {id} »."))
+}
+
 fn read_manifest(path: &Path) -> Result<Manifest, String> {
-    let text = std::fs::read_to_string(path).map_err(|error| error.to_string())?;
+    let text = std::fs::read_to_string(path).map_err(|error| reason(&error))?;
     let manifest: Manifest = toml::from_str(&text).map_err(|error| {
         format!("{} (il faut `name`, `description` et `run = [\"commande\", \"argument\"]`)", error.message())
     })?;
@@ -189,18 +233,17 @@ impl Supervisor {
         }
     }
 
-    /// Mène un programme de son lancement à sa fin, et rend l'ordre suivant.
+    /// Mène un bot de son lancement à sa fin, et rend l'ordre suivant.
     async fn start(&mut self, bot: Bot, game: String, launched: oneshot::Sender<Result<(), String>>) -> Option<Order> {
         let bots = &self.bots;
         let name = bot.manifest.name.clone();
         let mut launched = Some(launched);
-        let build = build_step(&bot.manifest.run).map(|build| (build, BotProgramState::Building));
         bots.journal.restart();
-        for (command, state) in build.into_iter().chain([(bot.manifest.run.clone(), BotProgramState::Running)]) {
-            let building = state == BotProgramState::Building;
-            bots.say(&format!("$ {}", command.join(" ")));
+        for (stage, command) in cargo::stages(bot.manifest.run.iter().map(OsString::from).collect()) {
+            let building = stage == Stage::Build;
+            bots.say(&process::shown(&command));
             let launch = Launch {
-                command: command.into_iter().map(OsString::from).collect(),
+                command,
                 dir: bots.dir.parent().unwrap_or(&bots.dir).to_owned(),
                 env: vec![
                     ("AIMLABS_GAME", game.clone().into()),
@@ -211,7 +254,13 @@ impl Supervisor {
                 background: building,
             };
             let journal = bots.journal.clone();
-            let mut tree = match Tree::launch(&launch, move |from, line| journal.write(from, &line)).await {
+            let too_old = Arc::new(AtomicBool::new(false));
+            let warned = too_old.clone();
+            let hear = move |from, line: String| {
+                warned.fetch_or(building && cargo::is_too_old(&line), Ordering::Relaxed);
+                journal.write(from, &line);
+            };
+            let mut tree = match Tree::launch(&launch, hear).await {
                 Ok(tree) => tree,
                 Err(error) => {
                     let why = process::explain(&launch.command, &error);
@@ -223,7 +272,7 @@ impl Supervisor {
                     return self.orders.recv().await;
                 }
             };
-            bots.set_state(&bot, state);
+            bots.set_state(&bot, if building { BotProgramState::Building } else { BotProgramState::Running });
             if let Some(launched) = launched.take() {
                 let _ = launched.send(Ok(()));
             }
@@ -240,6 +289,9 @@ impl Supervisor {
                             let how = code.map_or("tué par le système".into(), |code| format!("code {code}"));
                             let what = if building { "ne se compile pas" } else { "s'est arrêté tout seul" };
                             bots.say(&format!("{name} {what} ({how})."));
+                            if too_old.load(Ordering::Relaxed) {
+                                bots.say(cargo::upgrade());
+                            }
                             bots.set_state(&bot, BotProgramState::Failed { code });
                         }
                     }
@@ -257,42 +309,9 @@ impl Supervisor {
     }
 }
 
-/// La compilation que `cargo run` ferait d'abord, à part : tant qu'elle dure, le programme ne tourne pas encore. La vraie
-/// commande passe ensuite telle quelle, avec tout ce que cargo prépare pour elle.
-fn build_step(run: &[String]) -> Option<Vec<String>> {
-    let (program, arguments) = run.split_first()?;
-    if Path::new(program).file_stem()? != "cargo" {
-        return None;
-    }
-    // Après `--`, c'est au programme que cargo parle.
-    let own = arguments.split(|argument| argument == "--").next()?;
-    let verb = own.iter().position(|argument| argument == "run" || argument == "r")?;
-    // Muette, une compilation de deux minutes passerait pour un blocage.
-    let spoken = |argument: &&String| !["--quiet", "-q"].contains(&argument.as_str());
-    let mut build = vec![program.clone()];
-    build.extend_from_slice(&own[..verb]);
-    build.push("build".into());
-    build.extend(own[verb + 1..].iter().filter(spoken).cloned());
-    Some(build)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn cargo_builds_before_it_runs() {
-        let build = |run: &str| {
-            let run: Vec<String> = run.split(' ').map(String::from).collect();
-            build_step(&run).map(|build| build.join(" "))
-        };
-        assert_eq!(build("cargo run --release --quiet -p tireur").as_deref(), Some("cargo build --release -p tireur"));
-        assert_eq!(build("cargo +nightly r --bin run -- run --x").as_deref(), Some("cargo +nightly build --bin run"));
-        assert_eq!(build("/opt/cargo.exe run").as_deref(), Some("/opt/cargo.exe build"));
-        assert_eq!(build("cargo -- run"), None);
-        assert_eq!(build("cargo xtask bot"), None);
-        assert_eq!(build("python3 bot.py run"), None);
-    }
 
     #[test]
     fn a_manifest_says_what_it_lacks() {

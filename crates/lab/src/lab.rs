@@ -1,6 +1,5 @@
 //! Le labo lui-même : ce que le jeu et la ligne de commande en voient, et ce que ses morceaux partagent.
 
-use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -10,13 +9,14 @@ use aimlabs_core::behavior::RecordingChunk;
 use aimlabs_core::run::{Run, RunSummary};
 use aimlabs_core::settings::Settings;
 use tokio::runtime::{Builder, Runtime};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::spawn_blocking;
 
 use crate::api::{AgentInfo, LabInfo, LogSource, ModelInfo, WeaponInfo};
 use crate::audience::Audience;
 use crate::bots::{BotWatch, Bots};
-use crate::detector::Detector;
+use crate::claim::Claim;
+use crate::detector::{Detector, Trainer};
 use crate::disk::Disk;
 use crate::error::ApiError;
 use crate::game::{Game, Seat};
@@ -34,8 +34,8 @@ pub const DEFAULT_PORT: u16 = 4646;
 pub struct LabOptions {
     /// Où garder les réglages, les résultats, les parties et les modèles. Créé s'il n'existe pas.
     pub data_dir: PathBuf,
-    /// Les programmes de visée : un dossier chacun, avec son `bot.toml`. Leurs commandes sont lancées depuis le dossier
-    /// qui contient celui-ci.
+    /// Les bots : un dossier chacun, avec son `bot.toml`, ou un seul fichier `<nom>.toml` pour un programme rangé ailleurs.
+    /// Leurs commandes, et celle de l'entraînement, sont lancées depuis le dossier qui contient celui-ci.
     pub bots_dir: PathBuf,
     /// Le port de l'interface, [`DEFAULT_PORT`] d'habitude. S'il est pris, un autre le remplace. Zéro : n'importe
     /// lequel.
@@ -43,11 +43,7 @@ pub struct LabOptions {
     pub catalog: Catalog,
     /// Les modèles du détecteur livrés avec le jeu.
     pub builtin_models: Vec<ModelInfo>,
-    /// La commande qui entraîne un modèle (`aimlabs detector train`). Le labo y ajoute `--name <nom>`,
-    /// `--steps <nombre>`, `--from <modèle>` s'il faut partir d'un autre, et `--models <dossier>`, où écrire les poids
-    /// puis l'en-tête ([`ModelHeader`](crate::ModelHeader)). Elle dit où elle en est sur sa sortie, une ligne de
-    /// [`TrainingProgress`](crate::TrainingProgress) à la fois.
-    pub trainer: Vec<OsString>,
+    pub trainer: Trainer,
 }
 
 /// Ce que l'interface propose de choisir.
@@ -98,6 +94,8 @@ pub struct Shared {
     pub settings: watch::Sender<Settings>,
     /// Où ouvrir l'interface depuis une autre machine, code compris.
     pub remote_urls: watch::Sender<Vec<String>>,
+    /// Le code qui ouvre l'interface aux autres machines vient d'être remplacé sur le disque.
+    pub code_changed: Notify,
     pub game: Seat,
     pub bots: Arc<Bots>,
     pub detector: Arc<Detector>,
@@ -113,22 +111,26 @@ impl Lab {
 
     pub fn open(options: LabOptions) -> Result<Self, LabError> {
         let LabOptions { data_dir, bots_dir, port, catalog, builtin_models, trainer } = options;
-        let journal = Journal::new();
+        let journal = Arc::<Journal>::default();
         let disk = Disk::open(data_dir.clone(), journal.clone())
             .map_err(|source| LabError::DataDir { path: data_dir, source })?;
         let disk = Arc::new(disk);
-        let settings: Settings = disk.read_json(&disk.path(Self::SETTINGS)).unwrap_or_default();
+        let settings: Settings =
+            disk.read_precious(Self::SETTINGS, "Les réglages étaient illisibles : ceux d'origine les remplacent.");
         let bots_dir = std::path::absolute(bots_dir).map_err(LabError::Start)?;
-        let (bots, supervisor) = Bots::new(bots_dir, disk.path(Disk::MODELS), journal.clone());
+        let (bots, supervisor) = Bots::new(bots_dir.clone(), disk.path(Disk::MODELS), journal.clone());
+        // Rendu aussitôt : c'est le jeu, s'il y en a un, qui le gardera.
+        let alone = Claim::take(&disk).is_some();
         let shared = Arc::new(Shared {
             catalog,
             settings: watch::Sender::new(settings),
             remote_urls: watch::Sender::default(),
+            code_changed: Notify::new(),
             game: Seat::empty(),
             bots,
-            detector: Detector::new(disk.clone(), builtin_models, trainer),
+            detector: Detector::new(disk.clone(), bots_dir, builtin_models, trainer),
             runs: Runs::new(disk.clone()),
-            sessions: Sessions::new(disk.clone()),
+            sessions: Sessions::new(disk.clone(), alone),
             vision: Vision::default(),
             audience: Arc::default(),
             disk,
@@ -141,6 +143,7 @@ impl Lab {
         runtime.spawn(supervisor.run());
         runtime.spawn(live::follow_game(shared.clone()));
         runtime.spawn(live::follow_folders(shared.clone()));
+        runtime.spawn(live::follow_sessions(shared.clone()));
         runtime.spawn(vision::follow(shared.clone()));
         let (log, mut lines) = mpsc::unbounded_channel::<String>();
         let journal = shared.journal.clone();
@@ -164,7 +167,8 @@ impl Lab {
         let port = door.port;
         let url = format!("http://127.0.0.1:{port}");
         if self.port != 0 && self.port != port {
-            self.shared.journal.notice(&format!("Le port {} est déjà pris : l'interface est sur {url}.", self.port));
+            let elsewhere = format!("Le port {} est déjà pris : cette interface est sur {url}.", self.port);
+            self.shared.journal.notice(&elsewhere);
         }
         runtime.spawn(server::follow_network(self.shared.clone(), port));
         *lock(&self.door) = Some(door);
@@ -174,9 +178,10 @@ impl Lab {
     /// Un jeu est ouvert : l'interface le montre et lui parle.
     pub fn attach_game(&self, game: Arc<dyn Game>) {
         self.shared.game.fill(Some(game));
+        self.write(Job::GameCame { served: lock(&self.door).is_some() });
     }
 
-    /// Le jeu se ferme : le programme de visée lancé d'ici s'arrête, l'interface ne montre plus que ce qui est gardé.
+    /// Le jeu se ferme : le bot lancé d'ici s'arrête, l'interface ne montre plus que ce qui est gardé.
     pub fn detach_game(&self) {
         self.shared.game.fill(None);
         self.write(Job::GameLeft);
@@ -194,13 +199,15 @@ impl Lab {
     }
 
     /// À appeler à chaque changement de réglage, avant de répondre à la demande qui l'a causé : le labo les garde, et
-    /// c'est par là qu'il apprend si l'interface s'ouvre au réseau.
+    /// c'est par là qu'il apprend si l'interface s'ouvre au réseau. De deux jeux ouverts sur les mêmes données, seul le
+    /// premier garde les siens ; l'autre le dit dans son interface.
     pub fn save_settings(&self, settings: Settings) {
         self.shared.settings.send_replace(settings);
         self.write(Job::Settings);
     }
 
-    /// Garde un résultat et l'annonce à ceux qui regardent. Rend le nom qu'il aura, celui de `run` étant ignoré.
+    /// Garde un résultat et l'annonce à ceux qui regardent. Rend le nom qu'il aura, celui de `run` étant ignoré. Si le
+    /// disque le refuse, il se lit quand même, et le labo réessaie de l'écrire tant qu'il est ouvert.
     pub fn save_run(&self, mut run: Run) -> String {
         run.id = Id::new(run.started_at).to_string();
         let id = run.id.clone();
@@ -218,14 +225,13 @@ impl Lab {
         self.shared.runs.get(&Id::parse(id)?)
     }
 
-    /// Ajoute à la partie qui s'enregistre ce que rend `Sim::take_recording`. L'interface ne montre que les parties
-    /// finies ; celle que le jeu quitte sans la finir, en se fermant ou en plantant, est gardée jusqu'à son dernier
-    /// morceau.
+    /// Ajoute à la partie qui s'enregistre ce que rend `Sim::take_recording`. Celle que le jeu quitte sans la finir, en se
+    /// fermant ou en plantant, est gardée jusqu'à son dernier morceau.
     pub fn record(&self, chunk: RecordingChunk) {
         self.write(Job::Recording(chunk));
     }
 
-    /// Ajoute une ligne au journal : ce qu'un programme de visée a dit par le pont.
+    /// Ajoute une ligne au journal : ce qu'un bot a dit par le pont.
     pub fn log(&self, line: impl Into<String>) {
         // Ne peut échouer qu'à la fermeture, où plus personne ne lit.
         let _ = self.log.send(line.into());
@@ -235,8 +241,8 @@ impl Lab {
         self.shared.bots.watch(id)
     }
 
-    /// Lance un programme de visée comme le ferait l'interface, et attend qu'il soit lancé : à ne pas appeler depuis la
-    /// boucle du jeu. L'erreur est une phrase à montrer.
+    /// Lance un bot comme le ferait l'interface, et attend qu'il soit lancé : à ne pas appeler depuis la boucle du jeu.
+    /// L'erreur est une phrase à montrer.
     pub fn start_bot(&self, id: &str) -> Result<(), String> {
         self.runtime().block_on(self.shared.start_bot(id)).map_err(|error| error.message)
     }
@@ -279,6 +285,7 @@ impl Shared {
             agents: self.catalog.agents.clone(),
             weapons: self.catalog.weapons.clone(),
             data_dir: self.disk.root().display().to_string(),
+            bots_dir: self.bots.dir().display().to_string(),
             remote_urls: self.remote_urls.borrow().clone(),
         }
     }
@@ -306,11 +313,12 @@ impl Shared {
     pub async fn start_bot(self: &Arc<Self>, id: &str) -> Result<(), ApiError> {
         let game = self.game.get();
         let game = game.ok_or_else(|| ApiError::conflict("Aucun jeu n'est ouvert : le bot n'aurait rien à voir."))?;
-        // Il vient peut-être d'être ajouté.
+        let asked = id.to_owned();
         let address = self.aside(move |lab| {
+            // Il vient peut-être d'être ajouté.
             lab.bots.refresh();
-            game.bot_address()
+            lab.bots.check(&asked).map(|()| game.bot_address())
         });
-        self.bots.start(id, address.await?).await
+        self.bots.start(id, address.await??).await
     }
 }

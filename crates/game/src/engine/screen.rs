@@ -1,5 +1,5 @@
-//! L'image de la partie sur la carte graphique, à la taille réelle de l'écran. La scène y dessine ; le programme de visée
-//! et le joueur en reçoivent chacun la sienne.
+//! L'image de la partie sur la carte graphique, à la taille réelle de l'écran. La scène y dessine ; le bot et le joueur
+//! en reçoivent chacun la sienne.
 
 use aimlabs_scene::CanvasTexture;
 use wgpu::{Texture, TextureView};
