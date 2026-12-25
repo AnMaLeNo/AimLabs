@@ -16,15 +16,13 @@ pub(crate) struct Gun {
 impl Gun {
     /// Prend une autre arme : elle ne tire qu'une fois en main.
     pub fn take(&mut self, weapon: Weapon, now: f64) {
-        *self = Self { weapon, ready_at: now + f64::from(weapon.equip), ..Self::default() };
+        *self = Self { weapon, ready_at: now + f64::from(weapon.equip_seconds), ..Self::default() };
     }
 
-    /// Faux si elle se recharge déjà.
+    /// Faux si elle se recharge déjà, ou jamais.
     pub fn reload(&mut self, now: f64) -> bool {
-        if now < self.reloaded_at {
-            return false;
-        }
-        self.reloaded_at = now + f64::from(self.weapon.reload);
+        let Some(seconds) = self.weapon.reload_seconds.filter(|_| now >= self.reloaded_at) else { return false };
+        self.reloaded_at = now + f64::from(seconds);
         self.ready_at = self.ready_at.max(self.reloaded_at);
         true
     }

@@ -19,10 +19,10 @@ pub struct Weapon {
     /// Elle tire tant que le bouton est tenu. Sinon, une balle par appui.
     pub automatic: bool,
     pub shots_per_second: f32,
-    /// Durée d'un rechargement, en secondes : elle ne tire pas pendant.
-    pub reload: f32,
-    /// Temps pour la prendre en main, en secondes : elle ne tire pas avant.
-    pub equip: f32,
+    /// Temps pour la prendre en main : elle ne tire pas avant.
+    pub equip_seconds: f32,
+    /// Durée d'un rechargement : elle ne tire pas pendant. Rien : elle ne se recharge pas.
+    pub reload_seconds: Option<f32>,
 }
 
 impl Weapon {
@@ -35,22 +35,22 @@ impl Weapon {
 impl Default for Weapon {
     /// Le Classic, l'arme de départ.
     fn default() -> Self {
-        Self { automatic: false, shots_per_second: 6.75, reload: 1.75, equip: 0.75 }
+        Self { automatic: false, shots_per_second: 6.75, equip_seconds: 0.75, reload_seconds: Some(1.75) }
     }
 }
 
 impl Default for Roster {
     /// Sans aucun fichier : des mannequins, et les armes que les réglages et les épreuves citent par défaut.
     fn default() -> Self {
-        let weapon = |slug: &str, automatic, shots_per_second, reload, equip| {
-            (slug.to_owned(), Weapon { automatic, shots_per_second, reload, equip })
+        let weapon = |slug: &str, automatic, shots_per_second, equip_seconds, reload| {
+            (slug.to_owned(), Weapon { automatic, shots_per_second, equip_seconds, reload_seconds: Some(reload) })
         };
         Self {
             agents: (1..=5).map(|number| (format!("mannequin-{number}"), Shape::stand_in())).collect(),
             weapons: BTreeMap::from([
                 ("classic".to_owned(), Weapon::default()),
-                weapon("vandal", true, 9.75, 2.5, 1.0),
-                weapon("operator", false, 0.6, 3.7, 1.5),
+                weapon("vandal", true, 9.75, 1.0, 2.5),
+                weapon("operator", false, 0.6, 1.5, 3.7),
             ]),
         }
     }
