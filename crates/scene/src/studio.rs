@@ -112,7 +112,8 @@ impl StudioImage {
 }
 
 impl Studio {
-    /// Un studio dont les images font `side` pixels de côté.
+    /// Un studio dont les images font `side` pixels de côté. À n'ouvrir et à ne fermer que d'un fil à la fois : sous Linux, le
+    /// chargeur Vulkan peut planter si une carte s'ouvre pendant qu'une autre se ferme.
     pub fn open(catalog: Catalog, side: u32) -> Result<Self, StudioError> {
         let gpu = Gpu::open().ok_or(StudioError::NoGpu)?;
         let layouts = Arc::new(Layouts::new(&gpu));
