@@ -14,7 +14,7 @@ use aimlabs_core::settings::Rules;
 use super::latency::Timings;
 use super::{Deposit, Shared};
 use crate::buffers::lock;
-use crate::jpeg;
+use crate::strips;
 use crate::view::View;
 use crate::wire::{
     self, ALIVE_PERIOD, COMMAND_SIZE, Encoding, FrameHeader, Goodbye, Hello, Kind, PixelFormat, SILENCE, Thought,
@@ -211,8 +211,7 @@ fn read_from(shared: &Shared, serial: u64, stream: &TcpStream) -> io::Result<()>
 fn write_to(shared: &Shared, serial: u64, mut stream: &TcpStream, welcome: &Welcome) -> io::Result<()> {
     wire::write_json(&mut stream, Kind::Welcome, welcome)?;
     let mut spoke_at = Instant::now();
-    let mut encoder = None;
-    let mut encoded = Vec::new();
+    let mut scratch = Vec::new();
     while let Some((errand, remote)) = shared.next_errand(serial, spoke_at) {
         match errand {
             Errand::Image { deposit, truth, encoding } => {
@@ -221,32 +220,26 @@ fn write_to(shared: &Shared, serial: u64, mut stream: &TcpStream, welcome: &Welc
                     Some(told) if truth => serde_json::to_vec(told)?,
                     _ => Vec::new(),
                 };
-                let (width, height) = (picture.image.width as u16, picture.image.height as u16);
-                let jpeg = encoding == Encoding::Jpeg || encoding == Encoding::Auto && remote;
-                let (format, pixels) = if jpeg {
-                    let encoder: &mut jpeg::Encoder = match &mut encoder {
-                        Some(encoder) => encoder,
-                        None => encoder.insert(jpeg::Encoder::new()?),
-                    };
-                    encoder.encode(&deposit.pixels, width, height, &mut encoded)?;
-                    (PixelFormat::JpegStrips, &*encoded)
-                } else {
-                    (PixelFormat::Rgb8, &*deposit.pixels)
-                };
+                let pixels = &*deposit.pixels;
+                let packed = encoding == Encoding::Qoi || encoding == Encoding::Auto && remote;
                 let header = FrameHeader {
                     id: picture.id,
                     time_us: (picture.time * 1e6).round() as u64,
-                    width,
-                    height,
-                    pixels: format,
+                    width: picture.image.width as u16,
+                    height: picture.image.height as u16,
+                    pixels: if packed { PixelFormat::QoiStrips } else { PixelFormat::Rgb8 },
                     armed: picture.armed,
                     focal: picture.image.focal,
                     yaw: picture.yaw,
                     pitch: picture.pitch,
                     truth_len: truth.len() as u32,
-                    pixels_len: pixels.len() as u32,
+                    pixels_len: if packed { 0 } else { pixels.len() as u32 },
                 };
-                wire::write_frame(&mut stream, &header, &truth, pixels)?;
+                if packed {
+                    strips::write(&mut stream, &header, &truth, pixels, &mut scratch)?;
+                } else {
+                    wire::write_frame(&mut stream, &header, &truth, pixels)?;
+                }
             }
             Errand::Params(values) => wire::write_json(&mut stream, Kind::Params, &values)?,
             Errand::Rules(rules) => wire::write_json(&mut stream, Kind::Rules, &rules)?,

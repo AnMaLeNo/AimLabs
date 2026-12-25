@@ -26,8 +26,9 @@ mod bot;
 mod buffers;
 mod frame;
 mod game;
-mod jpeg;
+mod link;
 mod server;
+mod strips;
 mod view;
 pub mod wire;
 

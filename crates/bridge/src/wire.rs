@@ -58,7 +58,7 @@ pub enum Kind {
     /// [`Welcome`], en JSON. La réponse à `Hello`.
     Welcome = 16,
     /// [`FrameHeader`], la vérité ([`Truth`](aimlabs_core::bot::Truth) en JSON, si les règles la donnent), puis les
-    /// pixels.
+    /// pixels s'ils sont bruts. Sinon ils suivent, en [`Kind::Strip`].
     Frame = 17,
     /// Valeurs de paramètres, en JSON : un dictionnaire.
     Params = 18,
@@ -66,6 +66,10 @@ pub enum Kind {
     Rules = 19,
     /// [`Goodbye`], en JSON : le jeu coupe.
     Goodbye = 20,
+    /// Une bande de l'image annoncée par le dernier `Frame` : toute sa largeur, sous la bande précédente. C'est une image
+    /// QOI à part entière (<https://qoiformat.org>), en RVB. L'image est complète quand ses bandes en font la hauteur ;
+    /// rien d'autre ne s'intercale.
+    Strip = 21,
 
     // Dans les deux sens.
     /// Rien à dire, mais toujours là. Sans suite.
@@ -87,6 +91,7 @@ impl Kind {
             Self::Params,
             Self::Rules,
             Self::Goodbye,
+            Self::Strip,
             Self::Alive,
         ]
         .into_iter()
@@ -104,7 +109,7 @@ impl Kind {
             Self::Log => 16 << 10,
             Self::Commands => 8 + 1024 * COMMAND_SIZE,
             Self::Hello | Self::Welcome | Self::Params | Self::Drawing => 256 << 10,
-            Self::Frame => 64 << 20,
+            Self::Frame | Self::Strip => 64 << 20,
         }
     }
 }
@@ -191,11 +196,12 @@ impl Vision {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Encoding {
-    /// Brut sur la même machine, JPEG à travers le réseau.
+    /// Brut sur la même machine, compressé à travers le réseau.
     #[default]
     Auto,
     Raw,
-    Jpeg,
+    /// Compressé sans perte : les pixels reçus sont ceux du jeu.
+    Qoi,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -238,6 +244,7 @@ pub struct FrameHeader {
     pub yaw: f32,
     pub pitch: f32,
     pub truth_len: u32,
+    /// Zéro quand les pixels suivent en bandes.
     pub pixels_len: u32,
 }
 
@@ -247,9 +254,8 @@ pub enum PixelFormat {
     /// Trois octets par pixel, lignes sans remplissage.
     #[default]
     Rgb8 = 0,
-    /// Bandes horizontales de même hauteur (la dernière peut être plus courte), chacune un JPEG :
-    /// `u32` nombre de bandes, `u32` longueur de chacune, puis les JPEG à la suite.
-    JpegStrips = 1,
+    /// Des messages [`Kind::Strip`] suivent.
+    QoiStrips = 1,
 }
 
 impl FrameHeader {
@@ -279,7 +285,7 @@ impl FrameHeader {
             height: u16::from_le_bytes(array(bytes, 18)),
             pixels: match bytes[20] {
                 0 => PixelFormat::Rgb8,
-                1 => PixelFormat::JpegStrips,
+                1 => PixelFormat::QoiStrips,
                 other => return Err(invalid(format!("format d'image inconnu : {other}"))),
             },
             armed: bytes[21] != 0,
@@ -358,9 +364,12 @@ impl Thought {
 
 // ---------------------------------------------------------------------------------------------- lecture, écriture
 
+/// Taille de ce qui ouvre un message : son genre et la longueur de la suite.
+pub const HEADER_SIZE: usize = 8;
+
 /// Écrit un message en un seul appel : l'en-tête et la suite partent ensemble.
 pub fn write_message(output: &mut impl Write, kind: Kind, body: &[u8]) -> io::Result<()> {
-    let mut message = Vec::with_capacity(8 + body.len());
+    let mut message = Vec::with_capacity(HEADER_SIZE + body.len());
     message.extend_from_slice(&header(kind, body.len()));
     message.extend_from_slice(body);
     output.write_all(&message)
@@ -388,9 +397,9 @@ pub fn write_frame(output: &mut impl Write, frame: &FrameHeader, truth: &[u8], p
     Ok(())
 }
 
-/// Les huit octets qui ouvrent un message.
-pub fn header(kind: Kind, body_len: usize) -> [u8; 8] {
-    let mut bytes = [0; 8];
+/// Ce qui ouvre un message.
+pub fn header(kind: Kind, body_len: usize) -> [u8; HEADER_SIZE] {
+    let mut bytes = [0; HEADER_SIZE];
     bytes[0..4].copy_from_slice(&(kind as u32).to_le_bytes());
     bytes[4..8].copy_from_slice(&(body_len as u32).to_le_bytes());
     bytes
@@ -398,7 +407,7 @@ pub fn header(kind: Kind, body_len: usize) -> [u8; 8] {
 
 /// Lit l'en-tête du message suivant : son genre et la longueur de la suite.
 pub fn read_header(input: &mut impl Read) -> io::Result<(Kind, usize)> {
-    let mut bytes = [0; 8];
+    let mut bytes = [0; HEADER_SIZE];
     input.read_exact(&mut bytes)?;
     let kind = u32::from_le_bytes(array(&bytes, 0));
     let length = u32::from_le_bytes(array(&bytes, 4)) as usize;
@@ -443,7 +452,7 @@ mod tests {
             time_us: 42,
             width: 384,
             height: 256,
-            pixels: PixelFormat::JpegStrips,
+            pixels: PixelFormat::QoiStrips,
             armed: true,
             focal: 938.3,
             yaw: -12.5,

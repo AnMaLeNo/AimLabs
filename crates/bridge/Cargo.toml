@@ -9,12 +9,10 @@ publish.workspace = true
 [dependencies]
 aimlabs-core.workspace = true
 gethostname = "1"
-jpeg-encoder = { version = "0.7", features = ["simd"] }
-rayon = "1"
+qoi = "0.4"
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-zune-jpeg = "0.5"
 
 [lints]
 workspace = true

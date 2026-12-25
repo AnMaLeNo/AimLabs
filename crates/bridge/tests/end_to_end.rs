@@ -537,25 +537,23 @@ fn latencies_are_measured_with_the_clock_of_the_game() {
 }
 
 #[test]
-fn an_image_survives_the_network_encoding() {
+fn a_compressed_image_arrives_whole() {
     let (server, _) = server();
-    let vision = Vision { encoding: Encoding::Jpeg, ..Vision { region: [250, 130], ..Vision::square(0) } };
+    let vision = Vision { encoding: Encoding::Qoi, ..Vision { region: [250, 130], ..Vision::square(0) } };
     let mut game = bot(&server).sees(vision).connect().unwrap();
     until("connecté", || server.is_connected());
     let view = server.view(SCREEN, FOCAL).unwrap();
-    // Un dégradé dont chaque couleur va dans son sens : une bande décalée ou deux couleurs échangées s'y verraient.
-    let color = |x: u32, y: u32| [x as u8, (2 * y) as u8 / 2, 255 - (x / 2 + y / 2) as u8];
-    server.show(picture(1, view.image), |pixels| {
-        for (index, pixel) in pixels.as_chunks_mut::<3>().0.iter_mut().enumerate() {
-            *pixel = color(index as u32 % 250, index as u32 / 250);
-        }
-    });
-    let frame = game.next_frame().unwrap().unwrap();
-    assert_eq!((frame.width(), frame.height()), (250, 130));
-    for (x, y) in [(0, 0), (249, 0), (0, 129), (249, 129), (120, 31), (120, 32), (120, 64), (7, 96), (200, 100)] {
-        let (found, expected) = (frame.pixel(x, y), color(x, y));
-        let gap = found.iter().zip(expected).map(|(a, b)| a.abs_diff(b)).max().unwrap();
-        assert!(gap <= 4, "({x}, {y}) : {found:?} au lieu de {expected:?}");
+    let color = |index: usize| (index % 250) as u8 ^ (index / 750) as u8;
+    let truth = Truth { on_target: Some(Zone::Arm), targets: Vec::new() };
+    server.set_rules(Rules { truth: true, ..Rules::default() });
+    for id in 1..=3 {
+        server.show(Picture { truth: Some(truth.clone()), ..picture(id, view.image) }, |pixels| {
+            pixels.iter_mut().enumerate().for_each(|(index, byte)| *byte = color(index));
+        });
+        let frame = game.next_frame().unwrap().unwrap();
+        assert_eq!((frame.id(), frame.width(), frame.height()), (id, 250, 130));
+        assert!(frame.pixels().iter().enumerate().all(|(index, byte)| *byte == color(index)));
+        assert_eq!(frame.truth(), Some(&truth));
     }
 }
 
