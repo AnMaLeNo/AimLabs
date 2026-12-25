@@ -8,12 +8,13 @@
 //! `--offscreen`, le jeu s'ouvre dans sa fenêtre. Sans `--seconds`, il tourne jusqu'à ce qu'on le quitte.
 //!
 //! `--shoot` fait aussi tirer ce programme cinq fois par seconde, `--switch` change de terrain toutes les deux secondes : le
-//! rapport dit si une image est plus lente juste après.
+//! rapport dit si une image est plus lente juste après. `--csv <fichier>` garde les instants de toutes les images.
 //!
 //! `--trial crossing|seen|situations|aim` passe une épreuve puis quitte ; `--oracle` la fait passer par le jeu, `--bot
 //! debutant` par ce programme. `--fire Débutant` lui permet de tirer.
 
 use std::error::Error;
+use std::fs;
 use std::io::{self, Read, Write};
 use std::net::TcpStream;
 use std::ops::ControlFlow;
@@ -163,8 +164,15 @@ fn main() -> Result<(), Box<dyn Error>> {
         println!("résultat {} : {:?}, {:?}, {:.1} s", run.id, run.player, run.headline, run.seconds);
         println!("conditions : {:?}", run.conditions);
     }
-    let noted = moments.noted.lock().expect("personne ne panique en le tenant");
-    report(&seen.lock().expect("le jeu est fermé"), &noted);
+    let seen = seen.lock().expect("le jeu est fermé");
+    if let Some(path) = arguments.get("--csv") {
+        let line = |times: &FrameTimes| {
+            let FrameTimes { started_at, submitted_at, done_at, shown } = times;
+            format!("{started_at:.6},{submitted_at:.6},{done_at:.6},{}\n", u8::from(*shown))
+        };
+        fs::write(path, seen.iter().map(line).collect::<String>())?;
+    }
+    report(&seen, &moments.noted.lock().expect("personne ne panique en le tenant"));
     Ok(())
 }
 
