@@ -5,34 +5,69 @@ use std::collections::BTreeMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use aimlabs_bridge::BotStatus;
-use aimlabs_core::bench::{BenchOutcome, BenchPlayer};
+use aimlabs_core::bench::{BenchConfig, BenchOutcome, BenchPlayer, Interruption};
+use aimlabs_core::control::StoppedBench;
 use aimlabs_core::run::{Latency, Run, RunConditions, RunPlayer};
+
+use crate::GameError;
 
 #[derive(Debug, Clone)]
 pub struct Sitting {
-    /// Le joueur la passe lui-même, à la souris.
-    pub by_person: bool,
+    pub bench: BenchConfig,
+    pub player: BenchPlayer,
     /// Elle a été lancée pendant que l'interface était ouverte : on y reviendra.
     pub from_interface: bool,
-    /// On a dit au joueur que quelque chose a pu la fausser.
-    pub warned: bool,
+    pub models: Models,
     /// Secondes depuis 1970.
     started_at: u64,
-    /// Le programme qui la passe, tel qu'on l'a vu en dernier : il peut partir avant la fin.
+    /// Le bot qui la passe, tel qu'on l'a vu en dernier : il peut partir avant la fin.
     bot: Option<BotStatus>,
     latencies: Vec<Latency>,
     frames: u64,
     seconds: f64,
 }
 
+/// Où en sont les modèles qu'elle montre.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Models {
+    /// Aucune image ne les a encore demandés : la scène parlerait de l'image d'avant.
+    Unasked,
+    Awaited,
+    Ready,
+}
+
+/// Comment finit une épreuve.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Ending {
+    /// Elle a mesuré quelque chose, jusqu'au bout ou non.
+    Measured(Box<Run>),
+    /// Elle s'est arrêtée avant.
+    Nothing(Interruption),
+    /// Le bot n'a pas les réglages qu'on voulait lui imposer.
+    Refused(String),
+}
+
+impl Ending {
+    /// Ce qu'en apprend celui qui l'a demandée au lancement.
+    pub fn into_result(self) -> Result<Option<Run>, GameError> {
+        match self {
+            Self::Measured(run) => Ok(Some(*run)),
+            Self::Nothing(Interruption::Stopped) => Ok(None),
+            Self::Nothing(why @ Interruption::ModelMissing { .. }) => Err(GameError::Trial(why.to_string())),
+            Self::Nothing(why) => Err(GameError::Unmeasured(why)),
+            Self::Refused(why) => Err(GameError::Trial(why)),
+        }
+    }
+}
+
 impl Sitting {
-    pub fn begin(by_person: bool, from_interface: bool) -> Self {
-        let started_at = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+    pub fn begin(bench: BenchConfig, player: BenchPlayer, from_interface: bool) -> Self {
         Self {
-            by_person,
+            bench,
+            player,
             from_interface,
-            warned: false,
-            started_at,
+            models: Models::Unasked,
+            started_at: since_1970(),
             bot: None,
             latencies: Vec::new(),
             frames: 0,
@@ -52,6 +87,11 @@ impl Sitting {
             self.latencies.extend(bot.latency);
             self.bot = Some(bot);
         }
+    }
+
+    /// Ce que l'interface en dira si elle s'est arrêtée avant la fin. `run` : le résultat partiel qui en est gardé.
+    pub fn stopped(&self, why: Interruption, run: Option<String>) -> StoppedBench {
+        StoppedBench { at: since_1970(), bench: self.bench.clone(), player: self.player, why, run }
     }
 
     /// Le résultat, sans nom : c'est le labo qui le donne.
@@ -95,6 +135,10 @@ impl Sitting {
     }
 }
 
+fn since_1970() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()
+}
+
 /// La médiane de chaque étape : une seconde où la machine faisait autre chose ne change pas le portrait.
 fn median(latencies: &[Latency]) -> Option<Latency> {
     let middle = |of: fn(&Latency) -> f32| {
@@ -114,11 +158,15 @@ fn median(latencies: &[Latency]) -> Option<Latency> {
 #[cfg(test)]
 mod tests {
     use aimlabs_bridge::{ImageGeometry, View};
-    use aimlabs_core::bench::{BenchConfig, BenchResult, CrossingConfig, CrossingResult, Headline, HeadlineUnit};
+    use aimlabs_core::bench::{BenchResult, CrossingConfig, CrossingResult, Headline, HeadlineUnit};
     use aimlabs_core::params::{ParamKind, ParamSpec, ParamValue};
     use aimlabs_core::settings::Rules;
 
     use super::*;
+
+    fn sitting(player: BenchPlayer) -> Sitting {
+        Sitting::begin(BenchConfig::Crossing(CrossingConfig::default()), player, false)
+    }
 
     fn outcome(player: BenchPlayer) -> BenchOutcome {
         BenchOutcome {
@@ -127,7 +175,7 @@ mod tests {
             seconds: 42.0,
             result: BenchResult::Crossing(CrossingResult::default()),
             headline: Headline { value: 12.5, unit: HeadlineUnit::MetresPerSecond },
-            interrupted: false,
+            interrupted: None,
         }
     }
 
@@ -172,7 +220,7 @@ mod tests {
 
     #[test]
     fn a_result_says_who_passed_it_and_how_fast_the_game_ran() {
-        let mut sitting = Sitting::begin(false, false);
+        let mut sitting = sitting(BenchPlayer::Bot);
         for total in [4.0, 90.0, 5.0] {
             sitting.note(Some(bot(total)));
         }
@@ -193,9 +241,9 @@ mod tests {
     }
 
     #[test]
-    fn the_latency_of_a_program_that_watches_is_not_that_of_a_person() {
+    fn the_latency_of_a_bot_that_watches_is_not_that_of_a_person() {
         for (player, expected) in [(BenchPlayer::Human, RunPlayer::Human), (BenchPlayer::Oracle, RunPlayer::Oracle)] {
-            let mut sitting = Sitting::begin(false, false);
+            let mut sitting = sitting(player);
             sitting.note(Some(bot(4.0)));
             let run = sitting.conclude(outcome(player), conditions());
             assert_eq!((run.player, run.conditions), (expected, conditions()));

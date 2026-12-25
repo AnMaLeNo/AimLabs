@@ -1,4 +1,4 @@
-//! La fin d'une image : le programme de visée reçoit la sienne dès que la carte graphique a terminé, sans attendre
+//! La fin d'une image : le bot reçoit la sienne dès que la carte graphique a terminé, sans attendre
 //! l'image suivante.
 //!
 //! La boucle du jeu envoie elle-même le travail de l'image à la carte graphique, ce qui lui en donne le numéro. Un fil à
@@ -8,12 +8,12 @@
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use aimlabs_bridge::Server;
 use wgpu::{
-    Buffer, BufferDescriptor, BufferUsages, CommandBuffer, CommandEncoderDescriptor, Device, MapMode, PollType, Queue,
-    SubmissionIndex,
+    Buffer, BufferDescriptor, BufferUsages, BufferView, CommandBuffer, CommandEncoderDescriptor, Device, MapMode,
+    PollType, Queue, SubmissionIndex,
 };
 
 use super::cutter::{Cutter, packed_len};
@@ -24,6 +24,8 @@ use crate::play::Cut;
 
 /// Au-delà, la carte graphique ne répondra plus.
 const PATIENCE: Duration = Duration::from_secs(5);
+/// Au-delà, on va voir soi-même si un tampon est lisible, au lieu d'attendre qu'on nous le dise.
+const HEARSAY: Duration = Duration::from_millis(1);
 
 pub struct Capture {
     cutter: Cutter,
@@ -37,7 +39,7 @@ pub struct Capture {
     begun: u64,
 }
 
-/// Un tampon que le processeur sait lire.
+/// Un tampon que le processeur sait lire, et de quoi apprendre qu'il est lisible, ou qu'il ne le sera pas.
 struct Tray {
     buffer: Buffer,
     mapped_tx: Sender<bool>,
@@ -181,6 +183,24 @@ impl Drop for Capture {
 }
 
 impl Tray {
+    /// Les octets, une fois que la carte graphique a fini de les écrire. Rien si elle n'en donnera pas.
+    ///
+    /// Ce qu'on nous dit ne suffit pas : quand `Surface::configure` renonce, parce qu'un modèle se charge, wgpu oublie de
+    /// prévenir ceux dont le tampon vient de devenir lisible (30.0.2). Le tampon, lui, le sait toujours.
+    fn read(&self) -> Option<BufferView> {
+        let start = Instant::now();
+        while start.elapsed() < PATIENCE {
+            let told = self.mapped_rx.recv_timeout(HEARSAY);
+            if let Ok(bytes) = self.buffer.slice(..).get_mapped_range() {
+                return Some(bytes);
+            }
+            if told == Ok(false) {
+                break;
+            }
+        }
+        None
+    }
+
     fn new(device: &Device, size: u64) -> Self {
         let (mapped_tx, mapped_rx) = channel();
         let buffer = device.create_buffer(&BufferDescriptor {
@@ -224,14 +244,10 @@ impl Reader {
     }
 
     fn deliver(&self, tray: Tray, mut cut: Cut) -> bool {
-        // Le rappel a pu être pris par un autre fil qui parlait à la carte graphique : on l'attend.
-        if !tray.mapped_rx.recv_timeout(PATIENCE).unwrap_or(false) {
-            return false;
-        }
+        let Some(bytes) = tray.read() else { return false };
         cut.label.captured_at = self.clock.now();
-        if let Ok(bytes) = tray.buffer.slice(..).get_mapped_range() {
-            self.server.show(cut.label, |pixels| pixels.copy_from_slice(&bytes[..pixels.len()]));
-        }
+        self.server.show(cut.label, |pixels| pixels.copy_from_slice(&bytes[..pixels.len()]));
+        drop(bytes);
         tray.buffer.unmap();
         // Le jeu a pu se fermer entre-temps.
         let _ = self.trays.send(tray);

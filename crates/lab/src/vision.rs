@@ -104,6 +104,6 @@ fn encode(meta: &VisionMeta, pixels: &[u8]) -> Option<Bytes> {
     message.extend((header.len() as u32).to_le_bytes());
     message.extend(header);
     let encoded = Encoder::new(&mut message, JPEG_QUALITY).encode(pixels, width, height, ColorType::Rgb);
-    encoded.inspect_err(|error| tracing::warn!("image du programme de visée illisible : {error}")).ok()?;
+    encoded.inspect_err(|error| tracing::warn!("image du bot illisible : {error}")).ok()?;
     Some(message.into())
 }

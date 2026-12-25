@@ -1,5 +1,5 @@
-//! La partie : la simulation, le programme de visée et l'interface, reliés. Ni fenêtre ni carte graphique ici : une image
-//! commence par [`Play::step`], qui dit quoi dessiner et quoi donner au programme.
+//! La partie : la simulation, le bot et l'interface, reliés. Ni fenêtre ni carte graphique ici : une image commence par
+//! [`Play::step`], qui dit quoi dessiner et quoi donner au bot.
 
 mod arms;
 mod desk;
@@ -15,16 +15,16 @@ use std::sync::Arc;
 
 use aimlabs_assets::Catalog;
 use aimlabs_bridge::{BotStatus, Picture as Label, Server, View as Cutting};
-use aimlabs_core::bench::BenchConfig;
-use aimlabs_core::control::{BenchSnapshot, BenchStep, GameCommand, GameSnapshot};
-use aimlabs_core::params::ParamValue;
-use aimlabs_core::run::{Run, RunConditions};
-use aimlabs_core::settings::{Action, Display, Settings, Stage};
+use aimlabs_core::bench::{BenchConfig, BenchOutcome, BenchPlayer, Interruption};
+use aimlabs_core::control::{BenchSnapshot, BenchStep, GameCommand, GameSnapshot, Place, StoppedBench};
+use aimlabs_core::params::{ParamKind, ParamValue};
+use aimlabs_core::run::RunConditions;
+use aimlabs_core::settings::{Action, Display, Settings, Stage, WindowPlace};
 use aimlabs_core::shape::Shape;
 use aimlabs_core::sim::{Event, Hit, Refused, Sim, Step, View};
 use aimlabs_core::view::{VERTICAL_FOV_DEGREES, focal};
 use aimlabs_lab::Lab;
-use aimlabs_scene::{Figure, Gesture, Picture, Pose, ShotTrace};
+use aimlabs_scene::{Figure, Gesture, Picture, Pose, Readiness, ShotTrace};
 
 use crate::clock::Clock;
 use crate::hud::{Bot, Card, Hud, Marker, Strike, place};
@@ -33,11 +33,12 @@ use arms::Arms;
 use desk::{Desk, Published};
 use glam::Vec3;
 use hands::is_bound;
-use sitting::Sitting;
+use keys::ESCAPE;
+use sitting::{Models, Sitting};
 
 pub use hands::Hands;
-use keys::ESCAPE;
 pub use keys::{button_name, key_name};
+pub use sitting::Ending;
 
 /// Rythmes de ce qui n'a pas besoin de chaque image, en secondes.
 const PUBLISH_EVERY: f64 = 0.05;
@@ -68,18 +69,26 @@ pub struct Play<'lab> {
 
     /// Le joueur joue ; sinon l'interface est ouverte.
     playing: bool,
-    /// Le programme est armé pour de bon, sans compter la touche qu'on tient.
+    /// Le bot est armé pour de bon, sans compter la touche qu'on tient.
     armed: bool,
     quitting: bool,
     /// Des mannequins tiennent la place de modèles qui se chargent.
     loading: bool,
+    /// Pourquoi d'autres modèles ne viendront pas : c'est déjà dit au journal.
+    missing: Vec<String>,
+    /// La scène doit retenter ce qu'elle n'a pas pu charger.
+    retry: bool,
 
-    /// Le programme connecté, tel qu'on l'a vu en dernier.
+    /// Le bot connecté, tel qu'on l'a vu en dernier.
     bot: Option<BotStatus>,
+    /// Les réglages qu'impose à son bot l'épreuve demandée au lancement.
+    imposed: BTreeMap<String, ParamValue>,
     bench: Option<BenchSnapshot>,
     sitting: Option<Sitting>,
-    /// L'épreuve qui vient de finir, et son résultat si elle a mesuré quelque chose.
-    ending: Option<Option<Run>>,
+    /// L'épreuve qui vient de finir.
+    ending: Option<Ending>,
+    /// La dernière épreuve, si elle s'est arrêtée avant la fin.
+    stopped: Option<StoppedBench>,
 
     marker: Option<Marker>,
     pace: Pace,
@@ -98,13 +107,13 @@ struct Pace {
     fps: f32,
 }
 
-/// Ce que l'image doit montrer, et ce qu'il faut en donner au programme de visée.
+/// Ce que l'image doit montrer, et ce qu'il faut en donner au bot.
 pub struct Shown {
     pub picture: Picture,
     pub cut: Option<Cut>,
 }
 
-/// Ce qu'il faut découper dans l'image pour le programme de visée, et ce qu'il en saura.
+/// Ce qu'il faut découper dans l'image pour le bot, et ce qu'il en saura.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Cut {
     pub cutting: Cutting,
@@ -154,10 +163,14 @@ impl<'lab> Play<'lab> {
             armed: false,
             quitting: false,
             loading: false,
+            missing: Vec::new(),
+            retry: false,
             bot: None,
+            imposed: BTreeMap::new(),
             bench: None,
             sitting: None,
             ending: None,
+            stopped: None,
             marker: None,
             pace: Pace::default(),
             last_step: 0.0,
@@ -225,39 +238,39 @@ impl<'lab> Play<'lab> {
                 Event::Down { at, .. } => self.marker = Some(Marker { at: *at, strike: Strike::Kill }),
                 Event::Up { .. } => {}
                 Event::Reload { at } => self.arms.play(Gesture::Reload, *at),
-                Event::BenchFinished(outcome) => {
-                    if let Some(sitting) = &self.sitting {
-                        let mut run = sitting.conclude((**outcome).clone(), self.conditions());
-                        run.id = self.lab.save_run(run.clone());
-                        self.ending = Some(Some(run));
-                    }
-                }
+                Event::BenchFinished(outcome) => self.end_bench(Ok(outcome)),
+                Event::BenchAborted(why) => self.end_bench(Err(why)),
             }
         }
         shots
     }
 
-    /// Une image de plus de l'épreuve en cours, ou sa fin.
+    /// Une image de plus de l'épreuve en cours.
     fn follow_bench(&mut self, seconds: f64) {
-        let Some(sitting) = &mut self.sitting else { return };
-        match self.sim.bench() {
-            Some(bench) if bench.step == BenchStep::WaitingForBot => {}
-            Some(bench) => {
-                sitting.frame(seconds);
-                if self.loading && bench.step != BenchStep::Settling && !std::mem::replace(&mut sitting.warned, true) {
-                    self.lab.log(TOO_EARLY);
-                }
+        let Some((sitting, bench)) = self.sitting.as_mut().zip(self.sim.bench()) else { return };
+        if !matches!(bench.step, BenchStep::WaitingForBot | BenchStep::Loading) {
+            sitting.frame(seconds);
+        }
+    }
+
+    /// L'épreuve est finie, ou s'est arrêtée avant d'avoir rien mesuré.
+    fn end_bench(&mut self, outcome: Result<&BenchOutcome, &Interruption>) {
+        let Some(sitting) = self.sitting.take() else { return };
+        self.bench = None;
+        self.sim.hold_bench(false);
+        let (ending, why, kept) = match outcome {
+            Ok(outcome) => {
+                let mut run = sitting.conclude(outcome.clone(), self.conditions());
+                run.id = self.lab.save_run(run.clone());
+                let (why, kept) = (run.interrupted.clone(), Some(run.id.clone()));
+                (Ending::Measured(Box::new(run)), why, kept)
             }
-            None => {
-                let back_to_interface = sitting.from_interface;
-                self.sitting = None;
-                // Arrêtée avant d'avoir rien mesuré, elle finit sans résultat.
-                self.ending.get_or_insert(None);
-                self.bench = None;
-                if back_to_interface {
-                    self.hand_over(false);
-                }
-            }
+            Err(why) => (Ending::Nothing(why.clone()), Some(why.clone()), None),
+        };
+        self.stopped = why.map(|why| sitting.stopped(why, kept));
+        self.ending = Some(ending);
+        if sitting.from_interface {
+            self.hand_over(false);
         }
     }
 
@@ -280,6 +293,9 @@ impl<'lab> Play<'lab> {
     }
 
     fn picture(&mut self, now: f64, shots: Vec<ShotTrace>) -> Picture {
+        if let Some(sitting) = self.sitting.as_mut().filter(|sitting| sitting.models == Models::Unasked) {
+            sitting.models = Models::Awaited;
+        }
         let hands = self.arms.holding(&self.sim.settings().loadout, now);
         Picture { hands: Some(hands), shots, ..picture_of(&self.sim, now) }
     }
@@ -295,12 +311,28 @@ impl<'lab> Play<'lab> {
         Some((index, self.neutral.get(index)?.clone()))
     }
 
-    /// Où en sont les modèles que montre la scène, et ce qui n'a pas pu l'être.
-    pub fn hear_scene(&mut self, loading: bool, troubles: Vec<String>) {
-        self.loading = loading;
-        for trouble in troubles {
-            self.lab.log(trouble);
+    /// Où en sont les modèles de l'image précédente. Une épreuve les attend tous ; s'il doit en manquer un, elle s'arrête :
+    /// les balles y seraient jugées sur un personnage, et le bot n'aurait vu qu'un mannequin.
+    pub fn hear_scene(&mut self, readiness: Readiness) {
+        self.loading = matches!(readiness, Readiness::Loading(_));
+        let missing = if let Readiness::Impossible(reasons) = readiness { reasons } else { Vec::new() };
+        if missing != self.missing {
+            missing.iter().for_each(|reason| self.lab.log(reason.as_str()));
+            self.missing = missing;
         }
+        let Some(sitting) = self.sitting.as_mut().filter(|sitting| sitting.models == Models::Awaited) else { return };
+        if !self.missing.is_empty() {
+            self.sim.stop_bench(Interruption::ModelMissing { why: self.missing.join(" ") });
+        } else if !self.loading {
+            sitting.models = Models::Ready;
+            self.sim.hold_bench(false);
+        }
+    }
+
+    /// Une épreuve vient d'être demandée : ce qui n'a pas pu être chargé peut l'être maintenant, si la personne a fait de la
+    /// place ou réparé un fichier.
+    pub fn take_retry(&mut self) -> bool {
+        std::mem::take(&mut self.retry)
     }
 
     pub fn set_shape(&mut self, target: usize, shape: Shape) {
@@ -329,6 +361,9 @@ impl<'lab> Play<'lab> {
     /// Regarde qui est connecté, et relève ses latences.
     fn look_at_bot(&mut self) {
         self.bot = self.server.status();
+        if !self.imposed.is_empty() {
+            self.impose();
+        }
         self.sim.bot_connected(self.bot.as_ref().map(|bot| bot.name.as_str()));
         if let Some(sitting) = &mut self.sitting {
             sitting.note(self.bot.clone());
@@ -343,8 +378,10 @@ impl<'lab> Play<'lab> {
         let snapshot = GameSnapshot {
             playing: self.playing,
             fps: self.pace.fps,
+            resting: self.is_resting(),
             stats: self.sim.stats(),
             bench: self.bench.clone(),
+            stopped: self.stopped.clone(),
             recording: self.sim.recording_seconds(),
             ..snapshot(&self.sim, self.screen, &self.gpu)
         };
@@ -402,22 +439,30 @@ impl<'lab> Play<'lab> {
             }
             _ => {}
         }
-        let armed = if let GameCommand::Arm(armed) = command { Some(armed) } else { None };
-        let by_person = match &command {
-            GameCommand::StartBench { bench, oracle } => {
-                Some(!oracle && self.bot.is_none() && matches!(bench, BenchConfig::Aim(_)))
-            }
-            _ => None,
-        };
-        self.sim.apply(command).map_err(|refused| refused.to_string())?;
-        self.armed = armed.unwrap_or(self.armed);
-        if let Some(by_person) = by_person {
-            self.sitting = Some(Sitting::begin(by_person, !self.playing));
-            self.ending = None;
-            self.hand_over(true);
+        if let GameCommand::StartBench { bench, player } = command {
+            self.start_bench(bench, player)?;
+        } else {
+            let armed = if let GameCommand::Arm(armed) = command { Some(armed) } else { None };
+            self.sim.apply(command).map_err(|refused| refused.to_string())?;
+            self.armed = armed.unwrap_or(self.armed);
         }
         self.settings_changed();
         self.publish();
+        Ok(())
+    }
+
+    fn start_bench(&mut self, bench: BenchConfig, player: BenchPlayer) -> Result<(), String> {
+        if self.sitting.is_some() {
+            return Err(Refused::BenchRunning.to_string());
+        }
+        self.sim.hold_bench(true);
+        if let Err(refused) = self.sim.apply(GameCommand::StartBench { bench: bench.clone(), player }) {
+            self.sim.hold_bench(false);
+            return Err(refused.to_string());
+        }
+        self.sitting = Some(Sitting::begin(bench, player, !self.playing));
+        (self.ending, self.stopped, self.retry) = (None, None, true);
+        self.hand_over(true);
         Ok(())
     }
 
@@ -425,8 +470,27 @@ impl<'lab> Play<'lab> {
         self.server.set_rules(self.sim.settings().rules);
         if *self.sim.own_settings() != self.kept {
             self.kept = self.sim.own_settings().clone();
-            self.server.set_params(&self.kept.bot_params);
+            self.send_params();
             self.lab.save_settings(self.kept.clone());
+        }
+    }
+
+    /// Donne au pont les réglages de chaque bot : ceux que la personne a choisis, et par-dessus, ceux qu'impose l'épreuve
+    /// demandée au lancement à celui qui la passe.
+    fn send_params(&self) {
+        let mut params = self.kept.bot_params.clone();
+        if let Some(bot) = self.bot.as_ref().filter(|_| !self.imposed.is_empty()) {
+            params.entry(bot.name.clone()).or_default().extend(self.imposed.clone());
+        }
+        self.server.set_params(&params);
+    }
+
+    /// Impose ses réglages au bot qui vient passer l'épreuve. S'il ne les a pas, elle ne mesurerait pas ce qu'on a demandé.
+    fn impose(&mut self) {
+        let Some(bot) = &self.bot else { return };
+        match self.imposed.iter().find_map(|(id, value)| objection(bot, id, value)) {
+            Some(why) => self.ending = Some(Ending::Refused(why)),
+            None => self.send_params(),
         }
     }
 
@@ -435,7 +499,7 @@ impl<'lab> Play<'lab> {
         let spec = bot.params.iter().find(|spec| spec.id == id);
         let spec = spec.ok_or_else(|| format!("« {} » n'a pas de réglage « {id} ».", bot.name))?;
         let value = spec.accept(value).ok_or_else(|| format!("« {} » n'accepte pas cette valeur.", spec.label))?;
-        // Seules les valeurs choisies sont gardées : les autres suivent le programme quand il change les siennes.
+        // Seules les valeurs choisies sont gardées : les autres suivent le bot quand il change les siennes.
         let mut chosen = self.kept.bot_params.get(&bot.name).cloned().unwrap_or_default();
         chosen.insert(id.to_owned(), value);
         self.keep_bot_params(&bot.name, chosen);
@@ -515,7 +579,7 @@ impl<'lab> Play<'lab> {
         }
     }
 
-    /// La fenêtre n'est plus devant : on ne joue plus. Une épreuve que passe un programme continue sans nous.
+    /// La fenêtre n'est plus devant : on ne joue plus. Une épreuve que passe un bot continue sans nous.
     pub fn leave(&mut self) {
         if !self.is_measuring() {
             self.hand_over(false);
@@ -524,11 +588,21 @@ impl<'lab> Play<'lab> {
 
     /// Une épreuve se joue, et ce n'est pas le joueur qui la passe.
     fn is_measuring(&self) -> bool {
-        self.sitting.as_ref().is_some_and(|sitting| !sitting.by_person)
+        self.sitting.as_ref().is_some_and(|sitting| sitting.player != BenchPlayer::Human)
     }
 
-    /// L'épreuve qui vient de finir : son résultat, ou rien si elle n'a rien mesuré.
-    pub fn take_ending(&mut self) -> Option<Option<Run>> {
+    /// L'épreuve attend son bot.
+    fn awaits_bot(&self) -> bool {
+        self.sitting.is_some() && self.bench.as_ref().is_some_and(|bench| bench.step == BenchStep::WaitingForBot)
+    }
+
+    /// Personne ne joue et aucun bot ne regarde.
+    fn is_resting(&self) -> bool {
+        self.bot.is_none() && (self.awaits_bot() || (!self.playing && self.sitting.is_none()))
+    }
+
+    /// L'épreuve qui vient de finir.
+    pub fn take_ending(&mut self) -> Option<Ending> {
         self.ending.take()
     }
 
@@ -559,12 +633,16 @@ impl<'lab> Play<'lab> {
         }
     }
 
-    /// Images par seconde au plus : ce que le joueur a demandé. Moins encore quand elles ne servent à personne, l'interface
-    /// ouverte et aucun programme connecté : la carte graphique se repose.
+    /// Images par seconde au plus : ce que le joueur a demandé. Moins encore quand elles ne servent à personne : la carte
+    /// graphique se repose.
     pub fn max_fps(&self) -> Option<u32> {
         let asked = self.display().max_fps;
-        let idle = !self.playing && self.bot.is_none() && self.sitting.is_none();
-        if idle { Some(asked.unwrap_or(IDLE_FPS).min(IDLE_FPS)) } else { asked }
+        if self.is_resting() { Some(asked.unwrap_or(IDLE_FPS).min(IDLE_FPS)) } else { asked }
+    }
+
+    /// La même chose hors écran, où l'on va aussi vite que possible : seule l'attente d'un bot ne sert à personne.
+    pub fn waiting_fps(&self) -> Option<u32> {
+        (self.bot.is_none() && self.awaits_bot()).then_some(IDLE_FPS)
     }
 
     pub fn display(&self) -> &Display {
@@ -580,10 +658,18 @@ impl<'lab> Play<'lab> {
         }
     }
 
-    /// Le jeu se ferme : une épreuve en cours s'arrête là, et tout ce qui se garde est confié au labo.
-    pub fn close(mut self) {
+    /// Retient où est la fenêtre : elle s'y rouvrira.
+    pub fn keep_window(&mut self, window: WindowPlace) {
+        self.sim.keep_window(window);
+        self.settings_changed();
+    }
+
+    /// Le jeu se ferme, parce qu'on le lui demande ou qu'il ne peut pas continuer. Une épreuve en cours s'arrête là, et tout
+    /// ce qui se garde est confié au labo.
+    pub fn close(mut self, failure: Option<&GameError>) {
         if self.sitting.is_some() {
-            let _ = self.obey(GameCommand::StopBench);
+            let failed = |error: &GameError| Interruption::GameFailed { why: error.to_string() };
+            self.sim.stop_bench(failure.map_or(Interruption::Stopped, failed));
             self.step(self.screen);
         }
         self.hand_over(false);
@@ -596,10 +682,11 @@ impl<'lab> Play<'lab> {
         self.server.clone()
     }
 
-    /// Passe cette épreuve tout de suite.
+    /// Passe cette épreuve dès que possible.
     pub fn sit(&mut self, trial: Trial) -> Result<(), GameError> {
-        let Trial { bench, oracle } = trial;
-        self.obey(GameCommand::StartBench { bench, oracle }).map_err(GameError::Trial)
+        let Trial { bench, player, params } = trial;
+        self.imposed = params;
+        self.obey(GameCommand::StartBench { bench, player }).map_err(GameError::Trial)
     }
 
     pub fn is_playing(&self) -> bool {
@@ -645,22 +732,44 @@ pub fn picture_of(sim: &Sim, now: f64) -> Picture {
     }
 }
 
-const TOO_EARLY: &str = "L'épreuve a commencé avant que tous les modèles soient chargés : ses premiers essais ont montré \
-                         un mannequin. Recommence-la.";
-const NOBODY: &str = "Aucun programme de visée n'est connecté.";
+/// Pourquoi ce bot ne peut pas recevoir ce réglage, avec de quoi corriger la demande.
+fn objection(bot: &BotStatus, id: &str, value: &ParamValue) -> Option<String> {
+    let accepts = |kind: &ParamKind| match kind {
+        ParamKind::Toggle => "true ou false".to_owned(),
+        ParamKind::Slider { min, max, .. } => format!("de {min} à {max}"),
+        ParamKind::Choice { options } => {
+            options.iter().map(|option| option.value.as_str()).collect::<Vec<_>>().join(", ")
+        }
+    };
+    let Some(spec) = bot.params.iter().find(|spec| spec.id == id) else {
+        let known = bot.params.iter().map(|spec| format!("{} ({})", spec.id, accepts(&spec.kind)));
+        let known = known.collect::<Vec<_>>().join(", ");
+        let known = if known.is_empty() { "il n'en a aucun".to_owned() } else { format!("il a : {known}") };
+        return Some(format!("« {} » n'a pas de réglage « {id} » ; {known}", bot.name));
+    };
+    // Ramenée dans ses bornes, elle ne serait plus celle qu'on a demandée.
+    let refused = spec.accept(value).as_ref() != Some(value);
+    refused.then(|| format!("le réglage « {id} » de « {} » ne prend pas {value} : {}", bot.name, accepts(&spec.kind)))
+}
+
+const NOBODY: &str = "Aucun bot n'est connecté.";
 
 /// L'état du jeu avant la première image.
-fn snapshot(sim: &Sim, view: [u32; 2], gpu: &str) -> GameSnapshot {
+fn snapshot(sim: &Sim, screen: [u32; 2], gpu: &str) -> GameSnapshot {
+    let view = sim.view();
     GameSnapshot {
         settings: sim.settings().clone(),
         playing: false,
-        view,
+        place: Place { x: view.eye.x, z: view.eye.z, yaw: view.yaw.to_degrees() },
+        view: screen,
         vertical_fov: VERTICAL_FOV_DEGREES,
         gpu: gpu.to_owned(),
         fps: 0.0,
+        resting: true,
         stats: sim.stats(),
         bot: None,
         bench: None,
+        stopped: None,
         recording: None,
         bot_addresses: Vec::new(),
     }

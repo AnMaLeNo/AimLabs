@@ -69,7 +69,7 @@ export function rankRuns(runs: readonly RunSummary[]): BenchGroup[] {
 export function remarksOf({ interrupted, rules, player }: Pick<RunSummary, "interrupted" | "rules" | "player">): string[] {
   const bot = player.kind === "bot";
   return [
-    interrupted && "partiel",
+    interrupted !== null && "partiel",
     bot && rules.truth && "savait où sont les cibles",
     bot && player.remote && "autre machine",
     bot && rules.vision !== "native" && "image réduite",

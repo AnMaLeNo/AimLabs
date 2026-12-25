@@ -1,4 +1,4 @@
-//! Des images à regarder, et ce qu'un programme peut vérifier sur elles. Sans fenêtre, mais avec une carte graphique :
+//! Des images à regarder, et ce qu'un test peut vérifier sur elles. Sans fenêtre, mais avec une carte graphique :
 //! `cargo test -p aimlabs-game -- --ignored`. `AIMLABS_WITNESS=<dossier>` garde les images.
 
 use std::path::PathBuf;
@@ -86,7 +86,7 @@ mod tests {
     use aimlabs_core::settings::{Crosshair, Loadout, Settings, Stage};
     use aimlabs_core::sim::{Sim, Step};
     use aimlabs_core::view::focal;
-    use aimlabs_scene::{Gesture, Hands, Picture};
+    use aimlabs_scene::{Gesture, Hands, Picture, Readiness};
     use glam::Vec2;
 
     use super::*;
@@ -168,7 +168,7 @@ mod tests {
         loop {
             engine.wait_for_room().unwrap();
             // À savoir avant de dessiner : un modèle arrivé pendant qu'on dessine n'est pas sur cette image.
-            let ready = asked && !engine.is_loading();
+            let ready = asked && engine.readiness() == Readiness::Ready;
             if let Some(drawn) = engine.draw(Shown { picture: picture.clone(), cut: None }).unwrap() {
                 let screen = drawn.screen.clone();
                 engine.await_image(drawn, false);
@@ -204,7 +204,7 @@ mod tests {
         }
     }
 
-    /// Ce que reçoit un programme qui demande à voir cela, et la même image lue sur la carte graphique.
+    /// Ce que reçoit un bot qui demande à voir cela, et la même image lue sur la carte graphique.
     fn received(graphics: &Graphics, size: [u32; 2], vision: Vision) -> (Vec<u8>, View, Vec<u8>) {
         let (mut engine, server) = open(graphics, size);
         let picture = picture(Stage::Range);
@@ -239,7 +239,7 @@ mod tests {
 
     #[test]
     #[ignore = "carte graphique"]
-    fn the_program_sees_the_very_pixels_of_the_screen() {
+    fn the_bot_sees_the_very_pixels_of_the_game() {
         let (_alone, graphics) = open_card();
         // Une largeur dont les lignes ne sont pas alignées, et un écran de taille impaire.
         for (size, side) in [([1280, 720], 384), ([1281, 721], 251)] {
