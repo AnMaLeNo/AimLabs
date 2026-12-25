@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { useLab, useSection } from "../../api/hooks";
+import { useBenchRunning, useLab, useSection } from "../../api/hooks";
 import { sections } from "../../api/sections";
 import { metres } from "../../domain/format";
 import { placeInRow, SHOWCASE, showcaseExtent, toPixel } from "../../domain/plan";
@@ -10,6 +10,7 @@ import { Ground } from "./Ground";
 export function ShowcasePlan() {
   const lab = useLab().data;
   const { value: loadout, set } = useSection(sections.loadout);
+  const taken = useBenchRunning();
   const [pointed, setPointed] = useState<string | null>(null);
   if (!lab || !loadout) return null;
   const { agents, weapons } = lab;
@@ -45,10 +46,11 @@ export function ShowcasePlan() {
               <g
                 key={weapon.slug}
                 role="button"
-                tabIndex={0}
+                tabIndex={taken ? -1 : 0}
+                aria-disabled={taken}
                 aria-label={`Prendre l’arme ${weapon.name}`}
                 aria-pressed={equipped}
-                className="group/weapon cursor-pointer outline-none"
+                className="group/weapon cursor-pointer outline-none aria-disabled:pointer-events-none"
                 onPointerEnter={() => setPointed(weapon.name)}
                 onPointerLeave={() => setPointed(null)}
                 onFocus={() => setPointed(weapon.name)}

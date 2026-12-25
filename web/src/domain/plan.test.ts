@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { BELOW_PLAYER, distanceAt, fitFrame, gaps, halfAngle, pathLength, positionOnPath, RANGE_LIMITS, rangeExtent, shadowOf, toPixel, toPoint, walls } from "./plan";
+import { BELOW_PLAYER, distanceAt, fitFrame, gaps, halfAngle, leavesSight, pathLength, positionOnPath, RANGE_LIMITS, rangeExtent, shadowOf, toPixel, toPoint, walls } from "./plan";
 
 const frame = fitFrame(480, 444, { half: 5, ahead: 10 });
 
@@ -89,6 +89,16 @@ describe("l'arène", () => {
     expect(near).toEqual({ x: -1.5, ahead: 10 });
     expect(far).toEqual({ x: -3, ahead: 20 });
   });
+});
+
+it("dit si le trajet sort de ce que voit le bot, du côté le plus proche aussi", () => {
+  const angle = halfAngle(384, 1080, 75);
+  const range = { target: "", path: "line", size: 4, speed: 1, distance: 10 } as const;
+  expect(leavesSight(range, angle)).toBe(false);
+  expect(leavesSight({ ...range, distance: 7 }, angle)).toBe(true);
+  // Le même côté de quatre mètres, mais dont le bord proche est deux mètres plus près.
+  expect(leavesSight({ ...range, path: "square" }, angle)).toBe(true);
+  expect(leavesSight({ ...range, path: "still", distance: 2 }, angle)).toBe(false);
 });
 
 it("ce que voit le bot : tout l'écran fait le champ de vision, sa moitié fait moins de la moitié de l'angle en pixels", () => {

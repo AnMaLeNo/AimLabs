@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { useLab, useSection } from "../../api/hooks";
+import { useBenchRunning, useLab, useSection } from "../../api/hooks";
 import { sections } from "../../api/sections";
 import type { Act, Path, Stage } from "../../api/types";
 import { ARENA_LIMITS, RANGE_LIMITS } from "../../domain/plan";
@@ -14,6 +14,7 @@ import { ACTS, activeActs, ArenaPlan } from "./ArenaPlan";
 import { agentGroups, Equipment } from "./Equipment";
 import { RangeFacts, RangePlan, SIZE_NAMES } from "./RangePlan";
 import { ShowcasePlan } from "./ShowcasePlan";
+import { useArena, useRange } from "./useGround";
 
 const STAGES: readonly Option<Stage>[] = [
   { value: "showcase", label: "Vitrine" },
@@ -43,19 +44,21 @@ const PATHS: readonly Option<Path>[] = (
 /** Le terrain : le plan que l'on manipule, et les mêmes valeurs à saisir au clavier. */
 export function TerrainPanel() {
   const { value: stage, set, refusal } = useSection(sections.stage);
+  const taken = useBenchRunning();
   const [emphasis, setEmphasis] = useState<"distance" | "size" | null>(null);
   if (!stage) return null;
   return (
     <section aria-label="Terrain" className="flex min-h-0 min-w-0 flex-col bg-panel max-md:order-4">
       <div className="p-3 pb-2.5">
-        <Segmented label="Terrain" value={stage} options={STAGES} onChange={set} fill />
+        <Segmented label="Terrain" value={stage} options={STAGES} onChange={set} disabled={taken} fill />
         {refusal && <Notice error className="mt-2">{refusal}</Notice>}
       </div>
       {stage === "showcase" && <ShowcasePlan />}
       {stage === "range" && <RangePlan emphasis={emphasis} />}
       {stage === "arena" && <ArenaPlan emphasis={emphasis === "distance"} />}
-      <div className="space-y-2.5 p-3 pt-2">
+      <fieldset disabled={taken} className="min-w-0 space-y-2.5 p-3 pt-2">
         <div className="text-xs text-ink-2">
+          {taken && <p className="mb-0.5 text-ink">L’épreuve en cours a installé son terrain. Le tien reviendra à la fin.</p>}
           {stage === "showcase" && <p>Tous les personnages en ligne, toutes les armes au sol. Rien ne bouge : pour regarder les modèles et viser à loisir.</p>}
           {stage === "range" && <RangeFacts />}
           {stage === "arena" && <p>En sombre, ce que les murs te cachent. Dans la partie, la cible en sort sans prévenir.</p>}
@@ -63,7 +66,7 @@ export function TerrainPanel() {
         {stage === "range" && <RangeControls onEmphasis={setEmphasis} />}
         {stage === "arena" && <ArenaControls onEmphasis={setEmphasis} />}
         <Equipment />
-      </div>
+      </fieldset>
     </section>
   );
 }
@@ -72,7 +75,7 @@ type Emphasis = (what: "distance" | "size" | null) => void;
 
 function RangeControls({ onEmphasis }: { onEmphasis: Emphasis }) {
   const lab = useLab().data;
-  const { value: range, set, refusal } = useSection(sections.range);
+  const { value: range, set, refusal } = useRange();
   if (!range) return null;
   const show = (what: "distance" | "size") => (editing: boolean) => onEmphasis(editing ? what : null);
   return (
@@ -91,7 +94,7 @@ function RangeControls({ onEmphasis }: { onEmphasis: Emphasis }) {
 
 function ArenaControls({ onEmphasis }: { onEmphasis: Emphasis }) {
   const lab = useLab().data;
-  const { value: arena, set, refusal } = useSection(sections.arena);
+  const { value: arena, set, refusal } = useArena();
   if (!arena) return null;
   const acts = activeActs(arena.acts);
 

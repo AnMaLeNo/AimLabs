@@ -1,5 +1,6 @@
 import { type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 
+import { useBenchRunning } from "../../api/hooks";
 import { type Extent, type Frame, type Pixel, toPoint } from "../../domain/plan";
 import { clamp, snap } from "../../domain/stats";
 import { pointIn } from "../../ui/Drawing";
@@ -28,6 +29,7 @@ interface HandleProps {
 
 /** Une prise sur le plan : on la tire à la souris ou au doigt, on la pousse aux flèches. */
 export function Handle({ label, at, frame, value, limits, text, axis, onChange, read, onDragging, children }: HandleProps) {
+  const taken = useBenchRunning();
   const [dragging, setDragging] = useState(false);
   /** Où est le pointeur, et de combien la prise en était écartée quand on l'a saisie : elle ne saute pas sous lui. */
   const pointer = useRef<Pixel>({ left: 0, top: 0 });
@@ -66,14 +68,15 @@ export function Handle({ label, at, frame, value, limits, text, axis, onChange, 
     <g
       transform={`translate(${at.left} ${at.top})`}
       role="slider"
-      tabIndex={0}
+      tabIndex={taken ? -1 : 0}
+      aria-disabled={taken}
       aria-label={label}
       aria-orientation={axis === "ahead" ? "vertical" : "horizontal"}
       aria-valuenow={value}
       aria-valuemin={limits.min}
       aria-valuemax={limits.max}
       aria-valuetext={text}
-      className="group/handle cursor-grab outline-none data-dragging:cursor-grabbing"
+      className="group/handle cursor-grab outline-none aria-disabled:pointer-events-none data-dragging:cursor-grabbing"
       data-dragging={dragging || undefined}
       onKeyDown={onKeyDown}
       onPointerDown={(event) => {

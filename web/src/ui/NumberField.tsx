@@ -61,8 +61,7 @@ export function NumberField({ label, value, onChange, min, max, step, precision 
       </label>
       <div
         className={cx(
-          "flex h-[1.95rem] items-stretch rounded-sm border bg-page max-sm:h-11",
-          disabled ? "border-line text-ink-3" : "border-line-strong focus-within:border-focus",
+          "flex h-[1.95rem] items-stretch rounded-sm border border-line-strong bg-page focus-within:border-focus has-[input:disabled]:border-line has-[input:disabled]:text-ink-3 max-sm:h-11",
         )}
       >
         <Stepper sign="−" disabled={disabled || value <= min} onStep={() => commit(value - step)} />

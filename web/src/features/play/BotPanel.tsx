@@ -1,9 +1,9 @@
 import { useState } from "react";
 
-import { useLive, useSection, useStartBot, useStopBot } from "../../api/hooks";
+import { useBenchRunning, useLive, useSection, useStartBot, useStopBot } from "../../api/hooks";
 import { armed as armedSection, sections } from "../../api/sections";
 import type { BotProgram } from "../../api/types";
-import { fixed, plural } from "../../domain/format";
+import { fixed, list, plural } from "../../domain/format";
 import { keyName } from "../../domain/keys";
 import { Button } from "../../ui/Button";
 import { cx } from "../../ui/classes";
@@ -106,14 +106,22 @@ function Status({ active }: { active: BotProgram | null }) {
 function Arming() {
   const { value: armed, set, refusal } = useSection(armedSection);
   const { value: controls } = useSection(sections.controls);
+  const taken = useBenchRunning();
   const refused = useLive(({ snapshot }) => snapshot?.bot?.refused ?? 0);
+  const { value: rules } = useSection(sections.rules);
   const layout = useLayout();
   const key = controls?.bindings.assistToggle?.[0];
+  // Désarmé, il parle aussi dans le vide, et c'est normal : seul ce que les règles arrêtent mérite d'être dit.
+  const forbidden = rules ? [!rules.look && "tourner la vue", !rules.fire && "tirer"].filter((what) => what !== false) : [];
   return (
     <div className="mt-3">
-      <Switch live label={armed ? "Armé : il joue" : "Désarmé : le jeu ignore ce qu’il décide"} checked={armed ?? false} onChange={set} aside={key && <Kbd className="text-ink-2">{keyName(key, layout)}</Kbd>} />
+      <Switch live disabled={taken} label={taken ? "Armé le temps de l’épreuve" : armed ? "Armé : il joue" : "Désarmé : le jeu ignore ce qu’il décide"} checked={armed ?? false} onChange={set} aside={key && <Kbd className="text-ink-2">{keyName(key, layout)}</Kbd>} />
       {refusal && <Notice error className="mt-1.5">{refusal}</Notice>}
-      {refused > 0 && <Notice className="mt-1.5">{plural(refused, "commande refusée", "commandes refusées")} par les règles : il essaie de faire ce qu’il n’a pas le droit de faire.</Notice>}
+      {armed && refused > 0 && forbidden.length > 0 && (
+        <Notice className="mt-1.5">
+          Il n’a pas le droit de {list(forbidden)}. {plural(refused, "commande")} sans effet depuis qu’il est connecté.
+        </Notice>
+      )}
     </div>
   );
 }

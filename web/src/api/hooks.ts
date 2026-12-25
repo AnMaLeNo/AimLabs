@@ -25,6 +25,11 @@ export function useLive<T>(select: (state: LiveState) => T): T {
   return useSyncExternalStore(live.subscribe, () => select(live.getState()));
 }
 
+/** Pendant une épreuve, le terrain, l'arme et les règles sont les siens : le jeu refuse d'y toucher. */
+export function useBenchRunning(): boolean {
+  return useLive(({ snapshot }) => snapshot?.bench != null);
+}
+
 export interface Setting<T> {
   /** `null` : aucun jeu. */
   value: T | null;

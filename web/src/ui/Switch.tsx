@@ -61,7 +61,7 @@ export function SwitchTrack({ id, checked, onChange, live = false, disabled = fa
         "relative mt-[0.1rem] h-[1.2rem] w-[2.15rem] shrink-0 rounded-sm border transition-colors duration-100",
         !checked && "border-line-strong bg-page",
         checked && (live ? "border-tracer bg-tracer/25" : "border-horizon bg-sky"),
-        disabled && "opacity-50",
+        "disabled:opacity-50",
       )}
     >
       <span

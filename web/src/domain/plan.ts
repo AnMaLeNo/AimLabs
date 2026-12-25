@@ -1,4 +1,4 @@
-import type { Path, RangeSettings } from "../api/types";
+import type { Case, Path, RangeSettings } from "../api/types";
 import { clamp } from "./stats.ts";
 
 /** Un point du sol, en mètres depuis le joueur : `x` vers sa droite, `ahead` devant lui. */
@@ -124,6 +124,26 @@ export function positionOnPath(path: Path, size: number, travelled: number): Poi
   }
 }
 
+// ------------------------------------------------------------------------------------------------ pendant une épreuve
+
+/** Une traversée va de deux largeurs de cible d'un côté du réticule à deux largeurs de l'autre. */
+const CROSSING_LENGTH = 3.1;
+
+/** Un passage de l'épreuve « Traversée », vu comme un trajet du stand. */
+export function crossingRange(own: RangeSettings, distance: number, speed: number): RangeSettings {
+  return { ...own, path: "line", size: CROSSING_LENGTH, distance, speed };
+}
+
+/** Un suivi : des allers et retours à moins de 20° du réticule, et de quatre mètres. */
+export function trackingRange(own: RangeSettings, distance: number, speed: number): RangeSettings {
+  return { ...own, path: "line", size: 2 * Math.min(4, distance * Math.tan((20 * Math.PI) / 180)), distance, speed };
+}
+
+/** Où sont les murs dans une situation de partie. */
+export function situationDistance(name: Case): number {
+  return name === "peekFar" || name === "flickFar" ? 30 : 12;
+}
+
 // ------------------------------------------------------------------------------------------------ l'arène
 
 export const ARENA_LIMITS = { distance: { min: 4, max: 40, step: 0.5, precision: 0.1 } } as const;
@@ -186,6 +206,13 @@ export function showcaseExtent(agents: number): Extent {
 export function halfAngle(pixels: number, viewHeight: number, verticalFov: number): number {
   const focal = viewHeight / 2 / Math.tan((verticalFov * Math.PI) / 360);
   return Math.atan(pixels / 2 / focal);
+}
+
+/** Le trajet sort-il de ce que voit le bot, quand le joueur regarde droit devant ? La cible fait un demi-mètre de large. */
+export function leavesSight({ path, size, distance }: RangeSettings, angle: number): boolean {
+  const length = pathLength(path, size);
+  const wide = Math.tan(angle);
+  return Array.from({ length: 65 }, (_, index) => positionOnPath(path, size, (length * index) / 64)).some(({ x, ahead }) => Math.abs(x) + 0.25 > wide * (distance + ahead));
 }
 
 /** Du joueur au centre du trajet, pour un point du plan : ramené aux bornes et au cran. */

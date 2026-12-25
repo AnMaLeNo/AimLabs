@@ -12,15 +12,15 @@ function open(snapshot: GameSnapshot | null, bench: BenchConfig = DEFAULTS.cross
   const world = fakeLive();
   show(<Launch bench={bench} onStarted={() => {}} />, world.live);
   act(() => world.say(snapshot));
-  const commands = () => asked.filter(({ path }) => path === "/api/game").map(({ body }) => (body as { do: string }).do);
-  return { ...world, asked, commands, user: userEvent.setup() };
+  return { ...world, asked, user: userEvent.setup() };
 }
 
-it("arme le bot avant de lancer l'épreuve : désarmé, le jeu ne l'écouterait pas", async () => {
-  const { commands, user } = open({ ...GAME, bot: { ...BOT, armed: false } });
-  await screen.findByText("Il est désarmé : il sera armé au départ.");
+it("lance l'épreuve telle qu'elle est préparée, ou la fait passer au jeu", async () => {
+  const { asked, user } = open({ ...GAME, bot: BOT });
   await user.click(screen.getByRole("button", { name: "Lancer l’épreuve" }));
-  await waitFor(() => expect(commands()).toEqual(["arm", "startBench"]));
+  await waitFor(() => expect(asked.at(-1)?.body).toEqual({ do: "startBench", with: { bench: DEFAULTS.crossing, oracle: false } }));
+  await user.click(screen.getByRole("button", { name: "Mesurer le plafond" }));
+  await waitFor(() => expect(asked.at(-1)?.body).toEqual({ do: "startBench", with: { bench: DEFAULTS.crossing, oracle: true } }));
 });
 
 it("dit qui passera l'épreuve : un bot tire sans viser, une personne vise", () => {

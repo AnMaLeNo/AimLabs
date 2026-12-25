@@ -1,28 +1,35 @@
 import { useLayoutEffect, useRef, useState } from "react";
 
-import { useLive, useSection } from "../../api/hooks";
-import { sections } from "../../api/sections";
+import { useLive } from "../../api/hooks";
 import type { Path, RangeSettings } from "../../api/types";
 import { fixed, metres, withUnit } from "../../domain/format";
-import { type Frame, halfAngle, pathLength, positionOnPath, RANGE_LIMITS, rangeExtent, reachOf, toPixel } from "../../domain/plan";
+import { type Frame, halfAngle, leavesSight, pathLength, positionOnPath, RANGE_LIMITS, rangeExtent, reachOf, toPixel } from "../../domain/plan";
 import { useAwake, useReducedMotion } from "../../ui/useAwake";
 import { useFrame } from "../../ui/useFrame";
 import { Ground } from "./Ground";
 import { Handle, useStretch } from "./Handle";
+import { useRange } from "./useGround";
 
 export const SIZE_NAMES: Record<Path, string> = { still: "Longueur", line: "Longueur", square: "Côté", circle: "Rayon" };
 
 /** Le stand de tir vu de dessus : le trajet, la cible qui le parcourt, et ce qu'en voit le bot. */
 export function RangePlan({ emphasis }: { emphasis: "distance" | "size" | null }) {
-  const { value: range, set } = useSection(sections.range);
+  const { value: range, set, unknown } = useRange();
   const [dragging, setDragging] = useState<"distance" | "size" | null>(null);
   const reach = range ? reachOf(range) : { x: 0, ahead: 0 };
   const farthest = range ? range.distance + reach.ahead : 0;
   const extent = useStretch(range ? rangeExtent(range) : { half: 5, ahead: 10 }, farthest + 0.4, dragging === "distance", 78);
   const seen = useBotAngle();
+  const bot = useLive(({ snapshot }) => snapshot?.bot?.name ?? null);
   if (!range) return null;
 
   const shown = dragging ?? emphasis;
+  if (unknown)
+    return (
+      <Ground label="Le stand de tir, vu de dessus" extent={extent}>
+        {(frame) => seen !== null && <Sight frame={frame} angle={seen} name={bot} until={range.distance} />}
+      </Ground>
+    );
   return (
     <Ground label="Le stand de tir, vu de dessus" extent={extent} immediate={dragging !== null}>
       {(frame) => {
@@ -30,7 +37,7 @@ export function RangePlan({ emphasis }: { emphasis: "distance" | "size" | null }
         const edge = toPixel(frame, { x: reach.x, ahead: range.distance });
         return (
           <>
-            {seen !== null && <Sight frame={frame} angle={seen} />}
+            {seen !== null && <Sight frame={frame} angle={seen} name={bot} until={range.distance - reach.ahead} />}
             <Measure frame={frame} range={range} shown={shown} />
             <Trajectory frame={frame} range={range} />
             {range.path !== "still" && (
@@ -68,7 +75,7 @@ export function RangePlan({ emphasis }: { emphasis: "distance" | "size" | null }
               onChange={(distance) => set({ ...range, distance })}
               onDragging={(on) => setDragging(on ? "distance" : null)}
             >
-              <Grip reach={{ x: reach.x * frame.scale, ahead: reach.ahead * frame.scale }} />
+              <Grip reach={{ x: reach.x * frame.scale, ahead: reach.ahead * frame.scale }} hollow={range.path === "square" || range.path === "circle"} />
             </Handle>
             <Target frame={frame} range={range} />
           </>
@@ -78,15 +85,16 @@ export function RangePlan({ emphasis }: { emphasis: "distance" | "size" | null }
   );
 }
 
-/** On attrape le trajet lui-même ; la pointe de la cote, dessous, dit dans quel sens il se tire. */
-function Grip({ reach }: { reach: { x: number; ahead: number } }) {
+/** On attrape le trajet lui-même ; la pointe de la cote, au centre, dit dans quel sens il se tire. */
+function Grip({ reach, hollow }: { reach: { x: number; ahead: number }; hollow: boolean }) {
   const half = Math.max(24, reach.x);
   const deep = Math.max(16, reach.ahead);
   return (
     <>
-      <rect x={-half} y={-deep - 6} width={2 * half} height={2 * deep + 34} fill="transparent" />
+      <rect x={-half} y={-deep - 6} width={2 * half} height={2 * deep + 28} fill="transparent" />
+      {hollow && <path d="M-6 0h12M0 -6v12" stroke="var(--color-ink-3)" />}
       <path
-        d={`M0 ${reach.ahead + 11}l7 11h-14z`}
+        d="M0 11l7 11h-14z"
         strokeLinejoin="round"
         className="fill-ink-2 stroke-transparent stroke-[4] group-hover/handle:fill-ink group-focus-visible/handle:fill-ink group-focus-visible/handle:stroke-focus group-data-dragging/handle:fill-focus"
         paintOrder="stroke"
@@ -104,14 +112,20 @@ function useBotAngle(): number | null {
   });
 }
 
-/** Tout ce qui est dans ce coin est dans l'image du bot. */
-function Sight({ frame, angle }: { frame: Frame; angle: number }) {
+/** Tout ce qui est dans ce coin est dans l'image du bot. `until` : où commence le trajet, que le nom ne doit pas couvrir. */
+function Sight({ frame, angle, name, until }: { frame: Frame; angle: number; name: string | null; until: number }) {
   const far = (frame.origin.top + 40) / frame.scale;
   const left = toPixel(frame, { x: -Math.tan(angle) * far, ahead: far });
   const right = toPixel(frame, { x: Math.tan(angle) * far, ahead: far });
   const { origin } = frame;
+  const label = toPixel(frame, { x: Math.tan(angle) * until * 0.55, ahead: until * 0.55 });
   return (
     <g aria-hidden="true">
+      {origin.top - label.top > 34 && (
+        <text x={label.left + 9} y={label.top} dominantBaseline="central" className="fill-ink-3 text-xs">
+          vu par {name}
+        </text>
+      )}
       <path d={`M${origin.left} ${origin.top}L${left.left} ${left.top}H${right.left}z`} fill="var(--color-horizon)" fillOpacity="0.1" />
       <path d={`M${left.left} ${left.top}L${origin.left} ${origin.top}L${right.left} ${right.top}`} stroke="var(--color-horizon)" strokeOpacity="0.75" fill="none" />
     </g>
@@ -123,15 +137,14 @@ function Measure({ frame, range, shown }: { frame: Frame; range: RangeSettings; 
   const reach = reachOf(range);
   const { origin } = frame;
   const centre = toPixel(frame, { x: 0, ahead: range.distance });
-  const near = toPixel(frame, { x: 0, ahead: range.distance - reach.ahead });
   const from = toPixel(frame, { x: range.path === "circle" ? 0 : -reach.x, ahead: range.distance + reach.ahead });
   const to = toPixel(frame, { x: reach.x, ahead: range.distance + reach.ahead });
   const above = from.top - 20;
   const tone = (on: boolean) => (on ? "var(--color-focus)" : "var(--color-ink-3)");
   return (
     <g aria-hidden="true" className="tabular text-sm font-[560]">
-      <path d={`M${centre.left} ${near.top + (reach.ahead > 0 ? 6 : 22)}V${origin.top - 24}m-4 0h8`} stroke={tone(shown === "distance")} strokeWidth={shown === "distance" ? 2 : 1} fill="none" />
-      <Label left={centre.left} top={(near.top + origin.top) / 2} bright={shown === "distance"}>
+      <path d={`M${centre.left} ${centre.top + 22}V${origin.top - 24}m-4 0h8`} stroke={tone(shown === "distance")} strokeWidth={shown === "distance" ? 2 : 1} fill="none" />
+      <Label left={centre.left} top={(centre.top + origin.top) / 2} bright={shown === "distance"}>
         {metres(range.distance)}
       </Label>
       {range.path !== "still" && (
@@ -232,19 +245,20 @@ export function TargetBody({ width }: { width: number }) {
 
 /** Ce que ces réglages veulent dire pour le bot connecté. */
 export function RangeFacts() {
-  const range = useLive(({ snapshot }) => snapshot?.settings.range ?? null);
+  const { value: range, unknown } = useRange();
   const bot = useLive(({ snapshot }) => snapshot?.bot?.name ?? null);
   const angle = useBotAngle();
   const total = useLive(({ snapshot }) => (snapshot?.bot?.latency ? Math.round(snapshot.bot.latency.total * 5) / 5 : null));
+  if (unknown) return null;
   if (!range || !bot) return <p>Aucun bot ne regarde. Le plan est à l’échelle : une case du sol fait 2 m.</p>;
   const wide = angle === null ? null : 2 * Math.tan(angle) * range.distance;
-  const escapes = wide !== null && 2 * reachOf(range).x + 0.5 > wide;
+  const escapes = angle !== null && leavesSight(range, angle);
   const moves = range.path !== "still" && range.speed > 0;
   return (
     <p>
       {wide !== null && (
         <>
-          {bot} {escapes ? "ne voit que" : "y voit"} {withUnit(fixed(wide, 1), "m")} de large{escapes && " : la cible en sort"}.{" "}
+          À {metres(range.distance)}, {bot} voit {withUnit(fixed(wide, 1), "m")} de large{escapes && " : la cible en sort"}.{" "}
         </>
       )}
       {moves && total !== null && `Pendant une décision, la cible avance de ${travelText((range.speed * total) / 1000)}.`}

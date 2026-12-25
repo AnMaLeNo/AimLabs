@@ -220,7 +220,7 @@ export class FakeLab {
     if (this.scenario === "sans-jeu") throw new Refused("Aucun jeu n’est ouvert.");
     if (this.scenario === "refus" && command.do !== "resume" && command.do !== "pause") throw new Refused("Une épreuve est en cours : le jeu garde ses réglages jusqu’à la fin.");
     const set = (change: Partial<Settings>) => {
-      if (this.#bench) throw new Refused("Une épreuve est en cours : arrête-la pour changer les réglages.");
+      if (this.#bench) throw new Refused("Une épreuve est en cours : arrête-la d’abord.");
       this.#settings = { ...this.#settings, ...change };
     };
     switch (command.do) {
@@ -253,6 +253,7 @@ export class FakeLab {
         if (!command.with) this.#recording = null;
         return set({ recording: command.with });
       case "reset":
+        if (this.#bench) throw new Refused("Une épreuve est en cours : arrête-la d’abord.");
         this.#stats = { shots: 0, hits: 0, headshots: 0, kills: 0 };
         break;
       case "arm":

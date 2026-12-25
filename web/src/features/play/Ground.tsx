@@ -47,7 +47,7 @@ function Checker({ frame }: { frame: Frame }) {
         <pattern id={id} width={2 * side} height={2 * side} patternUnits="userSpaceOnUse" x={origin.left} y={origin.top}>
           <rect width={2 * side} height={2 * side} fill="#212427" />
           <path d={`M0 0h${side}v${side}H0zM${side} ${side}h${side}v${side}h${-side}z`} fill="#262a2d" />
-          <path d={`M0 0V${2 * side}M${side} 0V${2 * side}M0 0H${2 * side}M0 ${side}H${2 * side}`} stroke="var(--color-line-strong)" strokeOpacity="0.28" fill="none" />
+          <path d={`M.5 0V${2 * side}M${side + 0.5} 0V${2 * side}M0 .5H${2 * side}M0 ${side + 0.5}H${2 * side}`} stroke="rgb(107 115 128 / 0.28)" fill="none" />
         </pattern>
       </defs>
       <rect width={width} height={height} fill={`url(#${id})`} />

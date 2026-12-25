@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { useCommand, useLive, useLiveStore } from "../../api/hooks";
+import { useBenchRunning, useCommand, useLive, useLiveStore } from "../../api/hooks";
 import type { Latency } from "../../api/types";
 import { fixed, ms, percent, withUnit } from "../../domain/format";
 import { Button } from "../../ui/Button";
@@ -173,6 +173,7 @@ function LastMinute() {
 function Counters() {
   const stats = useLive(({ snapshot }) => snapshot?.stats ?? null);
   const command = useCommand();
+  const taken = useBenchRunning();
   if (!stats) return null;
   return (
     <div className="flex shrink-0 items-stretch gap-4 border-l border-line pl-6 max-md:border-0 max-md:pl-0">
@@ -182,7 +183,7 @@ function Counters() {
         <Count name="Têtes" value={stats.headshots} note={stats.hits === 0 ? null : percent(stats.headshots / stats.hits)} />
         <Count name="Tués" value={stats.kills} />
       </dl>
-      <Button small icon="restart" onClick={() => command.mutate({ do: "reset" })} className="self-center text-left leading-tight whitespace-normal">
+      <Button small icon="restart" disabled={taken} onClick={() => command.mutate({ do: "reset" })} className="self-center text-left leading-tight whitespace-normal">
         Remettre
         <br />à zéro
       </Button>

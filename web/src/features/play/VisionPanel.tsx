@@ -1,6 +1,6 @@
 import { useRef } from "react";
 
-import { useLive, useSection } from "../../api/hooks";
+import { useBenchRunning, useLive, useSection } from "../../api/hooks";
 import { sections } from "../../api/sections";
 import type { VisionLimit } from "../../api/types";
 import { Icon } from "../../ui/icons";
@@ -78,9 +78,10 @@ const FINENESS: readonly Option<VisionLimit>[] = [
 
 function RulesControls() {
   const { value: rules, set, refusal } = useSection(sections.rules);
+  const taken = useBenchRunning();
   if (!rules) return null;
   return (
-    <div className="space-y-2.5">
+    <fieldset disabled={taken} className="min-w-0 space-y-2.5">
       <div className="flex items-center justify-between gap-3">
         <span className="font-[540]">Finesse de son image</span>
         <Segmented label="Finesse de l’image donnée au bot" value={rules.vision} options={FINENESS} onChange={(vision) => set({ ...rules, vision })} />
@@ -96,6 +97,6 @@ function RulesControls() {
         onChange={(truth) => set({ ...rules, truth })}
       />
       {refusal && <Notice error>{refusal}</Notice>}
-    </div>
+    </fieldset>
   );
 }

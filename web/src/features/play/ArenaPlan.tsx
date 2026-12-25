@@ -1,7 +1,5 @@
 import { useRef, useState } from "react";
 
-import { useSection } from "../../api/hooks";
-import { sections } from "../../api/sections";
 import type { Act } from "../../api/types";
 import { metres } from "../../domain/format";
 import { ARENA, ARENA_LIMITS, arenaExtent, type Frame, gaps, shadowOf, type Stretch, toPixel, walls } from "../../domain/plan";
@@ -10,6 +8,7 @@ import { useFrame } from "../../ui/useFrame";
 import { Ground } from "./Ground";
 import { Handle, useStretch } from "./Handle";
 import { Label, TargetBody } from "./RangePlan";
+import { useArena } from "./useGround";
 
 export const ACTS: readonly { act: Act; name: string; help: string }[] = [
   { act: "peek", name: "Sort d’un mur", help: "elle se montre un instant et y retourne" },
@@ -23,7 +22,7 @@ export function activeActs(acts: readonly Act[]): Act[] {
 
 /** L'arène vue de dessus : les murs, ce qu'ils cachent au joueur, et les façons d'en sortir. */
 export function ArenaPlan({ emphasis }: { emphasis: boolean }) {
-  const { value: arena, set } = useSection(sections.arena);
+  const { value: arena, set, unknown } = useArena();
   const [dragging, setDragging] = useState(false);
   const distance = arena?.distance ?? 12;
   const extent = useStretch(arenaExtent(distance), distance + ARENA.behind + 1, dragging, 60);
@@ -48,7 +47,7 @@ export function ArenaPlan({ emphasis }: { emphasis: boolean }) {
                   {metres(distance)}
                 </Label>
               </g>
-              <Appearances frame={frame} distance={distance} lane={lane} acts={acts} />
+              {!unknown && <Appearances frame={frame} distance={distance} lane={lane} acts={acts} />}
             </g>
             <Handle
               label="Distance des murs"
@@ -77,7 +76,7 @@ export function ArenaPlan({ emphasis }: { emphasis: boolean }) {
               ))}
               <path d="M0 11l7 11h-14z" className="fill-ink-2 group-hover/handle:fill-ink group-data-dragging/handle:fill-focus" />
             </Handle>
-            <Rehearsal key={acts.join()} frame={frame} distance={distance} lane={lane} acts={acts} />
+            {!unknown && <Rehearsal key={acts.join()} frame={frame} distance={distance} lane={lane} acts={acts} />}
           </>
         );
       }}

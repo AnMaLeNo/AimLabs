@@ -56,8 +56,7 @@ export function Segmented<T extends string>({ label, value, options, onChange, f
             className={cx(
               "min-h-[1.9rem] min-w-0 px-2.5 text-sm font-[540] whitespace-nowrap transition-colors duration-100 not-first:border-l not-first:border-line max-sm:min-h-10",
               fill && "flex-1",
-              checked ? "bg-sky text-ink" : "text-ink-2 enabled:hover:bg-press enabled:hover:text-ink",
-              disabled && !checked && "text-ink-3",
+              checked ? "bg-sky text-ink disabled:text-ink-2" : "text-ink-2 enabled:hover:bg-press enabled:hover:text-ink disabled:text-ink-3/70",
             )}
           >
             {option.label}
@@ -96,7 +95,7 @@ export function Toggles<T extends string | number>({
             className={cx(
               "tabular min-h-[1.86rem] min-w-[2.2rem] rounded-sm border px-2 text-sm font-[540] transition-colors duration-100 max-sm:min-h-10 max-sm:min-w-11",
               on ? "border-horizon bg-sky text-ink" : "border-line-strong text-ink-2 enabled:hover:bg-press enabled:hover:text-ink",
-              disabled && "opacity-60",
+              "disabled:opacity-60",
             )}
           >
             {option.label}

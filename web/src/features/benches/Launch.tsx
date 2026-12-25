@@ -1,10 +1,8 @@
-import { useMutation } from "@tanstack/react-query";
 import { Link } from "react-router";
 
-import { request } from "../../api/http";
-import { useLab, useLive, useRuns, useSection } from "../../api/hooks";
+import { useCommand, useLab, useLive, useRuns, useSection } from "../../api/hooks";
 import { sections } from "../../api/sections";
-import type { BenchConfig, GameCommand, RunSummary } from "../../api/types";
+import type { BenchConfig, RunSummary } from "../../api/types";
 import { benchKey, estimateSeconds, headlineText, incomplete, objections, playerName, playerOf } from "../../domain/bench";
 import { duration, plural, roughDuration, when } from "../../domain/format";
 import { type BenchGroup, rankRuns } from "../../domain/ranking";
@@ -23,20 +21,6 @@ export function Launch({ bench, onStarted }: { bench: BenchConfig; onStarted(): 
   );
 }
 
-/** Dans la fenêtre du jeu, lancer une épreuve cache la page aussitôt : c'est le jeu qui en montre le déroulement. */
-function useStart(bench: BenchConfig, onStarted: () => void) {
-  const disarmed = useLive(({ snapshot }) => snapshot?.bot?.armed === false);
-  return useMutation({
-    mutationFn: async (oracle: boolean) => {
-      const ask = (command: GameCommand) => request<void>("POST", "/api/game", command);
-      // Désarmé, le bot verrait passer toute l'épreuve sans que le jeu l'écoute.
-      if (disarmed && !oracle) await ask({ do: "arm", with: true });
-      await ask({ do: "startBench", with: { bench, oracle } });
-    },
-    onMutate: onStarted,
-  });
-}
-
 function Start({ bench, same, onStarted }: { bench: BenchConfig; same: readonly RunSummary[]; onStarted(): void }) {
   const weapons = useLab().data?.weapons;
   const game = useLive(({ snapshot }) => snapshot !== null);
@@ -44,7 +28,12 @@ function Start({ bench, same, onStarted }: { bench: BenchConfig; same: readonly 
   const disarmed = useLive(({ snapshot }) => snapshot?.bot?.armed === false);
   const coming = useLive(({ programs }) => programs?.find(({ state }) => state.kind === "building" || state.kind === "running")?.name ?? null);
   const { value: rules, set: setRules } = useSection(sections.rules);
-  const start = useStart(bench, onStarted);
+  const command = useCommand();
+  /** Dans la fenêtre du jeu, lancer une épreuve cache la page aussitôt : c'est le jeu qui en montre le déroulement. */
+  const start = (oracle: boolean) => {
+    onStarted();
+    command.mutate({ do: "startBench", with: { bench, oracle } });
+  };
 
   const missing = incomplete(bench);
   const player = playerOf(bench, bot !== null);
@@ -64,7 +53,7 @@ function Start({ bench, same, onStarted }: { bench: BenchConfig; same: readonly 
           <dd className="tabular text-right font-[620]">{missing ? "–" : measured ? `${duration(measured)} la dernière fois` : roughDuration(estimateSeconds(bench, rate))}</dd>
         </div>
       </dl>
-      {bot && disarmed && <p className="mt-2 text-sm text-ink-2">Il est désarmé : il sera armé au départ.</p>}
+      {bot && disarmed && <p className="mt-2 text-sm text-ink-2">Il est désarmé : le jeu l’arme le temps de l’épreuve.</p>}
       {game && !bot && player === "bot" && !coming && (
         <Notice className="mt-3" action={<Link className={buttonClass("plain", true)} to="/">Choisir un bot</Link>}>
           Aucun bot n’est connecté. L’épreuve l’attendra : tirer sans viser, c’est son affaire.
@@ -91,16 +80,16 @@ function Start({ bench, same, onStarted }: { bench: BenchConfig; same: readonly 
         look="action"
         icon="play"
         className="mt-4 min-h-[2.75rem] w-full text-lg"
-        disabled={!game || missing !== null || start.isPending || issues.some(({ blocking }) => blocking)}
-        onClick={() => start.mutate(false)}
+        disabled={!game || missing !== null || command.isPending || issues.some(({ blocking }) => blocking)}
+        onClick={() => start(false)}
       >
         Lancer l’épreuve
       </Button>
-      <Button className="mt-2 w-full" disabled={!game || missing !== null || start.isPending} onClick={() => start.mutate(true)}>
+      <Button className="mt-2 w-full" disabled={!game || missing !== null || command.isPending} onClick={() => start(true)}>
         Mesurer le plafond
       </Button>
       <p className="mt-1.5 text-xs text-ink-3">Le plafond : le jeu passe l’épreuve lui-même, en sachant tout. On ne peut pas faire mieux avec ces réglages.</p>
-      {start.error && <Notice error className="mt-3">{start.error.message}</Notice>}
+      {command.error && <Notice error className="mt-3">{command.error.message}</Notice>}
     </section>
   );
 }
