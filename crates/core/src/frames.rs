@@ -9,6 +9,7 @@ use crate::view::View;
 /// Images gardées : une seconde ou plus, bien davantage que le retard d'un programme utile.
 const KEPT: usize = 1024;
 
+/// Ce que le registre garde d'une image.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Frame {
     pub id: u64,

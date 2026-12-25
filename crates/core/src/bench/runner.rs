@@ -63,7 +63,8 @@ pub(crate) struct Running {
     bench: BenchConfig,
     player: BenchPlayer,
     script: Script,
-    started_at: f64,
+    /// L'arrivée de celui qui la passe.
+    started_at: Option<f64>,
     phase: Phase,
     /// Fin de la phase en cours.
     until: f64,
@@ -91,13 +92,13 @@ enum Phase {
 }
 
 impl Running {
-    pub(super) fn new(bench: BenchConfig, player: BenchPlayer, mut script: Script, now: f64) -> Self {
+    pub(super) fn new(bench: BenchConfig, player: BenchPlayer, mut script: Script) -> Self {
         let trial = script.program.next();
         Self {
             bench,
             player,
             script,
-            started_at: now,
+            started_at: None,
             phase: Phase::Paused,
             until: f64::INFINITY,
             settling: true,
@@ -122,8 +123,11 @@ impl Running {
     /// Qui passe l'épreuve est là, ou n'y est plus. L'essai interrompu se rejoue en entier.
     pub fn attend(&mut self, present: bool, world: &mut World) {
         if present && self.phase == Phase::Paused {
+            self.started_at.get_or_insert(world.now);
             self.place(SETTLING, world);
         } else if !present && self.phase != Phase::Paused {
+            world.scene.targets.iter_mut().for_each(|target| target.shown = false);
+            world.look();
             self.phase = Phase::Paused;
             self.until = f64::INFINITY;
             self.gesture_at = f64::INFINITY;
@@ -392,7 +396,7 @@ impl Running {
         (self.script.program.tally().done > 0).then(|| BenchOutcome {
             bench: self.bench.clone(),
             player: self.player,
-            seconds: (now - self.started_at) as f32,
+            seconds: self.started_at.map_or(0.0, |started_at| now - started_at) as f32,
             result,
             headline,
             interrupted,

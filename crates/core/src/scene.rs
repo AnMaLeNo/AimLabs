@@ -52,6 +52,7 @@ pub struct Target {
     pub(crate) down: Option<Down>,
 }
 
+/// La dernière balle reçue par une cible.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LastHit {
     pub at: f64,

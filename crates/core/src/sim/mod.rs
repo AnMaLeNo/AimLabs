@@ -4,36 +4,39 @@
 //! milieu du pas tire avec la vue et les cibles de cet instant-là. Le découpage du temps en pas n'a donc aucun effet sur le
 //! résultat, et le jeu peut faire un pas quand il veut : à chaque image, ou à chaque clic pour le dater exactement.
 
+mod acting;
+mod benching;
+mod types;
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use glam::{Vec2, Vec3};
+use glam::DVec2;
 
 use crate::arena::Director;
 use crate::behavior::{Conditions, Recorder, RecordingChunk};
-use crate::bench::{BenchConfig, BenchOutcome, BenchPlayer, CrossingSuccess, Running};
-use crate::bot::{BotCommand, ImageGeometry, TimedCommand, Truth};
+use crate::bench::{BenchPlayer, Running};
+use crate::bot::{ImageGeometry, Truth};
 use crate::control::{BenchSnapshot, GameCommand, Stats};
 use crate::frames::Frames;
-use crate::hit::Zone;
 use crate::params::ParamValue;
 use crate::player::{Stance, counts_to_turn};
 use crate::roster::Roster;
-use crate::scene::Down;
 use crate::settings::{Settings, Stage};
 use crate::shape::Shape;
 use crate::stage;
-use crate::view::angles_of;
 use crate::world::World;
 
 pub use crate::frames::Frame;
 pub use crate::scene::{Hit, LastHit, Target, Wall};
 pub use crate::view::View;
+pub use types::*;
 
 /// Secondes avant qu'une cible abattue ne se relève, et dans l'arène.
 const RESPAWN: f64 = 3.0;
 const ARENA_RESPAWN: f64 = 1.2;
 
+/// La partie : le terrain, le joueur, le programme de visée, l'épreuve en cours. Tout ce que le jeu montre vient d'ici.
 pub struct Sim {
     roster: Roster,
     settings: Settings,
@@ -58,110 +61,9 @@ pub struct Sim {
     events: Vec<Event>,
 }
 
-/// Ce qui s'est passé depuis le pas précédent.
-#[derive(Debug, Clone, Copy)]
-pub struct Step<'a> {
-    /// Secondes depuis le lancement du jeu.
-    pub now: f64,
-    /// Points de souris reçus pendant le pas, vers la droite et vers le bas. La vue les parcourt à vitesse constante.
-    pub mouse: Vec2,
-    /// Les touches tenues à l'instant `now`, jusqu'au pas suivant.
-    pub held: Held,
-    /// Les touches enfoncées pendant le pas, même déjà relâchées. Elles comptent à l'instant `now`.
-    pub pressed: Pressed,
-    /// Les décisions du programme de visée, chacune à son instant de réception.
-    pub commands: &'a [TimedCommand],
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Held {
-    pub forward: bool,
-    pub back: bool,
-    pub left: bool,
-    pub right: bool,
-    pub sprint: bool,
-    pub fire: bool,
-    /// Arme le programme de visée tant qu'elle est tenue, qu'il soit armé ou non par ailleurs.
-    pub assist: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Pressed {
-    pub fire: bool,
-    pub jump: bool,
-    pub reload: bool,
-}
-
-/// Ce qu'un pas a produit.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Report {
-    /// Le numéro de l'image qui montrera l'état du monde à la fin du pas.
-    pub frame: u64,
-    /// La cible sous le réticule à la fin du pas, et la partie du corps.
-    pub on_target: Option<(usize, Zone)>,
-    /// Ce qui s'est passé, dans l'ordre.
-    pub events: Vec<Event>,
-}
-
-/// Ce qui fait du bruit, s'affiche ou s'enregistre. Les instants sont ceux de l'horloge du jeu.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Event {
-    Shot(Shot),
-    /// Une cible est abattue.
-    Down {
-        at: f64,
-        target: usize,
-    },
-    /// Une cible abattue se relève.
-    Up {
-        at: f64,
-        target: usize,
-    },
-    /// L'arme se recharge ; elle ne tire pas pendant ce temps.
-    Reload {
-        at: f64,
-    },
-    /// Une épreuve est finie, ou a été arrêtée après avoir mesuré quelque chose.
-    BenchFinished(Box<BenchOutcome>),
-}
-
-/// Une balle.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Shot {
-    pub at: f64,
-    pub by: Shooter,
-    /// De l'œil…
-    pub from: Vec3,
-    /// … à ce qu'elle a rencontré, ou au bout de sa portée.
-    pub to: Vec3,
-    pub hit: Hit,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Shooter {
-    Player,
-    /// Le programme de visée, ou le jeu quand il passe lui-même une épreuve.
-    Bot,
-}
-
-/// Les commandes du programme connecté.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct CommandCount {
-    pub received: u32,
-    /// Celles que les règles, l'assistance désarmée ou l'épreuve en cours ont empêchées.
-    pub refused: u32,
-}
-
-/// Pourquoi une demande ne peut pas être suivie : une phrase à montrer telle quelle.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum Refused {
-    #[error("Une épreuve est en cours : arrête-la d'abord.")]
-    BenchRunning,
-    #[error("{0}")]
-    Invalid(String),
-}
-
 impl Sim {
+    /// Prépare le terrain que demandent les réglages. L'interface est ouverte : le joueur n'agit qu'après
+    /// [`Sim::set_playing`].
     pub fn new(roster: Roster, settings: Settings) -> Self {
         let mut sim = Self {
             roster,
@@ -238,10 +140,7 @@ impl Sim {
             GameCommand::SetNetwork(network) => self.change(|settings| settings.network = network.clone()),
             GameCommand::SetRecording(recording) => self.change(|settings| settings.recording = recording),
             GameCommand::Reset => self.reset(),
-            GameCommand::Arm(armed) => {
-                self.armed = armed;
-                self.world.gun.planned = None;
-            }
+            GameCommand::Arm(armed) => self.armed = armed,
             GameCommand::StartBench { bench, oracle } => self.start_bench(bench, oracle)?,
             GameCommand::StopBench => self.end_bench(true),
             GameCommand::Resume
@@ -277,6 +176,7 @@ impl Sim {
         self.follow_recording();
     }
 
+    /// Avance jusqu'à `step.now`. À appeler à chaque image, avec tout ce qui est arrivé depuis la précédente.
     pub fn step(&mut self, step: Step<'_>) -> Report {
         if !self.started {
             self.started = true;
@@ -313,8 +213,7 @@ impl Sim {
             let cue = self.director.as_ref().and_then(Director::wake);
             let bench = self.bench.as_ref().map(Running::wake);
             let next = [command, planned, burst, rise, cue, bench].into_iter().flatten().fold(end, f64::min);
-            self.world.advance(next);
-            if self.world.now < next {
+            if !self.world.advance(next) {
                 continue;
             }
 
@@ -328,8 +227,7 @@ impl Sim {
                     self.obey(timed.command);
                 }
             } else if planned == Some(next) {
-                self.world.gun.planned = None;
-                self.click();
+                self.fire_as_planned();
             } else if burst == Some(next) {
                 self.shoot(Shooter::Player);
             } else if rise.is_some_and(|at| at <= next) {
@@ -343,7 +241,7 @@ impl Sim {
                 break;
             }
         }
-        self.world.player.turning = glam::DVec2::ZERO;
+        self.world.player.turning = DVec2::ZERO;
         if self.hand_is_free() {
             self.take_keys(step.held, step.pressed);
             self.recorder.look(&self.world, step.mouse);
@@ -385,6 +283,7 @@ impl Sim {
         self.recorder.seconds(self.world.now)
     }
 
+    /// Les compteurs, depuis la dernière remise à zéro ou le dernier changement de terrain.
     pub fn stats(&self) -> Stats {
         self.stats
     }
@@ -394,6 +293,7 @@ impl Sim {
         self.bench.as_ref().map(Running::snapshot)
     }
 
+    /// Ce que montre l'image de l'état présent : l'œil et son orientation.
     pub fn view(&self) -> View {
         self.world.player.view()
     }
@@ -403,6 +303,7 @@ impl Sim {
         &self.world.scene.targets
     }
 
+    /// Les murs du terrain. Il n'y en a que dans l'arène.
     pub fn walls(&self) -> &[Wall] {
         &self.world.scene.walls
     }
@@ -420,6 +321,7 @@ impl Sim {
         }
     }
 
+    /// Combien de commandes le programme connecté a envoyées, et combien n'ont rien fait.
     pub fn commands(&self) -> CommandCount {
         self.commands
     }
@@ -526,199 +428,5 @@ impl Sim {
             }
         }
         self.world.look();
-    }
-
-    // ------------------------------------------------------------------------------------------ les épreuves
-
-    fn start_bench(&mut self, bench: BenchConfig, oracle: bool) -> Result<(), Refused> {
-        bench.check().map_err(Refused::Invalid)?;
-        // Tirer sans viser est l'affaire d'un programme : on l'attend. Viser, une personne le fait aussi bien.
-        let player = match bench {
-            _ if oracle => BenchPlayer::Oracle,
-            BenchConfig::Aim(_) if self.bot.is_none() => BenchPlayer::Human,
-            _ => BenchPlayer::Bot,
-        };
-        let rules = self.settings.rules;
-        let (aims, fires) = match &bench {
-            BenchConfig::Crossing(config) => (false, config.success != CrossingSuccess::Seen),
-            BenchConfig::Situations(_) => (false, true),
-            BenchConfig::Aim(_) => (true, true),
-        };
-        if player == BenchPlayer::Bot && ((aims && !rules.look) || (fires && !rules.fire)) {
-            let forbidden = if fires && !rules.fire { "tirer" } else { "tourner la vue" };
-            let message = format!("Les règles interdisent au programme de {forbidden} : cette épreuve le lui demande.");
-            return Err(Refused::Invalid(message));
-        }
-
-        self.set_aside = Some(self.settings.clone());
-        self.settings.loadout.weapon = bench.weapon().to_owned();
-        if matches!(bench, BenchConfig::Situations(_)) {
-            self.settings.stage = Stage::Arena;
-            self.settings.arena.target = bench.target().to_owned();
-        } else {
-            self.settings.stage = Stage::Range;
-            self.settings.range.target = bench.target().to_owned();
-        }
-        self.director = None;
-        self.stats = Stats::default();
-        self.world.player.start(Stance::Standing, 0.0, 0.0);
-        self.world.gun.take(self.roster.weapon(bench.weapon()), self.world.now);
-        self.bench = Some(Running::prepare(bench, player, &self.roster, self.world.now));
-        self.call_roll();
-        Ok(())
-    }
-
-    fn end_bench(&mut self, interrupted: bool) {
-        let Some(bench) = self.bench.take() else { return };
-        let outcome = bench.outcome(self.world.now, interrupted);
-        self.events.extend(outcome.map(|outcome| Event::BenchFinished(Box::new(outcome))));
-        if let Some(settings) = self.set_aside.take() {
-            self.settings = settings;
-        }
-        self.world.gun.take(self.roster.weapon(&self.settings.loadout.weapon), self.world.now);
-        self.set_up_stage();
-        self.follow_recording();
-    }
-
-    /// Dit à l'épreuve si celui qui la passe est là.
-    fn call_roll(&mut self) {
-        if let Some(bench) = &mut self.bench {
-            let present = match bench.player() {
-                BenchPlayer::Human => self.playing,
-                BenchPlayer::Bot => self.bot.is_some(),
-                BenchPlayer::Oracle => true,
-            };
-            bench.attend(self.started && present, &mut self.world);
-        }
-    }
-
-    // ------------------------------------------------------------------------------------------ le joueur, le programme
-
-    /// La souris et le clavier agissent : on joue, et aucune épreuve n'est aux mains de quelqu'un d'autre.
-    fn hand_is_free(&self) -> bool {
-        self.playing && self.bench.as_ref().is_none_or(|bench| bench.player() == BenchPlayer::Human)
-    }
-
-    /// L'état des touches à la fin du pas. Un bouton de tir déjà enfoncé quand la partie reprend ne tire pas : il faut
-    /// un appui.
-    fn take_keys(&mut self, held: Held, pressed: Pressed) {
-        let now = self.world.now;
-        self.world.player.keys = held;
-        if pressed.jump {
-            self.world.player.jump();
-        }
-        if pressed.reload && self.world.gun.reload(now) {
-            self.events.push(Event::Reload { at: now });
-        }
-        if pressed.fire {
-            self.recorder.press(Shooter::Player, &self.world);
-            self.shoot(Shooter::Player);
-        }
-        if (self.button || pressed.fire) && !held.fire {
-            self.recorder.release(Shooter::Player, now);
-        }
-        self.button = held.fire;
-        self.world.gun.trigger = held.fire && (self.world.gun.trigger || pressed.fire);
-    }
-
-    /// Le programme tire : un appui aussitôt relâché.
-    fn click(&mut self) {
-        self.recorder.press(Shooter::Bot, &self.world);
-        self.shoot(Shooter::Bot);
-        self.recorder.release(Shooter::Bot, self.world.now);
-    }
-
-    fn obey(&mut self, command: BotCommand) {
-        self.commands.received += 1;
-        let rules = self.settings.rules;
-        let allowed = self.armed()
-            && match command {
-                BotCommand::Turn { .. } | BotCommand::AimAt { .. } => {
-                    rules.look && self.world.player.stance != Stance::Locked
-                }
-                BotCommand::Fire | BotCommand::FireAt { .. } | BotCommand::HoldFire => {
-                    rules.fire && !self.bench.as_ref().is_some_and(Running::unarmed)
-                }
-                BotCommand::Mark { .. } => true,
-            };
-        if !allowed || self.carry_out(command).is_none() {
-            self.commands.refused += 1;
-        }
-    }
-
-    /// Rien si la commande cite une image que le registre n'a plus, ou dont il ne sait pas comment elle a été livrée.
-    fn carry_out(&mut self, command: BotCommand) -> Option<()> {
-        match command {
-            BotCommand::Turn { right, up } => {
-                let turn = glam::DVec2::new(f64::from(-right), f64::from(up)) * std::f64::consts::PI / 180.0;
-                self.world.player.turn(turn);
-                self.world.look();
-            }
-            BotCommand::AimAt { frame, x, y } => {
-                let frame = self.frames.get(frame)?;
-                let (yaw, pitch) = angles_of(frame.view.rotation() * frame.image?.direction(x, y));
-                self.world.player.look(f64::from(yaw), f64::from(pitch));
-                self.world.look();
-            }
-            BotCommand::Fire => self.click(),
-            BotCommand::FireAt { frame, after_us } => {
-                self.world.gun.planned = Some(self.frames.get(frame)?.at + f64::from(after_us) * 1e-6);
-            }
-            BotCommand::HoldFire => self.world.gun.planned = None,
-            BotCommand::Mark { frame } => {
-                let frame = self.frames.get(frame)?;
-                if let Some(bench) = &mut self.bench {
-                    bench.marked(frame, self.world.now);
-                }
-            }
-        }
-        Some(())
-    }
-
-    /// Une balle, si l'arme est prête. Une demande qui tombe pendant le réarmement est perdue, au lieu d'attendre : la
-    /// balle partirait à un instant que personne n'a choisi, quand la cible n'est peut-être plus là. Qui veut tirer dès
-    /// que possible redemande à l'image suivante, ou prévoit l'instant.
-    fn shoot(&mut self, by: Shooter) {
-        let now = self.world.now;
-        if !self.world.gun.ready(now) {
-            return;
-        }
-        self.world.gun.fired(now);
-        let view = self.view();
-        let (distance, hit) = self.world.scene.trace(view.eye, view.forward());
-        let shot = Shot { at: now, by, from: view.eye, to: view.eye + view.forward() * distance, hit };
-        self.world.player.kick();
-        self.stats.shots += 1;
-        self.events.push(Event::Shot(shot));
-        self.recorder.shot(&shot);
-        if let Hit::Target { index, zone } = hit {
-            self.wound(index, zone, shot.to);
-        }
-        self.world.look();
-        if let Some(bench) = &mut self.bench {
-            bench.shot(&shot, &mut self.world);
-        }
-    }
-
-    fn wound(&mut self, index: usize, zone: Zone, point: Vec3) {
-        let now = self.world.now;
-        self.stats.hits += 1;
-        self.stats.headshots += u32::from(zone == Zone::Head);
-        let target = &mut self.world.scene.targets[index];
-        target.last_hit = Some(LastHit { at: now, zone, point });
-        if !target.mortal {
-            return;
-        }
-        target.health = (target.health - zone.damage()).max(0);
-        if target.health == 0 {
-            target.alive = false;
-            let respawn = if self.settings.stage == Stage::Arena { ARENA_RESPAWN } else { RESPAWN };
-            target.down = Some(Down { since: now, until: now + respawn });
-            self.stats.kills += 1;
-            self.events.push(Event::Down { at: now, target: index });
-            if let Some(director) = &mut self.director {
-                director.target_down(now);
-            }
-        }
     }
 }

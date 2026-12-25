@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use crate::shape::Shape;
 
+/// Les personnages et les armes d'une partie. Un nom qui n'y est pas donne un mannequin, ou le Classic.
 #[derive(Debug, Clone)]
 pub struct Roster {
     /// Les personnages, dans l'ordre où la vitrine les aligne.
@@ -12,6 +13,7 @@ pub struct Roster {
     pub weapons: BTreeMap<String, Weapon>,
 }
 
+/// Ce qu'une arme permet : quand elle tire, et quand elle ne tire pas.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Weapon {
     /// Elle tire tant que le bouton est tenu. Sinon, une balle par appui.
@@ -21,6 +23,13 @@ pub struct Weapon {
     pub reload: f32,
     /// Temps pour la prendre en main, en secondes : elle ne tire pas avant.
     pub equip: f32,
+}
+
+impl Weapon {
+    /// Secondes entre deux balles. Une cadence absurde est ramenée à ce qui se joue.
+    pub(crate) fn rearming(&self) -> f64 {
+        1.0 / f64::from(self.shots_per_second.clamp(0.01, 1000.0))
+    }
 }
 
 impl Default for Weapon {
@@ -54,6 +63,7 @@ impl Roster {
         known.map_or_else(Shape::stand_in, |(_, shape)| shape.clone())
     }
 
+    /// Cette arme, ou le Classic si on ne l'a pas.
     pub fn weapon(&self, slug: &str) -> Weapon {
         self.weapons.get(slug).copied().unwrap_or_default()
     }

@@ -35,6 +35,7 @@ pub struct Conditions {
     pub degrees_per_count: f32,
 }
 
+/// Une partie, telle qu'on la relit.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Recording {
     pub conditions: Conditions,
@@ -92,6 +93,7 @@ impl Recording {
         Ok(Self { conditions: reader.conditions.clone(), events: reader.collect() })
     }
 
+    /// L'écrit comme le jeu l'aurait enregistrée.
     pub fn write(&self, output: &mut impl Write) -> io::Result<()> {
         let mut encoder = Encoder::new(&self.conditions);
         for (at, moment) in &self.events {
@@ -204,6 +206,7 @@ pub struct RecordingReader<R> {
 }
 
 impl<R: Read> RecordingReader<R> {
+    /// Lit l'en-tête. Échoue, avec une phrase à montrer, si ce n'est pas une partie que cette version sait lire.
     pub fn new(input: R) -> io::Result<Self> {
         let not_a_recording = |reason: &str| io::Error::new(io::ErrorKind::InvalidData, reason.to_owned());
         let mut input = BufReader::new(input);

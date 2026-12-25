@@ -34,7 +34,7 @@ impl Gun {
     }
 
     pub fn fired(&mut self, now: f64) {
-        self.ready_at = now + 1.0 / f64::from(self.weapon.shots_per_second.max(0.01));
+        self.ready_at = now + self.weapon.rearming();
     }
 
     /// L'instant de la prochaine balle d'une rafale en cours.

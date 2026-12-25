@@ -25,7 +25,7 @@ const BYSTANDERS: [&str; 2] = ["sova", "viper"];
 
 impl Running {
     /// Prépare une épreuve ; elle commence quand [`Running::attend`] dit que celui qui la passe est là.
-    pub(crate) fn prepare(bench: BenchConfig, player: BenchPlayer, roster: &Roster, now: f64) -> Self {
+    pub(crate) fn prepare(bench: BenchConfig, player: BenchPlayer, roster: &Roster) -> Self {
         let target = |slug: &str| (slug.to_owned(), roster.shape(slug));
         let script = match &bench {
             BenchConfig::Crossing(config) => Script {
@@ -54,6 +54,6 @@ impl Running {
                 unarmed: false,
             },
         };
-        Self::new(bench, player, script, now)
+        Self::new(bench, player, script)
     }
 }

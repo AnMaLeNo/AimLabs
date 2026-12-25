@@ -72,8 +72,9 @@ impl World {
         self.note();
     }
 
-    /// Avance jusqu'à `until`, ou s'arrête avant, à l'instant où ce que voit le joueur change.
-    pub fn advance(&mut self, until: f64) {
+    /// Avance jusqu'à `until`. S'arrête à l'instant où ce que voit le joueur change, et rend alors faux : il faut en tenir
+    /// compte ([`World::take_change`]) avant de repartir.
+    pub fn advance(&mut self, until: f64) -> bool {
         while self.now < until && !self.changed {
             let (start, player) = (self.now, self.player);
             let next = after(start).min(until);
@@ -90,6 +91,7 @@ impl World {
             self.move_to(changed, start, player);
             self.note();
         }
+        !self.changed
     }
 
     /// À appeler après tout changement brusque : la vue tourne, une cible apparaît, tombe ou change de trajet.

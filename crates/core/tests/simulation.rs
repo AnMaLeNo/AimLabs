@@ -35,7 +35,7 @@ fn facing_a_target(weapon: &str) -> Sim {
 fn with_a_bot(weapon: &str) -> Sim {
     let mut sim = facing_a_target(weapon);
     sim.bot_connected(Some("essai"));
-    sim.apply(GameCommand::Arm(true)).unwrap();
+    sim.apply(GameCommand::Arm(true)).expect("rien n'empêche d'armer");
     sim
 }
 
@@ -74,7 +74,7 @@ fn play(stage: Stage, cut: impl Fn(usize) -> usize) -> (Vec<Shot>, Vec<Event>, S
     let mut sim = Sim::new(Roster::default(), settings);
     sim.set_playing(true);
     sim.bot_connected(Some("essai"));
-    sim.apply(GameCommand::Arm(true)).unwrap();
+    sim.apply(GameCommand::Arm(true)).expect("rien n'empêche d'armer");
     sim.step(step(0.0));
 
     let image = ImageGeometry { width: 400, height: 400, focal: 700.0 };

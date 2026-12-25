@@ -5,6 +5,7 @@ use glam::{EulerRot, Quat, Vec3};
 /// Champ vertical de la vue, en degrés. Il ne change jamais : un programme peut compter dessus.
 pub const VERTICAL_FOV_DEGREES: f32 = 75.0;
 
+/// La caméra du joueur.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct View {
     pub eye: Vec3,

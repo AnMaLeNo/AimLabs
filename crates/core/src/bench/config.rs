@@ -14,6 +14,7 @@ pub enum BenchConfig {
 }
 
 impl BenchConfig {
+    /// Le personnage qui sert de cible.
     pub fn target(&self) -> &str {
         match self {
             Self::Crossing(config) => &config.target,
@@ -22,6 +23,7 @@ impl BenchConfig {
         }
     }
 
+    /// L'arme que l'épreuve met en main.
     pub fn weapon(&self) -> &str {
         match self {
             Self::Crossing(config) => &config.weapon,

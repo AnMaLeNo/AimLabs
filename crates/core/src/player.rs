@@ -87,9 +87,13 @@ impl Player {
     }
 
     pub fn jump(&mut self) {
-        if self.stance == Stance::Free && self.feet.y == 0.0 {
+        if self.stance == Stance::Free && !self.airborne() {
             self.velocity.y = JUMP_SPEED;
         }
+    }
+
+    fn airborne(&self) -> bool {
+        self.feet.y > 0.0 || self.velocity.y > 0.0
     }
 
     pub fn advance(&mut self, seconds: f64, walls: &[Wall]) {
@@ -108,7 +112,10 @@ impl Player {
         let wanted = self.wanted_velocity(yaw);
         let mut left = seconds;
         while left > 0.0 {
-            let airborne = self.feet.y > 0.0 || self.velocity.y > 0.0;
+            let airborne = self.airborne();
+            if !airborne {
+                (self.feet.y, self.velocity.y) = (0.0, 0.0);
+            }
             let up = self.velocity.y;
             let landing = (up + (up * up + 2.0 * GRAVITY * self.feet.y).sqrt()) / GRAVITY;
             let span = if airborne { landing.min(left) } else { left };
@@ -120,11 +127,7 @@ impl Player {
             self.velocity = (wanted + excess * fading).with_y(up);
             if airborne {
                 self.feet.y += up * span - GRAVITY * span * span / 2.0;
-                self.velocity.y -= GRAVITY * span;
-                if span == landing {
-                    self.feet.y = 0.0;
-                    self.velocity.y = 0.0;
-                }
+                self.velocity.y = if span < landing { up - GRAVITY * span } else { 0.0 };
             }
             left -= span;
         }

@@ -56,8 +56,7 @@ impl Crossing {
             CrossingSpeeds::Limit { slowest, fastest, .. } => Some(LimitSearch::new(slowest, fastest)),
             CrossingSpeeds::Fixed { .. } => None,
         };
-        let rearming =
-            if config.success == CrossingSuccess::Seen { 0.0 } else { 1.0 / f64::from(weapon.shots_per_second) };
+        let rearming = if config.success == CrossingSuccess::Seen { 0.0 } else { weapon.rearming() };
         let mut crossing =
             Self { config, shape, rearming, ahead, series: Vec::new(), search, spans: Vec::new(), rightwards: true };
         crossing.open_series();

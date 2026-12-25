@@ -28,6 +28,7 @@ const PELVIS: f32 = 0.58;
 const KNEES: f32 = 0.30;
 const FEET: f32 = 0.06;
 
+/// Un corps : ses triangles, rangés pour qu'un rayon trouve vite celui qu'il touche, et les repères qu'on en tire.
 #[derive(Debug, Clone)]
 pub struct Shape {
     tree: Tree,
@@ -94,6 +95,7 @@ impl Shape {
         self.tree.ray(origin, direction)
     }
 
+    /// Des pieds au sommet de la tête, en mètres.
     pub fn height(&self) -> f32 {
         self.height
     }
@@ -108,6 +110,7 @@ impl Shape {
         self.reach
     }
 
+    /// Où est la tête, et sa taille.
     pub fn head(&self) -> Head {
         self.head
     }
