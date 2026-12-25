@@ -10,7 +10,7 @@ use glam::{Affine3A, Quat, Vec3};
 
 use crate::gpu::Gpu;
 use crate::hands::{self, Grip};
-use crate::library::Library;
+use crate::library::{Library, Urgency};
 use crate::look::Look;
 use crate::mannequin;
 use crate::model::Model;
@@ -79,19 +79,33 @@ impl Cast {
         let walls = frame.add_walls(shot.walls);
         let mut casters: Vec<Ball> = shot.walls.iter().map(around_wall).collect();
 
+        // Les mains d'abord : c'est ce qu'on attend le plus.
+        let mut muzzle = None;
+        let mut hands = Vec::new();
+        if let Some(pose) = shot.hands.and_then(|hands| self.pose_hands(hands, shot)) {
+            muzzle = pose.muzzle;
+            for (model, joints, placement, spares) in pose.models {
+                let first_joint = frame.add_joints(&joints);
+                let instance = frame.add(first_joint, placement, 0, 0.0);
+                hands.push(Drawn { model, instance, seen: true, spares });
+            }
+        }
+
         // Tous ceux qui portent la même pose neutre partagent leurs os.
         let mut standing: HashMap<*const Model, u32> = HashMap::new();
         let mut figures = Vec::new();
         for (number, figure) in (0..).zip(shot.figures) {
-            // Un personnage caché peut paraître à tout instant : on le charge quand même.
-            let body = self.library.body(&figure.agent);
+            let placement = standing_at(figure);
+            let around = FIGURE.placed(placement);
+            let shows = shot.shows(&around);
+            // Un personnage caché peut paraître à tout instant : on le charge comme s'il était là.
+            let urgency = if shows == Some(true) { Urgency::InSight } else { Urgency::Elsewhere };
+            let body = self.library.body(&figure.agent, urgency);
             if !figure.shown {
                 continue;
             }
-            let placement = standing_at(figure);
-            let around = FIGURE.placed(placement);
             casters.push(around);
-            let Some(seen) = shot.shows(&around) else { continue };
+            let Some(seen) = shows else { continue };
             let (model, first_joint) = match &body {
                 Some(body) => match body.still(figure.pose) {
                     Some(joints) => {
@@ -111,25 +125,16 @@ impl Cast {
 
         let mut props = Vec::new();
         for (weapon, place) in &shot.props {
-            let Some(weapon) = self.library.laid_weapon(weapon) else { continue };
             let around = Ball { center: *place, radius: PROP_RADIUS };
+            let shows = shot.shows(&around);
+            let urgency = if shows == Some(true) { Urgency::InSight } else { Urgency::Elsewhere };
+            // Elle compte déjà dans la carte des ombres : celles des autres ne bougeront pas quand elle arrivera.
             casters.push(around);
-            let Some(seen) = shot.shows(&around) else { continue };
+            let Some((weapon, seen)) = self.library.laid_weapon(weapon, urgency).zip(shows) else { continue };
             let first_joint = frame.add_joints(&weapon.joints);
             let placement = Affine3A::from_translation(*place) * weapon.placement.affine();
             let instance = frame.add(first_joint, placement, 0, 0.0);
             props.push(Drawn { model: weapon.model.clone(), instance, seen, spares: false });
-        }
-
-        let mut muzzle = None;
-        let mut hands = Vec::new();
-        if let Some(pose) = shot.hands.and_then(|hands| self.pose_hands(hands, shot)) {
-            muzzle = pose.muzzle;
-            for (model, joints, placement, spares) in pose.models {
-                let first_joint = frame.add_joints(&joints);
-                let instance = frame.add(first_joint, placement, 0, 0.0);
-                hands.push(Drawn { model, instance, seen: true, spares });
-            }
         }
 
         let shadow_map = Shadows::fit(shot.look.toward_sun, &casters, shadows, map);

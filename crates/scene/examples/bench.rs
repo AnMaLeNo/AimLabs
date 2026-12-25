@@ -72,20 +72,21 @@ fn main() {
     shoot(play.step(0.0, Vec2::ZERO, false));
     let first = start.elapsed();
     let start = Instant::now();
-    // Les plus longues images du chargement : quand, jusqu'à l'envoi, jusqu'aux octets.
-    let mut slowest = Vec::new();
+    let mut worst = Duration::ZERO;
+    // Combien de modèles manquaient encore, et depuis quand : ce qu'on regarde arrive d'abord.
+    let mut arrivals: Vec<(usize, Duration)> = Vec::new();
     let loaded = loop {
-        let [prepared, total, loading] = shoot(play.step(0.001, Vec2::ZERO, false));
-        slowest.push((total, prepared, start.elapsed()));
-        if loading == Duration::ZERO {
+        let (_, total, missing) = shoot(play.step(0.001, Vec2::ZERO, false));
+        worst = worst.max(total);
+        if arrivals.last().is_none_or(|last| last.0 != missing) {
+            arrivals.push((missing, start.elapsed()));
+        }
+        if missing == 0 {
             break start.elapsed();
         }
     };
-    slowest.sort();
-    slowest.reverse();
-    let worst = slowest[0].0;
-    if std::env::var_os("DETAIL").is_some() {
-        println!("{:?}", &slowest[..slowest.len().min(12)]);
+    if std::env::var_os("ARRIVALS").is_some() {
+        println!("{arrivals:.2?}");
     }
 
     // Le joueur balaie la scène du regard et tire de temps en temps.
@@ -98,7 +99,7 @@ fn main() {
         }
         let sweep = 3.0 * (image as f32 * 0.004).cos();
         let picture = play.step(0.002, Vec2::new(sweep, 0.0), image % 60 == 0);
-        let [prepared, total, _] = shoot(picture);
+        let (prepared, total, _) = shoot(picture);
         if image >= warm_up {
             spans.push((prepared, total));
         }
@@ -119,7 +120,7 @@ fn main() {
 }
 
 /// Dessine une image et attend les octets de son carré. Rend le temps jusqu'à l'envoi à la carte graphique, le temps
-/// jusqu'aux octets, et autre chose que zéro tant que des modèles se chargent.
+/// jusqu'aux octets, et combien de modèles se chargent encore.
 fn shoot(
     app: &mut bevy::app::App,
     picture: Picture,
@@ -127,7 +128,7 @@ fn shoot(
     device: &RenderDevice,
     done: &Sender<()>,
     ready: &Receiver<()>,
-) -> [Duration; 3] {
+) -> (Duration, Duration, usize) {
     *app.world_mut().resource_mut::<Picture>() = picture;
     let start = Instant::now();
     app.update();
@@ -138,8 +139,7 @@ fn shoot(
     ready.recv().expect("le carré");
     let total = start.elapsed();
     square.unmap();
-    let loading = app.world().resource::<Scene>().loading();
-    [prepared, total, Duration::from_secs(loading as u64)]
+    (prepared, total, app.world().resource::<Scene>().loading())
 }
 
 fn copy_square(canvas: Option<Res<CanvasTexture>>, square: Res<Square>, mut context: RenderContext) {
