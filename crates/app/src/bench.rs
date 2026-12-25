@@ -8,15 +8,15 @@ use std::time::{Duration, Instant};
 
 use aimlabs_assets::Catalog;
 use aimlabs_core::bench::{
-    AimConfig, AimHeight, BenchConfig, Case, CrossingConfig, CrossingSpeeds, CrossingSuccess, SituationsConfig,
+    AimConfig, AimHeight, BenchConfig, BenchPlayer, Case, CrossingConfig, CrossingSpeeds, CrossingSuccess,
+    Interruption, SituationsConfig,
 };
 use aimlabs_core::params::ParamValue;
 use aimlabs_game::{GameOptions, Surface, Trial, Watch};
 use aimlabs_lab::BotWatch;
 use aimlabs_lab::api::BotProgramState;
-use anyhow::{Context, bail};
+use anyhow::bail;
 use clap::{Args, Subcommand};
-use serde::Deserialize;
 
 use crate::french::{named, number};
 use crate::home::Home;
@@ -44,14 +44,14 @@ enum Bench {
 #[derive(Args)]
 #[command(next_display_order = 100)]
 struct How {
-    /// Le bot qui la passe (le nom de son dossier dans bots/) [par défaut : le premier qui se connecte]
+    /// Le bot qui la passe (son nom dans bots/) [par défaut : le premier qui se connecte]
     #[arg(long, global = true, value_name = "BOT", conflicts_with = "ceiling")]
     bot: Option<String>,
     /// Le jeu la passe lui-même, en sachant tout : on ne peut pas faire mieux
     #[arg(long, global = true)]
     ceiling: bool,
-    /// Un réglage du bot, pour cette fois : --param confidence=0.6
-    #[arg(long, global = true, value_name = "NOM=VALEUR", requires = "bot")]
+    /// Un réglage du bot, pour cette fois, où qu'il tourne : --param confidence=0.6
+    #[arg(long, global = true, value_name = "NOM=VALEUR", conflicts_with = "ceiling")]
     param: Vec<Param>,
     /// Taille de l'écran simulé [par défaut : 2560x1440]
     #[arg(long, global = true, value_name = "LARGEURxHAUTEUR", default_value = "2560x1440", hide_default_value = true)]
@@ -132,10 +132,6 @@ pub fn run(home: &Home, args: BenchArgs) -> anyhow::Result<()> {
     let lab = lab::open(home, &catalog, 0)?;
     let mut settings = lab.settings();
     settings.network.remote_bots = remote;
-    if let Some(bot) = &bot {
-        let chosen = settings.bot_params.entry(program_name(home, bot)?).or_default();
-        chosen.extend(param.into_iter().map(|Param { id, value }| (id, value)));
-    }
     let surface = if window { Surface::Window } else { Surface::Offscreen { size: view.0 } };
     if bot.is_none() && !ceiling {
         eprintln!("L'épreuve commencera quand un bot se connectera.");
@@ -151,36 +147,51 @@ pub fn run(home: &Home, args: BenchArgs) -> anyhow::Result<()> {
             bot_port: if remote || bot.is_none() { aimlabs_bridge::wire::DEFAULT_PORT } else { 0 },
             interface: None,
             bot,
-            trial: Some(Trial { bench, oracle: ceiling }),
+            trial: Some(Trial {
+                bench,
+                player: if ceiling { BenchPlayer::Oracle } else { BenchPlayer::Bot },
+                params: param.into_iter().map(|Param { id, value }| (id, value)).collect(),
+            }),
             watch,
         },
     )?;
     if lost.get() {
-        bail!("le bot s'est arrêté avant la fin de l'épreuve ; ce qu'il a dit est plus haut");
+        bail!("le bot s'est arrêté sans se connecter au jeu ; ce qu'il a dit est plus haut");
     }
-    let run = run.context("l'épreuve s'est arrêtée avant d'avoir rien mesuré")?;
+    let Some(run) = run else {
+        bail!("l'épreuve s'est arrêtée avant d'avoir rien mesuré : {}", Interruption::Stopped);
+    };
     if json {
-        println!("{}", serde_json::to_string_pretty(&run)?);
+        println!("{}", serde_json::to_string_pretty(&run)?)
     } else {
-        runs::print(&run);
+        runs::print(&run)
     }
-    Ok(())
+    match run.interrupted {
+        Some(why) => bail!("l'épreuve n'est pas allée au bout : {why}"),
+        None => Ok(()),
+    }
 }
 
-/// Ferme le jeu quand le bot qui passe l'épreuve n'est plus là : il l'attendrait sans fin.
+/// Ferme le jeu quand le bot s'est arrêté sans se connecter : l'épreuve l'attendrait sans fin. S'il s'arrête plus tard, elle
+/// finit d'elle-même, bien avant qu'on ait regardé deux fois.
 fn stop_without(bot: BotWatch, lost: Rc<Cell<bool>>) -> Watch {
-    let mut started = false;
+    let (mut started, mut gone) = (false, false);
     let mut looked = Instant::now();
     Box::new(move |_| {
         if looked.elapsed() < Duration::from_millis(200) {
             return ControlFlow::Continue(());
         }
         looked = Instant::now();
-        match bot.state() {
-            BotProgramState::Building | BotProgramState::Running => started = true,
-            BotProgramState::Failed { .. } => lost.set(true),
-            BotProgramState::Stopped => lost.set(started),
-        }
+        let was_gone = gone;
+        gone = match bot.state() {
+            BotProgramState::Building | BotProgramState::Running => {
+                started = true;
+                false
+            }
+            BotProgramState::Failed { .. } => true,
+            BotProgramState::Stopped => started,
+        };
+        lost.set(gone && was_gone);
         if lost.get() { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }
     })
 }
@@ -235,18 +246,6 @@ fn or<T>(given: Vec<T>, usual: Vec<T>) -> Vec<T> {
 
 fn join(names: &[&String]) -> String {
     names.iter().map(|name| name.as_str()).collect::<Vec<_>>().join(", ")
-}
-
-/// Le nom sous lequel le jeu garde les réglages d'un bot : celui de son `bot.toml`.
-fn program_name(home: &Home, id: &str) -> anyhow::Result<String> {
-    #[derive(Deserialize)]
-    struct Manifest {
-        name: String,
-    }
-    let path = home.bots().join(id).join("bot.toml");
-    let text = std::fs::read_to_string(&path).with_context(|| format!("aucun bot ne s'appelle {id}"))?;
-    let manifest: Manifest = toml::from_str(&text).with_context(|| format!("{} est illisible", path.display()))?;
-    Ok(manifest.name)
 }
 
 #[derive(Debug, Clone, PartialEq)]

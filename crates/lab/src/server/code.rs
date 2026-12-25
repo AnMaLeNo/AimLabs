@@ -14,16 +14,22 @@ impl Code {
     /// Soixante bits : à deviner par le réseau, il faudrait des millénaires ; à recopier, douze caractères.
     const LENGTH: usize = 12;
 
-    /// Celui qui est gardé sur le disque, ou un nouveau, que seul le propriétaire du fichier peut lire.
+    const FILE: &str = "remote-code";
+
+    /// Celui qui est gardé sur le disque, ou un nouveau.
     pub fn open(disk: &Disk) -> io::Result<Self> {
-        let path = disk.path("remote-code");
-        let kept = std::fs::read_to_string(&path).unwrap_or_default();
+        let kept = std::fs::read_to_string(disk.path(Self::FILE)).unwrap_or_default();
         let kept = kept.trim();
         if kept.len() == Self::LENGTH && kept.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
             return Ok(Self(kept.to_owned()));
         }
+        Self::draw(disk)
+    }
+
+    /// En tire un nouveau, que seul le propriétaire du fichier peut lire. L'ancien ne vaut plus rien.
+    pub fn draw(disk: &Disk) -> io::Result<Self> {
         let new = Self(id::random(Self::LENGTH));
-        disk::replace(&path, new.0.as_bytes(), true)?;
+        disk::replace(&disk.path(Self::FILE), new.0.as_bytes(), true)?;
         Ok(new)
     }
 
@@ -39,13 +45,14 @@ impl Code {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
-    use crate::journal::Journal;
 
     #[test]
-    fn the_code_is_kept_and_only_replaced_when_it_is_unusable() {
+    fn the_code_is_kept_until_it_is_unusable_or_replaced() {
         let scratch = tempfile::tempdir().unwrap();
-        let disk = Disk::open(scratch.path().into(), Journal::new()).unwrap();
+        let disk = Disk::open(scratch.path().into(), Arc::default()).unwrap();
         let first = Code::open(&disk).unwrap();
         assert!(first == Code::open(&disk).unwrap());
         assert!(first.is(first.as_str()) && !first.is("") && !first.is(&first.as_str()[1..]));
@@ -56,6 +63,9 @@ mod tests {
             assert_eq!(mode & 0o777, 0o600);
         }
         std::fs::write(disk.path("remote-code"), "").unwrap();
-        assert!(first != Code::open(&disk).unwrap());
+        let second = Code::open(&disk).unwrap();
+        assert!(first != second);
+        let third = Code::draw(&disk).unwrap();
+        assert!(second != third && third == Code::open(&disk).unwrap());
     }
 }

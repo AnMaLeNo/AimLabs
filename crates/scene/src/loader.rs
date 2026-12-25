@@ -45,7 +45,6 @@ struct Shared<S> {
     source: S,
     /// Les modèles demandés dont aucun fil ne s'occupe encore, du premier demandé au dernier.
     requests: Mutex<Vec<Request<S>>>,
-    troubles: Mutex<Vec<String>>,
 }
 
 struct Request<S> {
@@ -61,7 +60,7 @@ impl<S: Send + Sync + 'static> Loader<S> {
     pub fn new(source: S, threads: usize) -> Self {
         let threads = ThreadPoolBuilder::new().num_threads(threads).thread_name(|index| format!("modèles {index}"));
         Self {
-            shared: Arc::new(Shared { source, requests: Mutex::default(), troubles: Mutex::default() }),
+            shared: Arc::new(Shared { source, requests: Mutex::default() }),
             threads: threads.build().expect("des fils pour charger les modèles"),
             lacking: HashSet::new(),
         }
@@ -112,9 +111,6 @@ impl<S: Send + Sync + 'static> Loader<S> {
         let place = address(&slot);
         let load = move |shared: &Shared<S>| {
             let loaded = load(&shared.source, &id).map(Arc::new).map_err(|error| error.to_string());
-            if let Err(trouble) = &loaded {
-                shared.complain(trouble);
-            }
             let _ = slot.set(loaded);
         };
         lock(&self.shared.requests).push(Request { place, urgency, load: Box::new(load) });
@@ -135,11 +131,6 @@ impl<S: Send + Sync + 'static> Loader<S> {
             }
         }
     }
-
-    /// Ce qui n'a pas pu être lu depuis le dernier appel.
-    pub fn take_troubles(&self) -> Vec<String> {
-        std::mem::take(&mut *lock(&self.shared.troubles))
-    }
 }
 
 impl<S> Drop for Loader<S> {
@@ -154,14 +145,6 @@ impl<S> Drop for Loader<S> {
 }
 
 impl<S> Shared<S> {
-    /// Garde cette phrase, si une autre ne l'a pas déjà dite : la même panne peut toucher tous les modèles.
-    fn complain(&self, trouble: &String) {
-        let mut troubles = lock(&self.troubles);
-        if !troubles.contains(trouble) {
-            troubles.push(trouble.clone());
-        }
-    }
-
     /// Charge le plus pressé ; entre deux aussi pressés, le premier demandé.
     fn load_next(&self) {
         let next = {

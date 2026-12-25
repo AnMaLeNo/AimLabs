@@ -15,7 +15,7 @@ function played(player: RunPlayer, conditions: Partial<RunConditions> = {}): Run
     bench: DEFAULTS.aim,
     result: { kind: "aim", acquisitions: [], tracking: [] },
     headline: { value: 0, unit: "share" },
-    interrupted: false,
+    interrupted: null,
   };
 }
 

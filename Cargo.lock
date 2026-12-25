@@ -127,7 +127,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
- "toml",
  "tracing",
  "tracing-subscriber",
 ]
@@ -223,6 +222,7 @@ dependencies = [
  "glam",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
+ "objc2-core-foundation",
  "objc2-core-graphics",
  "objc2-foundation 0.3.2",
  "png",
@@ -232,6 +232,7 @@ dependencies = [
  "tracing-subscriber",
  "webview2-com",
  "wgpu",
+ "windows-sys 0.52.0",
  "winit",
  "wry",
 ]
@@ -245,6 +246,8 @@ dependencies = [
  "anstream",
  "axum",
  "getrandom 0.4.4",
+ "hyper",
+ "hyper-util",
  "if-addrs",
  "jpeg-encoder",
  "process-wrap",

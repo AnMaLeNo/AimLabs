@@ -38,7 +38,8 @@ fn nobody_watches(game: &FakeGame) {
     let asked = || game.visions_asked.load(Ordering::Relaxed);
     eventually("plus personne ne demande d'image", || {
         let before = asked();
-        std::thread::sleep(Duration::from_millis(200));
+        // Sur une machine chargée, une image qui se compresse encore fait croire à une demi-seconde de silence.
+        std::thread::sleep(Duration::from_millis(500));
         asked() == before
     });
 }

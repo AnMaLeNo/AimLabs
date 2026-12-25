@@ -172,7 +172,8 @@ fn connect(address: &str) -> io::Result<TcpStream> {
 fn explain(error: &io::Error) -> String {
     match error.kind() {
         io::ErrorKind::ConnectionRefused => {
-            "rien n'écoute à cette adresse. Est-il lancé ? D'une autre machine, ses réglages le permettent-ils ?".into()
+            "rien n'écoute à cette adresse. Lance-le ; s'il est sur une autre machine, ses réglages doivent aussi le permettre"
+                .into()
         }
         io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => "cette machine ne répond pas".into(),
         io::ErrorKind::UnexpectedEof | io::ErrorKind::ConnectionReset => "il a coupé avant de répondre".into(),

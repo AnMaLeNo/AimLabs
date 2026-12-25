@@ -17,12 +17,16 @@ const SAME_SIZE: Range<f32> = 0.75..1.33;
 const MEMORY: f64 = 0.05;
 /// Ce qui est à moins de tant de pixels du bord de l'image est coupé par lui.
 const BORDER: f32 = 1.5;
+/// Tout le monde marche sur le même sol que le joueur. Ce qui n'arrive pas à cette hauteur, en degrés, c'est sa propre main
+/// ou son arme, que le détecteur prend parfois pour quelqu'un : avec l'Operator et le modèle « petit », une image sur dix.
+/// Elle tourne avec la vue, et la poursuivre ne finirait pas.
+const LOWEST: f32 = -15.0;
 
 // Des proportions, mesurées sur les 29 personnages du jeu. Leur taille est la même à 3 % près ; leur tête, coiffure comprise,
 // varie du simple au double.
 
 /// Une tête moins large que cela pour sa hauteur sort de derrière un mur : on ne sait pas encore où est son milieu.
-const SLIVER: f32 = 0.5;
+const SLIVER: f32 = 0.4;
 /// La poitrine, en demi-hauteurs de tête sous le milieu de la tête.
 const CHEST: f32 = 2.5;
 /// Jusqu'où il n'y a aucun vide à la verticale de la tête : le bassin, à cette part de la hauteur en partant du haut, et au
@@ -111,17 +115,21 @@ impl People {
     pub fn see(&mut self, time: f64, view: &Viewpoint, sightings: &[Sighting]) {
         self.now = time;
         self.known.retain(|person| time - person.seen_at < MEMORY);
-        let outlines: Vec<Outline> = sightings.iter().map(|sighting| sighting.outline(view)).collect();
+        let others = sightings.iter().filter(|sighting| !sighting.is_our_own_hand(view));
+        let outlines: Vec<Outline> = others.map(|sighting| sighting.outline(view)).collect();
 
-        // Les paires les plus proches d'abord : chacun est cherché là où il devrait être.
-        let mut pairs: Vec<(f32, usize, usize)> = Vec::new();
+        // Les paires les plus proches d'abord : chacun est cherché là où il devrait être. Ceux que montrait l'image d'avant
+        // passent en premier : quelqu'un qu'on a perdu de vue ne prend pas la place d'un autre.
+        let mut pairs: Vec<(f64, f32, usize, usize)> = Vec::new();
         for (who, person) in self.known.iter().enumerate() {
-            let away = outlines.iter().enumerate().map(|(index, outline)| (person.away(time, outline), who, index));
-            pairs.extend(away.filter(|(away, ..)| f64::from(*away) < FASTEST * (time - person.seen_at)));
+            let unseen = time - person.seen_at;
+            let away =
+                outlines.iter().enumerate().map(|(index, outline)| (unseen, person.away(time, outline), who, index));
+            pairs.extend(away.filter(|(unseen, away, ..)| f64::from(*away) < FASTEST * unseen));
         }
-        pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+        pairs.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
         let mut owners: Vec<Option<usize>> = vec![None; outlines.len()];
-        for (_, who, index) in pairs {
+        for (.., who, index) in pairs {
             if owners[index].is_none() && !owners.contains(&Some(who)) {
                 owners[index] = Some(who);
             }
@@ -143,6 +151,11 @@ impl People {
 }
 
 impl Sighting {
+    fn is_our_own_hand(&self, view: &Viewpoint) -> bool {
+        let [left, top, width, _] = self.body;
+        top > BORDER && view.direction(left + width / 2.0, top).pitch < LOWEST
+    }
+
     fn outline(&self, view: &Viewpoint) -> Outline {
         let [left, top, width, height] = self.body;
         let whole = |x: f32| x > BORDER && x < view.image.width as f32 - BORDER;
@@ -199,13 +212,24 @@ impl Person {
 
     /// Vers la droite et vers le haut, en degrés par seconde. Rien tant qu'on ne l'a pas vu sur deux images.
     pub fn speed(&self) -> Option<[f64; 2]> {
-        let known = |path: &&Path| path.last() == Some(self.seen_at) && path.len() > 1;
-        if let Some(head) = self.paths[HEAD].iter().find(known) {
-            return Some(head.speed());
-        }
-        // Le bord qui va le plus vite est le sien ; l'autre peut être celui d'un mur.
-        let edges = self.paths[EDGES].iter().filter(known).map(|edge| edge.speed()[0]);
-        edges.max_by(|a, b| a.abs().total_cmp(&b.abs())).map(|right| [right, 0.0])
+        let path = self.moving_mark()?;
+        let [right, up] = path.speed();
+        // La hauteur d'un bord n'est que celle du milieu de ce qu'on voit.
+        Some([right, if std::ptr::eq(path, &self.paths[0]) { up } else { 0.0 }])
+    }
+
+    /// L'erreur possible sur cette vitesse, en degrés par seconde.
+    pub fn doubt(&self) -> f64 {
+        self.moving_mark().map_or(f64::INFINITY, Path::doubt)
+    }
+
+    /// Le repère qui dit comment il bouge : sa tête, ou à défaut le bord qui va le plus vite. L'autre bord peut être celui
+    /// d'un mur. Il faut trois images à un bord : il saute quand le détecteur change d'avis sur ce qui est de lui.
+    fn moving_mark(&self) -> Option<&Path> {
+        let known = |path: &&Path, images| path.last() == Some(self.seen_at) && path.count() >= images;
+        let head = self.paths[HEAD].iter().find(|path| known(path, 2));
+        let edges = self.paths[EDGES].iter().filter(|path| known(path, 3));
+        head.or_else(|| edges.max_by(|a, b| a.speed()[0].abs().total_cmp(&b.speed()[0].abs())))
     }
 
     /// Où sera, à cet instant, ce qu'on veut toucher. Rien si la dernière image ne permet pas de le savoir.
@@ -335,11 +359,11 @@ mod tests {
         // À 5 m, à 100 m/s : il entre par la gauche. On ne voit d'abord que son bras.
         let mut people = People::default();
         let scene = |time: f32| vec![Someone { x: -2.6 + 100.0 * time, distance: 5.0, wall: NO_WALL }];
-        watch(&mut people, 0..3, scene);
+        let now = watch(&mut people, 0..4, scene);
         let arm = people.seen().next().unwrap();
-        assert!(arm.zone(Part::Body, 0.004).is_none() && arm.speed().is_some(), "{arm:?}");
+        assert!(arm.zone(Part::Body, now).is_none() && arm.speed().is_some(), "{arm:?}");
         // Dès que la tête est entière, tout est connu : le bras a déjà dit la vitesse.
-        let now = watch(&mut people, 3..5, scene);
+        let now = watch(&mut people, 4..5, scene);
         let person = people.seen().next().unwrap();
         let zone = person.zone(Part::Body, now + 0.002).unwrap();
         assert_close(-zone.top.yaw, degrees(-2.6 + 100.0 * (now as f32 + 0.002), 5.0), 1.0);
@@ -353,6 +377,19 @@ mod tests {
         // De son corps, on ne voit encore qu'une main : on sait comment elle va, pas où est le milieu.
         assert_close(person.speed().unwrap()[0] as f32, (6.0f32 / 12.0).to_degrees(), 3.0);
         assert_eq!(person.zone(Part::Body, now), None);
+    }
+
+    #[test]
+    fn an_edge_that_jumps_is_not_a_speed() {
+        // Le détecteur reconnaît d'un coup la tête et l'épaule de quelqu'un dont il ne voyait que la main.
+        let hand = Sighting { body: [170.0, 180.0, 10.0, 60.0], head: None, confidence: 1.0 };
+        let more = Sighting { body: [170.0, 172.0, 18.0, 70.0], head: Some([174.0, 176.0, 2.5, 4.0]), ..hand };
+        let mut people = People::default();
+        for image in 0..9 {
+            people.see(f64::from(image) * 0.001, &VIEW, &[if image < 8 { hand } else { more }]);
+        }
+        let speed = people.seen().next().unwrap().speed();
+        assert!(speed.is_none_or(|[right, _]| right.abs() < 5.0), "{speed:?}");
     }
 
     #[test]
@@ -378,6 +415,34 @@ mod tests {
         watch(&mut people, 10..11, |_| vec![Someone { x: 0.3, distance: 20.0, wall: NO_WALL }]);
         let now = people.seen().next().unwrap();
         assert!(now.id != before && now.speed().is_none());
+    }
+
+    #[test]
+    fn someone_lost_does_not_come_back_in_the_place_of_another() {
+        // Une tête qui sort d'un mur grandit d'un coup, assez pour passer pour celle de quelqu'un d'autre.
+        let head = |x: f32, tall: f32| {
+            let body = [x - 12.0, 170.0, 24.0, 70.0];
+            Sighting { body, head: Some([x, 176.0, 3.5, tall]), confidence: 0.9 }
+        };
+        let mut people = People::default();
+        let mut ids = Vec::new();
+        for (image, tall) in [3.0, 3.0, 3.0, 4.2, 3.9, 3.9].into_iter().enumerate() {
+            let x = if tall == 4.2 { 192.3 } else { 192.0 };
+            people.see(image as f64 * PERIOD, &VIEW, &[head(x, tall)]);
+            ids.extend(people.seen().map(|person| person.id));
+        }
+        assert_eq!(ids, [1, 1, 1, 2, 2, 2]);
+    }
+
+    #[test]
+    fn our_own_hand_is_nobody() {
+        let hand = Sighting { body: [320.0, 330.0, 20.0, 40.0], head: None, confidence: 0.97 };
+        let mut people = People::default();
+        people.see(0.0, &VIEW, &[hand]);
+        assert_eq!(people.seen().count(), 0);
+        // De tout près, les pieds de quelqu'un sont aussi bas, mais son corps monte jusqu'au bord de l'image.
+        people.see(0.1, &VIEW, &[Sighting { body: [150.0, 0.0, 90.0, 384.0], ..hand }]);
+        assert_eq!(people.seen().count(), 1);
     }
 
     #[test]

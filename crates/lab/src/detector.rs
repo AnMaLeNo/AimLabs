@@ -4,7 +4,7 @@
 use std::cmp::Reverse;
 use std::collections::VecDeque;
 use std::ffi::OsString;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -14,10 +14,14 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio::time::{MissedTickBehavior, interval};
 
-use crate::api::{DetectorOverview, EvaluationRow, LogSource, ModelInfo, TrainingRequest, TrainingStatus};
+use crate::api::{
+    DetectorOverview, EvaluationRow, LogSource, ModelInfo, TrainingRequest, TrainingState, TrainingStatus,
+};
+use crate::cargo::{self, Stage};
 use crate::disk::{Disk, Folder, files};
-use crate::error::ApiError;
+use crate::error::{ApiError, reason};
 use crate::id::Id;
+use crate::journal::Journal;
 use crate::live::publish;
 use crate::lock;
 use crate::process::{self, Launch, Tree};
@@ -63,8 +67,8 @@ impl From<&aimlabs_detector::EvaluationRow> for EvaluationRow {
     }
 }
 
-/// Une ligne de la sortie de l'entraînement, en JSON. Ce qu'il écrit d'autre, et sur sa sortie d'erreur, ne sert qu'à
-/// expliquer un échec.
+/// Une ligne de la sortie de l'entraînement, en JSON. Ce qu'il écrit d'autre, et sur sa sortie d'erreur, va dans son
+/// journal.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum TrainingProgress {
@@ -74,6 +78,18 @@ pub enum TrainingProgress {
     Evaluation { rows: Vec<EvaluationRow> },
 }
 
+/// Ce qui entraîne un modèle : un autre programme, que le labo lance et écoute.
+#[derive(Debug, Clone)]
+pub struct Trainer {
+    /// Sa commande, compilation comprise (`cargo run …`). Le labo y ajoute `--name <nom>`, `--steps <nombre>`,
+    /// `--from <modèle>` s'il faut partir d'un autre, et `--models <dossier>`, où écrire les poids puis l'en-tête
+    /// ([`ModelHeader`]). Elle dit où elle en est sur sa sortie, une ligne de [`TrainingProgress`] à la fois.
+    pub command: Vec<OsString>,
+    /// Pourquoi cette machine ne peut pas entraîner, en une phrase à montrer ; rien si elle le peut. Demandé souvent,
+    /// puisqu'une carte graphique peut être prise puis rendue : il ne faut ni attendre ni rien lancer pour le savoir.
+    pub obstacle: fn() -> Option<String>,
+}
+
 /// Un entraînement bavard ne se montre pas plus souvent.
 const PACE: Duration = Duration::from_millis(250);
 /// Ce que montre un échec : les dernières lignes que l'entraînement a écrites.
@@ -81,10 +97,13 @@ const LAST_WORDS: usize = 8;
 
 pub struct Detector {
     disk: Arc<Disk>,
+    /// Le dossier des bots : ce qu'on y pose peut empêcher cargo de compiler l'entraînement, lancé d'à côté.
+    bots: PathBuf,
     /// Livrés avec le jeu.
     builtin: Vec<ModelInfo>,
-    /// La commande qui entraîne, à laquelle s'ajoute ce qui est demandé.
-    trainer: Vec<OsString>,
+    trainer: Trainer,
+    /// Ce qu'écrivent la compilation puis l'entraînement, ses progrès mis à part.
+    pub journal: Arc<Journal>,
     state: Mutex<State>,
     running: tokio::sync::Mutex<Option<Running>>,
     shown: watch::Sender<DetectorOverview>,
@@ -102,15 +121,9 @@ struct Running {
 }
 
 impl Detector {
-    pub fn new(disk: Arc<Disk>, builtin: Vec<ModelInfo>, trainer: Vec<OsString>) -> Arc<Self> {
-        Arc::new(Self {
-            disk,
-            builtin,
-            trainer,
-            state: Mutex::default(),
-            running: tokio::sync::Mutex::default(),
-            shown: watch::Sender::default(),
-        })
+    pub fn new(disk: Arc<Disk>, bots: PathBuf, builtin: Vec<ModelInfo>, trainer: Trainer) -> Arc<Self> {
+        let (journal, state, running, shown) = Default::default();
+        Arc::new(Self { disk, bots, builtin, trainer, journal, state, running, shown })
     }
 
     pub fn subscribe(&self) -> watch::Receiver<DetectorOverview> {
@@ -122,30 +135,26 @@ impl Detector {
         self.change(|_| {})
     }
 
-    /// Lance un entraînement. Un seul à la fois : ils se disputeraient la carte graphique.
+    /// Lance un entraînement, en commençant par sa compilation. Un seul à la fois : ils se disputeraient la carte
+    /// graphique.
     pub async fn train(self: &Arc<Self>, request: TrainingRequest) -> Result<(), ApiError> {
         let mut running = self.running.lock().await;
         if running.as_ref().is_some_and(|running| !running.task.is_finished()) {
             return Err(ApiError::conflict("Un entraînement est déjà en cours."));
         }
         self.check(&request)?;
-        let launch = Launch {
-            command: self.command(&request),
-            dir: std::env::current_dir().unwrap_or_else(|_| self.disk.root().to_owned()),
-            env: Vec::new(),
-            background: true,
-        };
-        let (say, said) = mpsc::unbounded_channel();
-        let tree = Tree::launch(&launch, move |from, line| _ = say.send((from, line)))
-            .await
-            .map_err(|error| ApiError::conflict(process::explain(&launch.command, &error)))?;
-        let status = begun(request);
-        self.set_training(Some(status.clone()));
+        let command = self.command(&request);
+        let (launched, answer) = oneshot::channel();
         let (stop, stopped) = oneshot::channel();
-        let follower =
-            Follower { detector: self.clone(), status, thinning: Thinning::default(), last_words: VecDeque::new() };
-        *running = Some(Running { stop, task: tokio::spawn(follower.follow(tree, said, stopped)) });
-        Ok(())
+        let task = tokio::spawn(Follower::new(self.clone(), request).follow(command, launched, stopped));
+        match answer.await {
+            Ok(Ok(())) => {
+                *running = Some(Running { stop, task });
+                Ok(())
+            }
+            Ok(Err(why)) => Err(ApiError::conflict(why)),
+            Err(_) => Err(ApiError::internal("L'entraînement n'a pas pu être suivi.")),
+        }
     }
 
     /// Arrête l'entraînement en cours, ou efface l'échec du dernier.
@@ -169,8 +178,9 @@ impl Detector {
             return Err(unknown());
         }
         let remove = |path: &Path| {
-            std::fs::remove_file(path)
-                .map_err(|error| ApiError::internal(format!("{} n'a pas pu être supprimé : {error}", path.display())))
+            std::fs::remove_file(path).map_err(|error| {
+                ApiError::internal(format!("{} n'a pas pu être supprimé : {}.", path.display(), reason(&error)))
+            })
         };
         // L'en-tête d'abord : une coupure au milieu laisse des poids inutiles, pas un modèle sans poids.
         remove(&header)?;
@@ -194,7 +204,10 @@ impl Detector {
         if *steps == 0 {
             return Err(ApiError::invalid("Il faut au moins un pas d'entraînement."));
         }
-        let models = self.refresh().models;
+        let DetectorOverview { models, obstacle, .. } = self.refresh();
+        if let Some(obstacle) = obstacle {
+            return Err(ApiError::conflict(obstacle));
+        }
         // Sans regarder la casse : deux fichiers qui ne diffèrent que par elle n'en font qu'un sous Windows et macOS.
         if models.iter().any(|model| model.id.eq_ignore_ascii_case(name)) {
             return Err(ApiError::conflict(format!("Un modèle s'appelle déjà « {name} ».")));
@@ -208,7 +221,7 @@ impl Detector {
     }
 
     fn command(&self, request: &TrainingRequest) -> Vec<OsString> {
-        let mut command = self.trainer.clone();
+        let mut command = self.trainer.command.clone();
         command.extend(["--name".into(), request.name.clone().into()]);
         command.extend(["--steps".into(), request.steps.to_string().into()]);
         if let Some(from) = &request.from {
@@ -227,8 +240,9 @@ impl Detector {
     fn change(&self, change: impl FnOnce(&mut State)) -> DetectorOverview {
         let mut state = lock(&self.state);
         change(&mut state);
-        let headers = files(&self.disk.path(Disk::MODELS), "json");
-        state.models.refresh(headers, |_, header| self.disk.read_json(header));
+        if let Ok(headers) = files(&self.disk.path(Disk::MODELS), "json") {
+            state.models.refresh(headers, |_, header| self.disk.read_json(header));
+        }
         // Ceux du jeu, puis les plus récents d'abord.
         let mut models = self.builtin.clone();
         models.extend(state.models.iter().map(|(id, header)| ModelInfo {
@@ -240,31 +254,102 @@ impl Detector {
             evaluation: header.evaluation.clone(),
         }));
         models[self.builtin.len()..].sort_by_key(|model| Reverse(model.created_at));
-        let overview = DetectorOverview { models, training: state.training.clone() };
+        let obstacle = (self.trainer.obstacle)().or_else(|| cargo::stray_folder(&self.bots));
+        let overview = DetectorOverview { models, training: state.training.clone(), obstacle };
         publish(&self.shown, overview.clone());
         overview
     }
 }
 
-fn begun(request: TrainingRequest) -> TrainingStatus {
-    TrainingStatus { request, step: 0, steps_per_second: 0.0, loss: Vec::new(), evaluation: Vec::new(), failure: None }
-}
-
-/// Suit un entraînement jusqu'à sa fin.
+/// Mène un entraînement de sa compilation à sa fin.
 struct Follower {
     detector: Arc<Detector>,
     status: TrainingStatus,
     thinning: Thinning,
     last_words: VecDeque<String>,
+    /// cargo a dit qu'il était trop vieux pour le compiler.
+    too_old: bool,
 }
 
 impl Follower {
+    fn new(detector: Arc<Detector>, request: TrainingRequest) -> Self {
+        let status = TrainingStatus {
+            request,
+            state: TrainingState::Building,
+            step: 0,
+            steps_per_second: 0.0,
+            loss: Vec::new(),
+            evaluation: Vec::new(),
+        };
+        Self { detector, status, thinning: Thinning::default(), last_words: VecDeque::new(), too_old: false }
+    }
+
+    /// `launched` apprend si le premier programme a pu être lancé, ou pourquoi il ne l'a pas été.
     async fn follow(
         mut self,
-        mut tree: Tree,
-        mut said: mpsc::UnboundedReceiver<(LogSource, String)>,
+        command: Vec<OsString>,
+        launched: oneshot::Sender<Result<(), String>>,
         mut stop: oneshot::Receiver<()>,
     ) {
+        let mut launched = Some(launched);
+        self.detector.journal.restart();
+        for (stage, command) in cargo::stages(command) {
+            self.say(&process::shown(&command));
+            let launch = Launch {
+                command,
+                dir: self.detector.bots.parent().unwrap_or(&self.detector.bots).to_owned(),
+                env: Vec::new(),
+                background: true,
+            };
+            let (tell, mut said) = mpsc::unbounded_channel();
+            let tree = match Tree::launch(&launch, move |from, line| _ = tell.send((from, line))).await {
+                Ok(tree) => tree,
+                Err(error) => {
+                    let why = process::explain(&launch.command, &error);
+                    self.say(&why);
+                    match launched.take() {
+                        Some(launched) => _ = launched.send(Err(why)),
+                        None => self.fail(why),
+                    }
+                    return;
+                }
+            };
+            self.status.state = if stage == Stage::Build { TrainingState::Building } else { TrainingState::Running };
+            self.last_words.clear();
+            self.show();
+            if let Some(launched) = launched.take() {
+                let _ = launched.send(Ok(()));
+            }
+            let Some(code) = self.listen(tree, &mut said, &mut stop).await else {
+                // Arrêté exprès : celui qui l'a demandé efface l'état.
+                return self.say("L'entraînement est arrêté.");
+            };
+            let how = code.map_or("tué par le système".into(), |code| format!("code {code}"));
+            match (stage, code) {
+                (Stage::Build, Some(0)) => {}
+                (Stage::Build, _) if self.too_old => return self.fail(cargo::upgrade().into()),
+                (Stage::Build, _) => {
+                    return self.fail(format!("L'entraînement ne se compile pas ({how}) : son journal dit pourquoi."));
+                }
+                (Stage::Run, Some(0)) => {
+                    self.say(&format!("Le modèle « {} » est prêt.", self.status.request.name));
+                    self.detector.set_training(None);
+                }
+                (Stage::Run, _) => {
+                    let last_words = Vec::from(std::mem::take(&mut self.last_words)).join("\n");
+                    return self.fail(format!("L'entraînement s'est arrêté ({how}).\n{last_words}").trim().into());
+                }
+            }
+        }
+    }
+
+    /// Écoute un programme jusqu'à ce qu'il n'en reste rien, et rend son code. `None` : on l'a arrêté exprès.
+    async fn listen(
+        &mut self,
+        mut tree: Tree,
+        said: &mut mpsc::UnboundedReceiver<(LogSource, String)>,
+        stop: &mut oneshot::Receiver<()>,
+    ) -> Option<Option<i32>> {
         let mut news = false;
         let mut pace = interval(PACE);
         pace.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -273,10 +358,10 @@ impl Follower {
                 Some((from, line)) = said.recv() => news |= self.hear(from, line),
                 _ = pace.tick(), if news => {
                     news = false;
-                    self.detector.set_training(Some(self.status.clone()));
+                    self.show();
                 }
                 code = tree.ended() => break Some(code),
-                _ = &mut stop => break None,
+                _ = &mut *stop => break None,
             }
         };
         tree.stop().await;
@@ -284,17 +369,7 @@ impl Follower {
         while let Ok((from, line)) = said.try_recv() {
             self.hear(from, line);
         }
-        match end {
-            // Arrêté exprès : celui qui l'a demandé efface l'état.
-            None => {}
-            Some(Some(0)) => self.detector.set_training(None),
-            Some(code) => {
-                let how = code.map_or("tué par le système".into(), |code| format!("code {code}"));
-                let last_words = Vec::from(self.last_words).join("\n");
-                self.status.failure = Some(format!("L'entraînement s'est arrêté ({how}).\n{last_words}").trim().into());
-                self.detector.set_training(Some(self.status));
-            }
-        }
+        end
     }
 
     /// Rend `true` si c'est un progrès.
@@ -308,6 +383,8 @@ impl Follower {
             }
             Some(TrainingProgress::Evaluation { rows }) => self.status.evaluation = rows,
             None => {
+                self.detector.journal.write(from, &line);
+                self.too_old |= self.status.state == TrainingState::Building && cargo::is_too_old(&line);
                 if self.last_words.len() == LAST_WORDS {
                     self.last_words.pop_front();
                 }
@@ -316,6 +393,19 @@ impl Follower {
             }
         }
         true
+    }
+
+    fn show(&self) {
+        self.detector.set_training(Some(self.status.clone()));
+    }
+
+    fn fail(mut self, why: String) {
+        self.status.state = TrainingState::Failed { why };
+        self.show();
+    }
+
+    fn say(&self, text: &str) {
+        self.detector.journal.write(LogSource::Lab, text);
     }
 }
 

@@ -11,7 +11,10 @@ const SAFE: f32 = 0.8;
 const HASTE: f32 = 10.0;
 /// La probabilité, sous le réticule, à partir de laquelle il y a vraiment quelqu'un : plus bas, c'est peut-être son bord.
 const CERTAIN: f32 = 0.95;
-/// Au-delà de tant de demi-largeurs de son corps, bras compris, le réticule a quitté quelqu'un.
+/// Le réticule reste sur quelqu'un s'il s'y déplace de moins de cette part de sa demi-hauteur, un centimètre environ, le
+/// temps qu'une balle parte.
+const STILL: f32 = 0.01;
+/// Le réticule a quitté quelqu'un quand il sort du rectangle qu'on en voit, agrandi d'autant.
 const AWAY: f32 = 1.3;
 /// Une souris parle toutes les millisecondes, par à-coups : la vue s'écarte d'autant du mouvement de la main. En degrés, et
 /// en secondes de ce mouvement.
@@ -83,7 +86,11 @@ impl Trigger {
         if let Some(fired) = self.planned.take_if(|plan| plan.at <= look.time) {
             self.served = Some(fired.who);
         }
-        let near = |person: &Person| person.body(look.time).miss(look.view.aim) < AWAY;
+        let near = |person: &Person| {
+            let body = person.body(look.time);
+            let [right, up] = body.top.turn_to(look.view.aim);
+            (right / body.half[0]).abs().max((up / body.half[1]).abs()) < AWAY
+        };
         self.served = self.served.filter(|who| self.people.seen().any(|person| person.id == *who && near(person)));
 
         let soonest = look.time + look.latency;
@@ -105,7 +112,7 @@ impl Trigger {
         if let (Some(last), Some(expected)) = (self.hand.last(), self.hand.at(time)) {
             let surprise = expected.turn_to(aim).into_iter().fold(0.0, f32::hypot);
             let reach = 0.5 + 0.002 * speed + 0.5 * HAND_STRENGTH * (time - last).powi(2);
-            if self.hand.len() > 1 && f64::from(surprise) > reach {
+            if self.hand.count() > 1 && f64::from(surprise) > reach {
                 self.hand = Path::new(Law::Accelerating); // la vue a été posée ailleurs
             }
         }
@@ -126,13 +133,23 @@ impl Trigger {
         let aim = self.hand.at(soonest)?;
         let miss = |person: &Person| person.body(soonest).miss(aim);
         let under = sure().min_by(|a, b| miss(a).total_cmp(&miss(b))).filter(unserved)?;
-        let stays = || (miss(under) - under.body(look.time).miss(look.view.aim)).abs() < 0.2;
         let on_it = if tuning.anticipate {
-            look.center >= CERTAIN && stays() && self.middle(under, soonest, tuning.part).is_none()
+            look.center >= CERTAIN
+                && self.stays_on(under, look, soonest)
+                && self.middle(under, soonest, tuning.part).is_none()
         } else {
             look.center >= tuning.confidence
         };
         on_it.then(|| Plan { at: soonest, who: under.id, miss: miss(under) })
+    }
+
+    /// D'ici à `soonest`, le réticule ne se déplacera presque pas sur cette personne.
+    fn stays_on(&self, person: &Person, look: &Look<'_>, soonest: f64) -> bool {
+        let Some(aim) = self.hand.at(soonest) else { return false };
+        let (now, then) = (person.body(look.time), person.body(soonest));
+        let ([x0, y0], [x1, y1]) = (now.top.turn_to(look.view.aim), then.top.turn_to(aim));
+        let unknown = (person.doubt() * look.latency) as f32;
+        (x1 - x0).hypot(y1 - y0) + unknown < STILL * now.half[1]
     }
 
     /// L'instant où le réticule sera le mieux placé sur cette personne, si ce n'est pas déjà passé.

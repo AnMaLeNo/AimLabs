@@ -88,7 +88,7 @@ export function record(author: Author, bench: BenchConfig, startedAt: number, se
     bench,
     result,
     headline,
-    interrupted: false,
+    interrupted: null,
     ...rest,
   };
 }
@@ -111,7 +111,7 @@ export function pastRuns(now: number, random: Random): Run[] {
     record(AUTHORS.tireur3, situations, at(0, 2.1), 268, random),
     record(AUTHORS.tireur3, quick, at(0, 2.4), 47, random),
     record(AUTHORS.loin, crossing, at(0, 3.3), 236, random),
-    record(AUTHORS.tireur3, crossing, at(0, 5), 88, random, { interrupted: true }),
+    record(AUTHORS.tireur3, crossing, at(0, 5), 88, random, { interrupted: { kind: "stopped" } }),
     record(AUTHORS.tireur3, crossing, at(1, 1), 212, random),
     record(AUTHORS.tireur3, crossing, at(1, 1.6), 209, random, { rules: { ...RULES, truth: true } }),
     record(AUTHORS.tireur3, seen, at(1, 3), 198, random),

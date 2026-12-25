@@ -56,15 +56,19 @@ export const GAME: GameSnapshot = {
     network: { remoteBots: false, remoteLab: false },
     recording: false,
     botParams: {},
+    window: null,
   },
   playing: false,
+  place: { x: 0, z: 0, yaw: 0 },
   view: [1920, 1080],
   verticalFov: 75,
   gpu: "",
   fps: 400,
+  resting: false,
   stats: { shots: 0, hits: 0, headshots: 0, kills: 0 },
   bot: null,
   bench: null,
+  stopped: null,
   recording: null,
   botAddresses: [],
 };
@@ -78,7 +82,7 @@ export function run(change: Partial<RunSummary> = {}): RunSummary {
     rules: GAME.settings.rules,
     bench: DEFAULTS.crossing,
     headline: { value: 40, unit: "metresPerSecond" },
-    interrupted: false,
+    interrupted: null,
     ...change,
   };
 }

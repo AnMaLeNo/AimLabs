@@ -130,7 +130,8 @@ impl Shape {
         self.landmarks().aim[height as usize]
     }
 
-    /// Du milieu du corps au bord du premier vide, à cette hauteur : la demi-largeur du torse sans les bras.
+    /// Du milieu du corps au bord du premier vide, à cette hauteur : la demi-largeur du torse, bras compris chez ceux dont
+    /// les bras le touchent.
     pub fn core_half_width(&self, height: f32) -> f32 {
         let edge = |side: f32| {
             let (mut inside, mut outside) = (0.0, self.half_width() + 0.01);

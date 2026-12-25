@@ -1,7 +1,7 @@
 //! Un programme lancé par le labo, avec tous ceux qu'il lance à son tour : ils s'arrêtent ensemble, et aucun ne survit
 //! au labo.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -14,6 +14,7 @@ use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep, timeout};
 
 use crate::api::LogSource;
+use crate::cargo;
 use family::Family;
 
 /// Le temps laissé à un programme pour finir après qu'on le lui a demandé.
@@ -45,10 +46,12 @@ impl Tree {
         on_line: impl Fn(LogSource, String) + Send + Sync + 'static,
     ) -> io::Result<Self> {
         let (program, arguments) = launch.command.split_first().ok_or(io::ErrorKind::InvalidInput)?;
-        let mut command = Command::new(located(Path::new(program), &launch.dir));
+        let search_path = cargo::search_path();
+        let mut command = Command::new(located(Path::new(program), &launch.dir, &search_path));
         command
             .args(arguments)
             .current_dir(&launch.dir)
+            .env("PATH", search_path)
             .envs(launch.env.iter().map(|(name, value)| (name, value)))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -88,14 +91,25 @@ impl Tree {
 }
 
 /// Un programme désigné par un chemin se cherche depuis le dossier où on le lance, sur tous les systèmes ; un nom seul,
-/// dans le `PATH`.
-fn located(program: &Path, dir: &Path) -> PathBuf {
-    if program.components().count() > 1 { dir.join(program) } else { program.to_owned() }
+/// dans le `PATH` qu'il aura.
+fn located(program: &Path, dir: &Path, search_path: &OsStr) -> PathBuf {
+    if program.components().count() > 1 {
+        return dir.join(program);
+    }
+    family::find(program, search_path).unwrap_or_else(|| program.to_owned())
+}
+
+/// Une commande telle qu'on la taperait.
+pub fn shown(command: &[OsString]) -> String {
+    format!("$ {}", command.join(OsStr::new(" ")).display())
 }
 
 /// Pourquoi un programme n'a pas pu être lancé.
 pub fn explain(command: &[OsString], error: &io::Error) -> String {
     let program = command.first().cloned().unwrap_or_default();
+    if error.kind() == io::ErrorKind::NotFound && cargo::is_cargo(&program) {
+        return cargo::MISSING.into();
+    }
     let program = program.to_string_lossy();
     match error.kind() {
         io::ErrorKind::NotFound => format!("`{program}` est introuvable : est-il installé, et dans le PATH ?"),
@@ -123,13 +137,26 @@ pub fn readable(line: &[u8]) -> String {
 
 #[cfg(unix)]
 mod family {
+    use std::env::split_paths;
+    use std::ffi::OsStr;
     use std::io;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::{Path, PathBuf};
     use std::process::Stdio;
     use std::time::Duration;
 
     use rustix::process::{Pid, Signal, kill_process_group, setpriority_pgrp, test_kill_process_group};
     use tokio::process::{Child, ChildStderr, ChildStdout, Command};
     use tokio::time::timeout;
+
+    /// Un programme cherché dans un `PATH` qui n'est pas le nôtre. La bibliothèque standard sait le faire, mais en copiant
+    /// d'abord tout le processus du jeu (`fork`) ; avec un chemin entier, elle n'a rien à copier (`posix_spawn`).
+    pub fn find(program: &Path, search_path: &OsStr) -> Option<PathBuf> {
+        let folders = split_paths(search_path).filter(|folder| folder.is_absolute());
+        folders.map(|folder| folder.join(program)).find(|place| {
+            place.metadata().is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
+        })
+    }
 
     /// Un groupe de processus, surveillé avant même que le programme y naisse : le labo peut être tué net à n'importe
     /// quel instant (un plantage du jeu, un `kill -9`), rien ne lui survit.
@@ -218,7 +245,9 @@ mod family {
 
 #[cfg(windows)]
 mod family {
+    use std::ffi::OsStr;
     use std::io;
+    use std::path::{Path, PathBuf};
 
     use process_wrap::tokio::{ChildWrapper, CommandWrap, CreationFlags, JobObject, KillOnDrop};
     use tokio::process::{ChildStderr, ChildStdout, Command};
@@ -226,6 +255,11 @@ mod family {
     use windows_sys::Win32::System::Threading::{
         BELOW_NORMAL_PRIORITY_CLASS, CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW,
     };
+
+    /// Le système cherche lui-même dans le `PATH` qu'on donne au programme.
+    pub fn find(_program: &Path, _search_path: &OsStr) -> Option<PathBuf> {
+        None
+    }
 
     /// Un « job » de Windows : la mort du labo ferme sa poignée, et le système tue tous ceux qui sont dedans.
     pub struct Family {

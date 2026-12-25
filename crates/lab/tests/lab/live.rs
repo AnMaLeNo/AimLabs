@@ -4,12 +4,12 @@ use std::sync::atomic::Ordering;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use aimlabs_core::behavior::{Reference, SessionSummary};
+use aimlabs_core::behavior::{RecordingChunk, Reference};
 use aimlabs_core::run::RunSummary;
 use aimlabs_lab::api::{LabInfo, LiveMessage, ReferenceChoice};
 
 use crate::client::Page;
-use crate::world::{World, eventually, run, whole};
+use crate::world::{World, eventually, recording, run, whole, write_bot};
 
 /// Le faux jeu compte ses images : le numéro de la prochaine que la page montrera.
 fn next_state(page: &mut Page) -> u32 {
@@ -24,7 +24,7 @@ fn a_page_learns_everything_when_it_opens() {
     let world = World::new();
     world.lab.log("dit avant que la page ne s'ouvre");
     let mut live = world.client.socket("/api/live").unwrap();
-    let opening: Vec<LiveMessage> = (0..5).map(|_| live.next().unwrap()).collect();
+    let opening: Vec<LiveMessage> = (0..6).map(|_| live.next().unwrap()).collect();
     let info: LabInfo = world.client.get("/api/lab").json();
     assert!(matches!(&opening[0], LiveMessage::Lab { info: told } if *told == info && !info.embedded));
     assert!(matches!(&opening[1], LiveMessage::Game { snapshot: None }));
@@ -34,6 +34,29 @@ fn a_page_learns_everything_when_it_opens() {
         LiveMessage::BotLog { reset: true, lines } => assert_eq!(lines[0].text, "dit avant que la page ne s'ouvre"),
         other => panic!("{other:?}"),
     }
+    assert!(matches!(&opening[5], LiveMessage::TrainingLog { reset: true, lines } if lines.is_empty()));
+}
+
+/// Un avis attend quelqu'un, puis ne se répète pas : la page se rebranche à chaque fois qu'on la revoit.
+#[test]
+fn a_notice_is_told_once_to_whoever_is_there() {
+    let world = World::new();
+    let scratch = world.scratch.path();
+    // Personne ne regarde.
+    write_bot(scratch, "un", &[]);
+    let mut page = world.client.page();
+    page.told("bots/un/bot.toml");
+    // Le labo sait alors qu'elle l'a reçu.
+    page.settle(&world.lab);
+    let mut other = world.client.page();
+    write_bot(scratch, "deux", &[]);
+    page.told("bots/deux/bot.toml");
+    other.told("bots/deux/bot.toml");
+    page.settle(&world.lab);
+    other.settle(&world.lab);
+    assert_eq!((page.notices.len(), other.notices.len()), (2, 1));
+    // Le journal, lui, les garde tous.
+    assert!(["un", "deux"].iter().all(|id| world.client.page().text().contains(&format!("bots/{id}/bot.toml"))));
 }
 
 /// Deux pages ouvertes sur le même labo n'apprennent pas la même chose de lui : l'une est dans la fenêtre du jeu.
@@ -108,6 +131,31 @@ fn a_game_that_closes_says_so_once() {
 }
 
 #[test]
+fn a_session_is_announced_while_it_is_being_recorded() {
+    let world = World::new();
+    let mut page = world.client.page();
+    let bytes = recording(12);
+    let (start, rest) = bytes.split_at(bytes.len() / 2);
+    world.lab.record(RecordingChunk { session: 1, bytes: start.to_vec(), last: false });
+    page.until("elle commence", |page| !page.sessions.is_empty());
+    let begun = page.sessions[0].clone();
+    assert!(begun.ongoing && (1..12).contains(&begun.shots), "{begun:?}");
+    world.lab.record(RecordingChunk { session: 1, bytes: rest.to_vec(), last: false });
+    page.until("elle avance", |page| page.sessions.last().unwrap().shots == 12);
+    assert!(page.sessions.last().unwrap().ongoing);
+    world.lab.record(RecordingChunk { session: 1, bytes: Vec::new(), last: true });
+    page.until("elle est finie", |page| !page.sessions.last().unwrap().ongoing);
+    // Toujours la même, et rien ne la redit en cours ensuite.
+    assert!(page.sessions.iter().all(|session| session.id == begun.id));
+    sleep(Duration::from_millis(2500));
+    let last = page.sessions.last().unwrap().clone();
+    world.lab.record(whole(2, 1));
+    page.until("la suivante", |page| page.sessions.last().unwrap().id != begun.id);
+    let told: Vec<_> = page.sessions.iter().filter(|session| session.id == begun.id).collect();
+    assert_eq!(told.last(), Some(&&last));
+}
+
+#[test]
 fn a_saved_result_is_announced() {
     let world = World::new();
     let mut page = world.client.page();
@@ -123,7 +171,7 @@ fn a_session_is_announced_when_it_is_saved_and_when_its_mark_changes() {
     let world = World::new();
     // Une partie d'avant que la page ne s'ouvre, et la liste que la page lit en s'ouvrant : ce n'est pas une nouvelle.
     world.lab.record(whole(1, 60));
-    let list = || world.client.get("/api/sessions").json::<Vec<SessionSummary>>();
+    let list = || world.sessions();
     eventually("la première partie est gardée", || list().len() == 1);
     let mut page = world.client.page();
     let mut other = world.client.page();
@@ -146,12 +194,13 @@ fn a_session_is_announced_when_it_is_saved_and_when_its_mark_changes() {
     let judged = page.sessions[1].clone();
     assert_eq!((&judged.id, judged.in_reference, judged.score.is_some()), (&long.id, true, true));
 
-    // Sans référence, elle redevient ce qu'elle était ; une autre page a reçu les mêmes annonces.
+    // Sans référence, elle redevient ce qu'elle était. Une autre page l'apprend aussi : si elle est lente, sans l'étape du
+    // milieu.
     choose(vec![]);
     page.until("son ancienne note est annoncée", |page| page.sessions.len() == 3);
     assert_eq!(page.sessions[2], long);
-    other.until("les mêmes annonces", |page| page.sessions.len() == 3);
-    assert_eq!(other.sessions, page.sessions);
+    other.until("les mêmes annonces", |page| page.sessions.last() == Some(&long));
+    assert_eq!(other.sessions[0], short);
 
     // Relire la liste n'annonce rien, et une partie supprimée ne s'annonce pas non plus.
     list();
@@ -180,7 +229,7 @@ fn a_slow_page_skips_states_without_slowing_the_others() {
     let runs = || world.client.get("/api/runs").json::<Vec<RunSummary>>();
     eventually("les quarante résultats sont gardés", || runs().len() == 40);
     world.client.delete(&format!("/api/runs/{}", saved.remove(30))).done();
-    let sessions = || world.client.get("/api/sessions").json::<Vec<SessionSummary>>();
+    let sessions = || world.sessions();
     for number in 1..=2 {
         world.lab.record(whole(number, 3));
     }
@@ -209,5 +258,5 @@ fn closing_the_lab_closes_the_page() {
     let world = World::new();
     let mut page = world.client.page();
     drop(world);
-    while page.listen() {}
+    page.sent_out();
 }

@@ -1,5 +1,7 @@
 //! Une demande qui n'aboutit pas.
 
+use std::io;
+
 use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -36,6 +38,17 @@ impl ApiError {
     /// Le labo n'a pas pu : le disque, un défaut du programme.
     pub fn internal(message: impl Into<String>) -> Self {
         Self::new(StatusCode::INTERNAL_SERVER_ERROR, message)
+    }
+}
+
+/// Pourquoi le disque a refusé, à mettre au milieu d'une phrase. Le système, lui, le dit en anglais.
+pub fn reason(error: &io::Error) -> String {
+    match error.kind() {
+        io::ErrorKind::PermissionDenied => "le dossier est protégé".into(),
+        io::ErrorKind::ReadOnlyFilesystem => "le disque est en lecture seule".into(),
+        io::ErrorKind::StorageFull => "le disque est plein".into(),
+        io::ErrorKind::QuotaExceeded => "ta place sur ce disque est épuisée".into(),
+        _ => error.to_string(),
     }
 }
 

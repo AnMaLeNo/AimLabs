@@ -1,18 +1,20 @@
-//! Des images à regarder, et ce qu'un programme peut vérifier sur elles. Sans fenêtre, mais avec une carte graphique :
+//! Des images à regarder, et ce qu'un test peut vérifier sur elles. Sans fenêtre, mais avec une carte graphique :
 //! `cargo test -p aimlabs-game -- --ignored`. `AIMLABS_WITNESS=<dossier>` garde les images.
 
 use std::path::PathBuf;
 use std::sync::mpsc::channel;
 
 use wgpu::{
-    BufferDescriptor, BufferUsages, COPY_BYTES_PER_ROW_ALIGNMENT, CommandEncoderDescriptor, MapMode, PollType,
-    TexelCopyBufferInfo, TexelCopyBufferLayout, Texture, TextureDescriptor, TextureDimension, TextureFormat,
+    BufferDescriptor, BufferUsages, COPY_BYTES_PER_ROW_ALIGNMENT, CommandEncoderDescriptor, Extent3d, MapMode,
+    PollType, TexelCopyBufferInfo, TexelCopyBufferLayout, Texture, TextureDescriptor, TextureDimension, TextureFormat,
     TextureUsages, TextureViewDescriptor,
 };
 
 use crate::display::Painter;
 use crate::engine::{Graphics, ScreenTexture};
 use crate::hud::{self, Canvas, Hud};
+
+const FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;
 
 /// Les pixels d'une texture, quatre octets chacun, sans remplissage.
 fn read(graphics: &Graphics, texture: &Texture) -> Vec<u8> {
@@ -40,12 +42,35 @@ fn read(graphics: &Graphics, texture: &Texture) -> Vec<u8> {
     bytes.chunks(row as usize).flat_map(|line| &line[..4 * width as usize]).copied().collect()
 }
 
+/// Une image de la partie, faite de ces niveaux de gris.
+fn made(graphics: &Graphics, [width, height]: [u32; 2], level: impl Fn(u32, u32) -> u8) -> ScreenTexture {
+    let size = Extent3d { width, height, depth_or_array_layers: 1 };
+    let texture = graphics.device.create_texture(&TextureDescriptor {
+        label: None,
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: TextureDimension::D2,
+        format: FORMAT,
+        usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST | TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let at = |index: u32| level(index % width, index / width);
+    let bytes: Vec<u8> = (0..width * height).flat_map(|index| [at(index), at(index), at(index), 255]).collect();
+    let layout = TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4 * width), rows_per_image: None };
+    graphics.queue.write_texture(texture.as_image_copy(), &bytes, layout, size);
+    let bytes = texture.create_view(&TextureViewDescriptor::default());
+    ScreenTexture { texture, light: bytes.clone(), bytes }
+}
+
 /// L'écran du joueur : l'image de la partie, et le HUD dessus.
 fn painted(graphics: &Graphics, game: &ScreenTexture, density: f32, hud: &Hud) -> Vec<u8> {
-    const FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;
-    let size = game.size();
-    let mut canvas = Canvas::new(hud::scale(size, density));
-    hud::compose(&mut canvas, size, hud);
+    let mut canvas = Canvas::new(hud::scale(game.size(), density));
+    hud::compose(&mut canvas, game.size(), hud);
+    shown(graphics, game, &canvas)
+}
+
+fn shown(graphics: &Graphics, game: &ScreenTexture, canvas: &Canvas) -> Vec<u8> {
     let screen = graphics.device.create_texture(&TextureDescriptor {
         label: None,
         size: game.texture.size(),
@@ -59,7 +84,7 @@ fn painted(graphics: &Graphics, game: &ScreenTexture, density: f32, hud: &Hud) -
     let view = screen.create_view(&TextureViewDescriptor::default());
     let mut painter = Painter::new(&graphics.device, FORMAT);
     let mut encoder = graphics.device.create_command_encoder(&CommandEncoderDescriptor::default());
-    painter.paint(&graphics.device, &graphics.queue, &mut encoder, &game.bytes, &canvas, &view);
+    painter.paint(&graphics.device, &graphics.queue, &mut encoder, &game.bytes, canvas, &view);
     graphics.queue.submit([encoder.finish()]);
     read(graphics, &screen)
 }
@@ -79,14 +104,14 @@ mod tests {
 
     use aimlabs_assets::Catalog;
     use aimlabs_bridge::{Bot, Picture as Label, Server, View, Vision};
-    use aimlabs_core::bench::{AimHeight, BenchConfig, CrossingConfig};
+    use aimlabs_core::bench::{AimHeight, BenchConfig, BenchPlayer, CrossingConfig};
     use aimlabs_core::bot::Tone;
     use aimlabs_core::control::{BenchSnapshot, BenchStep, Stats};
     use aimlabs_core::roster::Roster;
     use aimlabs_core::settings::{Crosshair, Loadout, Settings, Stage};
     use aimlabs_core::sim::{Sim, Step};
     use aimlabs_core::view::focal;
-    use aimlabs_scene::{Gesture, Hands, Picture};
+    use aimlabs_scene::{Gesture, Hands, Picture, Readiness};
     use glam::Vec2;
 
     use super::*;
@@ -122,6 +147,7 @@ mod tests {
             ],
             bench: Some(BenchSnapshot {
                 bench: BenchConfig::Crossing(CrossingConfig::default()),
+                player: BenchPlayer::Bot,
                 progress: 0.34,
                 remaining_seconds: Some(97.0),
                 step: BenchStep::Crossing { height: AimHeight::Chest, distance: 10.0, speed: 12.0 },
@@ -168,7 +194,7 @@ mod tests {
         loop {
             engine.wait_for_room().unwrap();
             // À savoir avant de dessiner : un modèle arrivé pendant qu'on dessine n'est pas sur cette image.
-            let ready = asked && !engine.is_loading();
+            let ready = asked && engine.readiness() == Readiness::Ready;
             if let Some(drawn) = engine.draw(Shown { picture: picture.clone(), cut: None }).unwrap() {
                 let screen = drawn.screen.clone();
                 engine.await_image(drawn, false);
@@ -202,9 +228,17 @@ mod tests {
             };
             keep(&format!("pause-{name}"), size, &painted(&graphics, &game, density, &paused));
         }
+        // Le ciel, tel que la scène le dessine puis tel qu'on le montre : ses bandes ne se voient qu'au contraste poussé.
+        let size = [1920, 1080];
+        let (mut engine, _) = open(&graphics, size);
+        let mut above = picture(Stage::Range);
+        above.view.pitch = 25_f32.to_radians();
+        let game = drawn(&mut engine, &above);
+        keep("ciel-dessine", size, &read(&graphics, &game.texture));
+        keep("ciel-montre", size, &shown(&graphics, &game, &Canvas::new(1.0)));
     }
 
-    /// Ce que reçoit un programme qui demande à voir cela, et la même image lue sur la carte graphique.
+    /// Ce que reçoit un bot qui demande à voir cela, et la même image lue sur la carte graphique.
     fn received(graphics: &Graphics, size: [u32; 2], vision: Vision) -> (Vec<u8>, View, Vec<u8>) {
         let (mut engine, server) = open(graphics, size);
         let picture = picture(Stage::Range);
@@ -239,7 +273,7 @@ mod tests {
 
     #[test]
     #[ignore = "carte graphique"]
-    fn the_program_sees_the_very_pixels_of_the_screen() {
+    fn the_bot_sees_the_very_pixels_of_the_game() {
         let (_alone, graphics) = open_card();
         // Une largeur dont les lignes ne sont pas alignées, et un écran de taille impaire.
         for (size, side) in [([1280, 720], 384), ([1281, 721], 251)] {
@@ -311,10 +345,42 @@ mod tests {
             if covered(x, y) {
                 changed += u32::from(before != after);
             } else {
-                assert_eq!(before[..3], after[..3], "le pixel ({x}, {y}) a changé");
+                let same = before.iter().zip(after).all(|(before, after)| before.abs_diff(*after) <= 1);
+                assert!(same, "le pixel ({x}, {y}) a changé : {before:?} puis {after:?}");
             }
         }
         assert!(changed > 5000, "le HUD ne se voit pas : {changed} pixels");
+    }
+
+    #[test]
+    #[ignore = "carte graphique"]
+    fn the_screen_shows_a_slow_gradient_without_its_bands() {
+        let (_alone, graphics) = open_card();
+        // Des marches de ces largeurs, en pixels : celles du ciel.
+        for band in [12.0, 25.0, 40.0] {
+            let sky = |y: f64| 120.3 + y / band;
+            let game = made(&graphics, [512, 1080], |_, y| sky(f64::from(y)).round() as u8);
+            let screen = shown(&graphics, &game, &Canvas::new(1.0));
+            // Deux lignes ensemble : l'œil fait la moyenne de la trame. Loin des bords, où il manque des voisins.
+            for (index, rows) in screen.chunks(2 * 4 * 512).enumerate().skip(50).take(440) {
+                let mean = rows.iter().step_by(4).map(|level| f64::from(*level)).sum::<f64>() / 1024.0;
+                let gap = mean - sky(2.0 * index as f64 + 0.5);
+                assert!(gap.abs() < 0.2, "marches de {band} pixels, ligne {} : {gap} niveau d'écart", 2 * index);
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "carte graphique"]
+    fn the_screen_leaves_flat_colors_edges_and_details_alone() {
+        let (_alone, graphics) = open_card();
+        // Un aplat, un autre à côté, puis un détail qui ne dépasse que de deux niveaux.
+        let game = made(&graphics, [384, 1080], |x, y| match x / 128 {
+            0 => 100,
+            1 => 140,
+            _ => 140 + 2 * ((x + y) % 2) as u8,
+        });
+        assert!(shown(&graphics, &game, &Canvas::new(1.0)) == read(&graphics, &game.texture));
     }
 
     #[test]

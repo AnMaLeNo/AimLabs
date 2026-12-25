@@ -1,8 +1,12 @@
-//! Le détecteur : un faux entraînement, qui progresse, échoue, ou n'en finit pas.
+//! Le détecteur : un faux entraînement, qui se compile, progresse, échoue, ou n'en finit pas.
 
-use aimlabs_lab::api::{DetectorOverview, TrainingRequest, TrainingStatus};
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::world::{World, eventually};
+use aimlabs_lab::api::{DetectorOverview, LogSource, TrainingRequest, TrainingState, TrainingStatus};
+use aimlabs_lab::{LabOptions, Trainer};
+
+use crate::client::{Page, read};
+use crate::world::{World, eventually, options};
 
 const HEADER: &str = r#"{\"createdAt\":1798000000,\"parameters\":1.5,\"steps\":300,\"evaluation\":[]}"#;
 const ROW: &str = concat!(
@@ -18,11 +22,24 @@ fn request(name: &str) -> TrainingRequest {
     TrainingRequest { name: name.into(), steps: 300, from: None }
 }
 
+fn state(page: &Page) -> Option<&TrainingState> {
+    page.detector.training.as_ref().map(|training| &training.state)
+}
+
+/// Pourquoi l'entraînement a échoué, s'il l'a fait.
+fn failure(page: &Page) -> Option<&str> {
+    match state(page) {
+        Some(TrainingState::Failed { why }) => Some(why),
+        _ => None,
+    }
+}
+
 #[test]
 fn a_training_is_followed_until_its_model_appears() {
     // Il attend un feu vert avant de finir, le temps qu'on lise son progrès.
     let world = world(&format!(
         r#"echo "$@" > "$(dirname "$0")/arguments"
+           echo "Je charge les personnages" >&2
            for step in 100 200 300; do echo "{{\"kind\":\"step\",\"step\":$step,\"loss\":0.5,\"stepsPerSecond\":20}}"; done
            echo '{{"kind":"evaluation","rows":[{ROW}]}}'
            while [ ! -e "$(dirname "$0")/go" ]; do sleep 0.05; done
@@ -34,9 +51,9 @@ fn a_training_is_followed_until_its_model_appears() {
     world.client.send("POST", "/api/detector/training", &ask).done();
     let evaluated = |training: &TrainingStatus| !training.evaluation.is_empty();
     page.until("le modèle est évalué", |page| page.detector.training.as_ref().is_some_and(evaluated));
-    let TrainingStatus { request, step, steps_per_second, loss, evaluation, failure } =
+    let TrainingStatus { request, state, step, steps_per_second, loss, evaluation } =
         page.detector.training.clone().unwrap();
-    assert_eq!((request, step, steps_per_second, failure), (ask.clone(), 300, 20.0, None));
+    assert_eq!((request, state, step, steps_per_second), (ask.clone(), TrainingState::Running, 300, 20.0));
     assert_eq!((loss, evaluation[0].found), (vec![[100.0, 0.5], [200.0, 0.5], [300.0, 0.5]], 0.9));
     let arguments = std::fs::read_to_string(world.scratch.path().join("arguments")).unwrap();
     let models = world.data("models").display().to_string();
@@ -46,6 +63,12 @@ fn a_training_is_followed_until_its_model_appears() {
 
     std::fs::write(world.scratch.path().join("go"), "").unwrap();
     page.until("le modèle apparaît", |page| page.detector.models.len() == 2);
+    page.until("son journal le dit", |page| read(&page.training).contains("« tete-v2 » est prêt"));
+    // Son journal, que lit aussi une page ouverte plus tard, ne répète pas ses progrès et ne va pas dans celui des bots.
+    let late = world.client.page();
+    assert_eq!(late.training, page.training);
+    assert!(late.training.iter().any(|line| line.from == LogSource::Error && line.text == "Je charge les personnages"));
+    assert!(!read(&late.training).contains("stepsPerSecond") && late.journal.is_empty());
     let done = page.detector;
     assert_eq!(done.training, None);
     let model = &done.models[1];
@@ -65,17 +88,70 @@ fn a_training_is_followed_until_its_model_appears() {
     world.client.delete("/api/detector/models/livre-avec-le-jeu").refusal(409);
 }
 
+/// Un vrai cargo et un vrai programme : `--quiet` ne doit pas rendre muettes les minutes qu'il faut pour le compiler.
+#[test]
+fn a_training_compiles_first_and_it_shows() {
+    let scratch = std::sync::Arc::new(tempfile::tempdir().unwrap());
+    let program = scratch.path().join("entraineur");
+    std::fs::create_dir_all(program.join("src")).unwrap();
+    std::fs::write(program.join("Cargo.toml"), "[package]\nname = 'entraineur'\nedition = '2024'\n[workspace]\n")
+        .unwrap();
+    let code = |body: &str| std::fs::write(program.join("src/main.rs"), format!("fn main() {{ {body} }}")).unwrap();
+    code(
+        r#"println!("{{\"kind\":\"step\",\"step\":7,\"loss\":1,\"stepsPerSecond\":2}}"); loop { std::thread::park() }"#,
+    );
+    let manifest = program.join("Cargo.toml");
+    let command = ["cargo", "run", "--quiet", "--manifest-path", manifest.to_str().unwrap(), "--"];
+    let trainer = Trainer { command: command.map(Into::into).into(), obstacle: || None };
+    let world = World::opened(scratch.clone(), LabOptions { trainer, ..options(scratch.path()) });
+    let mut page = world.client.page();
+
+    world.client.send("POST", "/api/detector/training", &request("essai")).done();
+    page.until("il se compile", |page| state(page) == Some(&TrainingState::Building));
+    page.until("ce que dit cargo", |page| read(&page.training).contains("Compiling entraineur"));
+    page.until("il apprend", |page| page.detector.training.as_ref().is_some_and(|training| training.step == 7));
+    assert_eq!(state(&page), Some(&TrainingState::Running));
+    world.client.delete("/api/detector/training").done();
+    page.until("il est arrêté", |page| page.detector.training.is_none());
+
+    code("ceci n'est pas du Rust");
+    world.client.send("POST", "/api/detector/training", &request("essai")).done();
+    page.until("il ne se compile pas", |page| failure(page).is_some());
+    let why = failure(&page).unwrap();
+    assert!(why.contains("ne se compile pas") && why.contains("journal"), "{why}");
+    page.until("pourquoi", |page| read(&page.training).contains("could not compile"));
+}
+
+#[test]
+fn a_machine_that_cannot_train_says_so_beforehand() {
+    // Une carte graphique se prête à une machine virtuelle, puis revient.
+    static TAKEN: AtomicBool = AtomicBool::new(true);
+    let obstacle = || TAKEN.load(Ordering::Relaxed).then(|| "Il faut une carte NVIDIA.".to_owned());
+    let scratch = std::sync::Arc::new(tempfile::tempdir().unwrap());
+    std::fs::write(scratch.path().join("train.sh"), "exec sleep 100").unwrap();
+    let usual = options(scratch.path());
+    let trainer = Trainer { obstacle, ..usual.trainer };
+    let world = World::opened(scratch, LabOptions { trainer, ..usual });
+    let mut page = world.client.page();
+    assert_eq!(page.detector.obstacle.as_deref(), Some("Il faut une carte NVIDIA."));
+    let ask = || world.client.send("POST", "/api/detector/training", &request("essai"));
+    assert_eq!(ask().refusal(409), "Il faut une carte NVIDIA.");
+    TAKEN.store(false, Ordering::Relaxed);
+    page.until("la carte est revenue", |page| page.detector.obstacle.is_none());
+    ask().done();
+}
+
 #[test]
 fn a_failure_says_what_the_training_said() {
     let world = world("echo 'Error: pas de carte graphique' >&2; exit 1");
+    let mut page = world.client.page();
     world.client.send("POST", "/api/detector/training", &request("essai")).done();
-    let training = || world.client.get("/api/detector").json::<DetectorOverview>().training;
-    eventually("l'échec se voit", || training().is_some_and(|status| status.failure.is_some()));
-    let failure = training().unwrap().failure.unwrap();
-    assert!(failure.contains("code 1") && failure.contains("pas de carte graphique"), "{failure}");
+    page.until("l'échec se voit", |page| failure(page).is_some());
+    let why = failure(&page).unwrap();
+    assert!(why.contains("code 1") && why.contains("pas de carte graphique"), "{why}");
     // L'effacer, ou relancer.
     world.client.delete("/api/detector/training").done();
-    assert_eq!(training(), None);
+    assert_eq!(world.client.get("/api/detector").json::<DetectorOverview>().training, None);
     world.client.send("POST", "/api/detector/training", &request("essai")).done();
 }
 

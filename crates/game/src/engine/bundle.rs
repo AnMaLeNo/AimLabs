@@ -1,8 +1,8 @@
 //! Tout le travail d'une image part à la carte graphique en un seul envoi.
 //!
 //! Bevy en ferait deux : son travail, puis un tampon vide, là où il rangerait ses captures d'écran. Avec la découpe du
-//! programme de visée, trois. Un envoi coûte pourtant au processeur, et parfois cher : mesuré sur une RTX 3080 (pilote
-//! 595), un envoi sur 512 le retient 1,7 ms, même vide. Ici, Bevy remet son travail au jeu, qui l'envoie avec le sien.
+//! bot, trois. Un envoi coûte pourtant au processeur, et parfois cher : mesuré sur une RTX 3080 (pilote 595), un envoi
+//! sur 512 le retient 1,7 ms, même vide. Ici, Bevy remet son travail au jeu, qui l'envoie avec le sien.
 
 use bevy::app::App;
 use bevy::ecs::prelude::*;

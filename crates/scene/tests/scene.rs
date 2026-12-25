@@ -38,6 +38,7 @@ fn difference(a: &RgbaImage, b: &RgbaImage) -> f32 {
 #[test]
 #[ignore = "carte graphique"]
 fn the_image_has_the_size_asked_for_and_shows_the_sky_over_the_ground() {
+    let _alone = support::alone();
     let mut camera = Camera::new(Catalog::default(), UVec2::new(320, 180));
     let image = camera.shoot(&Picture::default());
     assert_eq!(image.dimensions(), (320, 180));
@@ -52,6 +53,7 @@ fn the_image_has_the_size_asked_for_and_shows_the_sky_over_the_ground() {
 #[test]
 #[ignore = "carte graphique"]
 fn every_tile_of_the_ground_is_where_a_ray_meets_it() {
+    let _alone = support::alone();
     let size = UVec2::new(1280, 720);
     let mut picture = Picture::default();
     picture.view = View { eye: Vec3::new(3.3, 1.65, -7.1), yaw: 0.7, pitch: -0.45, ..picture.view };
@@ -102,6 +104,7 @@ fn every_tile_of_the_ground_is_where_a_ray_meets_it() {
 #[test]
 #[ignore = "carte graphique"]
 fn a_mannequin_stands_in_while_a_model_loads() {
+    let _alone = support::alone();
     let mut camera = Camera::new(catalog(), UVec2::new(320, 180));
     let empty = camera.shoot(&Picture::default());
     let near = Vec3::new(0.0, 0.0, -3.0);
@@ -126,6 +129,7 @@ fn a_mannequin_stands_in_while_a_model_loads() {
 #[cfg(unix)]
 #[ignore = "carte graphique"]
 fn a_file_put_back_is_read_again() {
+    let _alone = support::alone();
     use std::os::unix::fs::symlink;
     let (models, folder) = (Path::new(support::ASSETS).canonicalize().unwrap(), tempfile::tempdir().unwrap());
     let link = |name: &str| symlink(models.join(name), folder.path().join(name)).unwrap();
@@ -147,6 +151,7 @@ fn a_file_put_back_is_read_again() {
 #[test]
 #[ignore = "carte graphique"]
 fn only_the_last_weapons_in_hand_stay_loaded() {
+    let _alone = support::alone();
     let mut camera = Camera::new(catalog(), UVec2::new(64, 64));
     let holding = |weapon: &str| {
         let hands = Hands { agent: "jett".into(), weapon: weapon.into(), gesture: Gesture::Idle, since: 0.0 };
@@ -165,6 +170,7 @@ fn only_the_last_weapons_in_hand_stay_loaded() {
 #[test]
 #[ignore = "carte graphique"]
 fn a_target_that_is_hit_turns_red_and_falls() {
+    let _alone = support::alone();
     let mut camera = Camera::new(catalog(), UVec2::new(320, 180));
     let mut picture =
         Picture { figures: vec![figure("sage", Vec3::new(0.0, 0.0, -3.0), Pose::Neutral)], ..Picture::default() };
@@ -185,6 +191,7 @@ fn a_target_that_is_hit_turns_red_and_falls() {
 #[test]
 #[ignore = "carte graphique"]
 fn a_shot_flashes_then_leaves_a_mark() {
+    let _alone = support::alone();
     let mut camera = Camera::new(catalog(), UVec2::new(640, 360));
     let hands = Hands { agent: "jett".into(), weapon: "vandal".into(), gesture: Gesture::Idle, since: 0.0 };
     let mut picture = Picture { hands: Some(hands), ..Picture::default() };
@@ -206,6 +213,7 @@ fn a_shot_flashes_then_leaves_a_mark() {
 #[test]
 #[ignore = "carte graphique"]
 fn the_studio_draws_any_part_of_what_the_player_sees() {
+    let _alone = support::alone();
     const SIDE: u32 = 256;
     let size = UVec2::new(2560, 1440);
     let catalog = catalog();
@@ -256,6 +264,7 @@ fn the_studio_draws_any_part_of_what_the_player_sees() {
 #[test]
 #[ignore = "carte graphique"]
 fn who_moves_is_touched_where_he_is_drawn() {
+    let _alone = support::alone();
     const SIDE: u32 = 256;
     let catalog = catalog();
     let agents: Vec<String> = catalog.agents.keys().cloned().collect();

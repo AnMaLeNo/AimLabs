@@ -2,7 +2,7 @@
 //! bras en bleu, le corps en gris. C'est à l'œil qu'on voit une cape prise pour une tête, ou un bras oublié.
 //!
 //! ```sh
-//! cargo run --release -p aimlabs-assets --example sheet -- assets/ka planche.png [jett sage …]
+//! cargo run --release -p aimlabs-assets --example zones -- assets/ka planche.png [jett sage …]
 //! ```
 
 use std::error::Error;

@@ -7,7 +7,8 @@ default-members = ["crates/app"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.93"
+# Celle que demandent les bibliothèques du jeu : `cargo metadata` donne la plus grande.
+rust-version = "1.97.1"
 publish = false
 
 [workspace.dependencies]
@@ -49,8 +50,10 @@ unwrap_used = "warn"
 opt-level = 1
 debug = "line-tables-only"
 
+# Sans leurs informations de débogage : avec Burn, elles feraient près d'un gigaoctet par programme de test.
 [profile.dev.package."*"]
 opt-level = 3
+debug = false
 
 [profile.release]
 lto = "thin"
