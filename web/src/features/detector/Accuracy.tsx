@@ -21,11 +21,11 @@ interface Aspect {
 
 const ASPECTS: readonly Aspect[] = [
   { key: "found", title: "Personnes trouvées", note: "Plus haut, mieux c’est.", unit: "share" },
-  { key: "headError", title: "Erreur sur la tête", note: "En pixels, une fois sur deux. Plus bas, mieux c’est.", unit: "pixels" },
-  { key: "headRecall", title: "Réticule sur la tête, et il le dit", note: "Ce qui manque : des tirs qui ne partent pas.", unit: "share" },
-  { key: "headFalse", title: "Réticule à côté de la tête, et il dit qu’il est dessus", note: "Des balles perdues. Plus bas, mieux c’est.", unit: "share" },
-  { key: "bodyRecall", title: "Réticule sur le corps, et il le dit", note: "Ce qui manque : des tirs qui ne partent pas.", unit: "share" },
-  { key: "bodyFalse", title: "Réticule à côté du corps, et il dit qu’il est dessus", note: "Des balles perdues. Plus bas, mieux c’est.", unit: "share" },
+  { key: "bodyRecall", title: "Dit « sur le corps » à raison", note: "Ce qui manque : des tirs qui ne partent pas.", unit: "share" },
+  { key: "bodyFalse", title: "Dit « sur le corps » à tort", note: "Des balles perdues : plus bas, mieux c’est.", unit: "share" },
+  { key: "headError", title: "Erreur sur la tête, en pixels", note: "La médiane : plus bas, mieux c’est.", unit: "pixels" },
+  { key: "headRecall", title: "Dit « sur la tête » à raison", note: "Ce qui manque : des tirs qui ne partent pas.", unit: "share" },
+  { key: "headFalse", title: "Dit « sur la tête » à tort", note: "Des balles perdues : plus bas, mieux c’est.", unit: "share" },
 ];
 
 /** La justesse des modèles montrés, distance par distance, sur des images qu'ils n'ont jamais vues. */

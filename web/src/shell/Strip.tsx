@@ -8,10 +8,10 @@ import { Button, buttonClass } from "../ui/Button";
 
 /** Sous le ciel, ce qui se passe en ce moment et qui vaut pour toutes les pages : une coupure, une épreuve, un résultat. */
 export function Strip() {
-  const connection = useLive((state) => state.connection);
+  const lost = useLive(({ connection, ready }) => connection === "lost" && ready);
   const running = useLive(({ snapshot }) => snapshot?.bench != null);
   const { pathname } = useLocation();
-  if (connection === "lost") return <Lost />;
+  if (lost) return <Lost />;
   if (running) return pathname === "/epreuves" ? <Nothing /> : <RunningBench />;
   return <Saved />;
 }

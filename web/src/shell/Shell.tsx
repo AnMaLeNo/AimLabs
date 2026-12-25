@@ -3,7 +3,10 @@ import { useEffect, useEffectEvent } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router";
 
 import { useCommand, useLab, useLive, useLiveStore } from "../api/hooks";
+import { RequestError } from "../api/http";
 import { useEscapeListener } from "../ui/escape";
+import { watchLayout } from "../ui/layout";
+import { Locked, Unreachable } from "./Barriers";
 import { BottomBar, TopBar } from "./Bars";
 import { PAGES } from "./pages";
 import { Strip } from "./Strip";
@@ -11,6 +14,9 @@ import { Strip } from "./Strip";
 export function Shell() {
   const { pathname } = useLocation();
   const page = PAGES.findLast(({ path }) => (path === "/" ? pathname === "/" : pathname.startsWith(path)));
+  const unreachable = useLive(({ ready, connection }) => !ready && connection === "lost");
+  const { error } = useLab();
+  const locked = error instanceof RequestError && error.status === 401;
   useEmbedding();
   useKeyboard();
   useFreshLists();
@@ -24,7 +30,7 @@ export function Shell() {
       <TopBar />
       <Strip />
       <main className="min-h-0 overflow-y-auto overscroll-contain bg-page">
-        <Outlet />
+        {locked ? <Locked reason={error.message} /> : unreachable ? <Unreachable /> : <Outlet />}
       </main>
       <BottomBar />
     </div>
@@ -63,6 +69,7 @@ function useKeyboard() {
     window.addEventListener("keydown", listener);
     return () => window.removeEventListener("keydown", listener);
   }, []);
+  useEffect(watchLayout, []);
 }
 
 /** Relit ce qui est gardé quand le direct dit que cela a changé, ou quand le labo revient après une coupure. */

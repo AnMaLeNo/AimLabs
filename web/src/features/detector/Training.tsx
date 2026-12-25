@@ -104,10 +104,14 @@ export function TrainingLive({ training }: { training: TrainingStatus }) {
 const HEIGHT = 190;
 const PLOT = { left: 34, top: 8, bottom: 22 };
 
-/** L'erreur saute d'un pas à l'autre : le trait clair en est la moyenne glissante, c'est elle qui se lit. */
+/** L'erreur saute d'un pas à l'autre : la moyenne de chaque point et de ses voisins, elle, se lit. */
 function smooth(loss: readonly (readonly [number, number])[]): number[] {
-  let running = loss[0]?.[1] ?? 0;
-  return loss.map(([, value], index) => (running += (value - running) * Math.max(0.06, 1 / (index + 1))));
+  const widest = Math.max(1, Math.round(loss.length / 30));
+  return loss.map((_, index) => {
+    const reach = Math.min(widest, index, loss.length - 1 - index);
+    const around = loss.slice(index - reach, index + reach + 1);
+    return around.reduce((sum, [, value]) => sum + value, 0) / around.length;
+  });
 }
 
 function LossCurve({ loss, steps }: { loss: readonly [number, number][]; steps: number }) {

@@ -10,7 +10,10 @@ export interface NumberFieldProps {
   onChange(value: number): void;
   min: number;
   max: number;
+  /** De combien les flèches et les boutons font avancer. */
   step: number;
+  /** Le plus petit écart qu'on peut taper, s'il est plus fin que le pas. */
+  precision?: number;
   unit?: string;
   /** Le nom ne se voit pas : le contexte le dit déjà. */
   hideLabel?: boolean;
@@ -20,12 +23,13 @@ export interface NumberFieldProps {
 }
 
 /** Un nombre : on le tape (virgule ou point), on le pousse aux flèches (Maj : dix fois plus), ou on clique sur − et +. */
-export function NumberField({ label, value, onChange, min, max, step, unit = "", hideLabel = false, disabled = false, onEditing }: NumberFieldProps) {
+export function NumberField({ label, value, onChange, min, max, step, precision = step, unit = "", hideLabel = false, disabled = false, onEditing }: NumberFieldProps) {
   const id = useId();
   const [draft, setDraft] = useState<string | null>(null);
+  const shown = plain(value, 3);
 
   function commit(next: number) {
-    const allowed = clamp(snap(next, step), min, max);
+    const allowed = clamp(snap(next, precision), min, max);
     if (allowed !== value) onChange(allowed);
   }
 
@@ -72,9 +76,9 @@ export function NumberField({ label, value, onChange, min, max, step, unit = "",
             aria-valuenow={value}
             aria-valuemin={min}
             aria-valuemax={max}
-            aria-valuetext={`${plain(value)} ${unit}`.trim()}
+            aria-valuetext={`${shown} ${unit}`.trim()}
             disabled={disabled}
-            value={draft ?? plain(value)}
+            value={draft ?? shown}
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={onKeyDown}
             onFocus={(event) => {
@@ -85,7 +89,7 @@ export function NumberField({ label, value, onChange, min, max, step, unit = "",
               commitDraft();
               onEditing?.(false);
             }}
-            style={{ width: `${Math.max(2, (draft ?? plain(value)).length) + 0.4}ch` }}
+            style={{ width: `${Math.max(2, (draft ?? shown).length) + 0.4}ch` }}
             className="tabular min-w-0 bg-transparent text-right font-[560] outline-none"
           />
           {unit && <span className="tabular text-sm text-ink-3">{unit}</span>}

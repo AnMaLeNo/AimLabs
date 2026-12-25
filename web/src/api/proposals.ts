@@ -16,6 +16,14 @@ export interface ProposedRunSummary {
   seconds?: number;
 }
 
+/**
+ * `GET /?code=<code>` : le labo reconnaît le code affiché par le jeu, laisse un témoin au navigateur et le ramène à `/`.
+ * C'est la forme supposée des adresses de `LabInfo.remote_urls`. Sans témoin, l'API répond 401 et un `Refusal`.
+ */
+export function accessUrl(code: string): string {
+  return `/?code=${encodeURIComponent(code)}`;
+}
+
 export function verticalFov(snapshot: GameSnapshot): number | null {
   return (snapshot as ProposedSnapshot).verticalFov ?? null;
 }

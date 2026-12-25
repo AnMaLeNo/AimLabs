@@ -21,6 +21,8 @@ const SIZES = {
   "390x844": { width: 390, height: 844, phone: true },
 };
 
+const stage = async (page, name) => (await page.getByRole("radio", { name }).click(), page.waitForTimeout(700));
+
 /** Ouvre le premier résultat de la liste qui répond à ces critères. */
 const openRun = (match) => async (page) => {
   const runs = await page.evaluate(() => fetch("/api/runs").then((response) => response.json()));
@@ -38,7 +40,24 @@ const compareRuns = (match, count) => async (page) => {
 };
 
 const CAPTURES = [
-  { name: "partie", path: "/", scenario: "vivant" },
+  { name: "partie", path: "/", scenario: "vivant", whole: true },
+  { name: "partie-dans-le-jeu", path: "/", scenario: "vivant", embedded: true, only: ["1280x720", "2560x1440"] },
+  { name: "partie-arene", path: "/", scenario: "vivant", wait: 1500, before: (page) => stage(page, "Arène") },
+  { name: "partie-vitrine", path: "/", scenario: "vivant", before: (page) => stage(page, "Vitrine") },
+  { name: "partie-carre-vite", path: "/", scenario: "vivant", before: async (page) => (await page.getByRole("radio", { name: "Carré" }).click(), await page.getByRole("spinbutton", { name: "Vitesse" }).fill("9"), await page.keyboard.press("Enter"), page.waitForTimeout(600)) },
+  { name: "partie-loin", path: "/", scenario: "vivant", before: async (page) => (await page.getByRole("spinbutton", { name: "Distance" }).fill("32,5"), await page.keyboard.press("Enter"), page.waitForTimeout(600)) },
+  { name: "partie-choix", path: "/", scenario: "vivant", before: async (page) => (await page.getByRole("button", { name: /Arme en main/ }).click(), page.keyboard.type("v")) },
+  { name: "partie-verite", path: "/", scenario: "verite" },
+  { name: "partie-arretee", path: "/", scenario: "a-l-arret" },
+  { name: "partie-vide", path: "/", scenario: "vide" },
+  { name: "partie-compile", path: "/", scenario: "compile" },
+  { name: "partie-en-panne", path: "/", scenario: "en-panne" },
+  { name: "partie-refus", path: "/", scenario: "refus", before: async (page) => (await page.getByRole("radio", { name: "Cercle" }).click(), page.waitForTimeout(300)) },
+  { name: "partie-sans-jeu", path: "/", scenario: "sans-jeu" },
+  { name: "partie-epreuve", path: "/", scenario: "epreuve" },
+  { name: "coupure", path: "/", scenario: "vivant", before: async (page) => (await page.request.post(`${new URL(page.url()).origin}/api/faux/coupe`), page.waitForTimeout(900)) },
+  { name: "injoignable", path: "/", scenario: "coupe" },
+  { name: "code", path: "/", scenario: "code" },
   { name: "epreuve-traversee", path: "/epreuves", scenario: "vivant", whole: true },
   { name: "epreuve-situations", path: "/epreuves", scenario: "vivant", whole: true, before: (page) => page.getByRole("button", { name: /Situations de partie/ }).click() },
   { name: "epreuve-visee", path: "/epreuves", scenario: "verite", whole: true, before: (page) => page.getByRole("button", { name: /^Visée/ }).click() },
@@ -50,6 +69,9 @@ const CAPTURES = [
   { name: "comportement", path: "/comportement", scenario: "vivant", whole: true },
   { name: "comportement-humain", path: "/comportement", scenario: "vivant", whole: true, before: async (page) => (await page.getByRole("link", { name: /Toi, sans bot/ }).first().click(), page.waitForTimeout(500)) },
   { name: "comportement-vide", path: "/comportement", scenario: "vide" },
+  { name: "reglages", path: "/reglages", scenario: "vivant", whole: true },
+  { name: "reglages-touche", path: "/reglages", scenario: "vivant", before: (page) => page.getByRole("button", { name: /Recharger : changer/ }).click() },
+  { name: "reglages-conflit", path: "/reglages", scenario: "vivant", before: async (page) => (await page.getByRole("button", { name: /Recharger : changer/ }).click(), page.keyboard.press("KeyV")) },
   { name: "detecteur", path: "/detecteur", scenario: "vivant", whole: true },
   { name: "detecteur-entrainement", path: "/detecteur", scenario: "entrainement", whole: true },
   { name: "resultats", path: "/resultats", scenario: "vivant", whole: true },
