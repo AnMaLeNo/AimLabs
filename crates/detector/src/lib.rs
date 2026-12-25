@@ -38,27 +38,43 @@
 //!
 //! Avec l'option de compilation `train`, le module [`train`] apprend un modèle à partir d'images dont on sait tout. C'est
 //! `aimlabs-training` qui les lui donne ; [`Model::named`] trouve les modèles qui en sortent.
+//!
+//! # Lire un modèle sans l'exécuter
+//!
+//! Sans l'option de compilation `engines`, active d'office, il ne reste que [`Model`] et [`Card`] : le jeu montre ainsi les
+//! modèles qu'il livre sans compiler Burn.
 #![cfg_attr(not(feature = "train"), doc = "")]
 #![cfg_attr(not(feature = "train"), doc = "[`train`]: https://doc.rust-lang.org/cargo/reference/features.html")]
+// Sans les moteurs, une partie de ce que le plan sait du réseau ne sert à personne.
+#![cfg_attr(not(feature = "engines"), allow(dead_code))]
 
+#[cfg(feature = "engines")]
 mod decode;
+#[cfg(feature = "engines")]
 mod detector;
+#[cfg(feature = "engines")]
 mod engine;
 mod error;
 mod evaluation;
+#[cfg(feature = "engines")]
 mod maps;
 mod model;
+#[cfg(feature = "engines")]
 mod net;
 mod plan;
+#[cfg(feature = "engines")]
 mod seen;
 #[cfg(feature = "train")]
 pub mod train;
 mod weights;
 
+#[cfg(feature = "engines")]
 pub use detector::Detector;
+#[cfg(feature = "engines")]
 pub use engine::Engine;
 pub use error::Error;
 pub use evaluation::EvaluationRow;
 pub use model::{Card, Model};
 pub use plan::Size;
+#[cfg(feature = "engines")]
 pub use seen::{Center, Head, Person, Rect, Seen, Span};

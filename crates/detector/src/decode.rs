@@ -2,7 +2,7 @@
 //!
 //! Le réseau désigne le repère de chacun par un sommet, et chaque case où il y a quelqu'un vote pour le sien. Il lui arrive de
 //! bien voir quelqu'un sans savoir situer son repère à une case près, comme une épaule qui dépasse d'un mur : aucun sommet
-//! ne sort alors du lot, et ce sont les votes qui font exister cette personne.
+//! ne sort alors du lot, et ce sont ses cases qui font exister cette personne.
 
 use crate::maps::{ANCHOR, AXES, CELL, HEAD, HEADED, Maps, NOBODY, PERSON, PITCH, PLACE, POINTS, VOTE, VOTE_UNIT};
 use crate::seen::{Head, Person, Rect, Seen, probability};
@@ -11,11 +11,8 @@ use crate::seen::{Head, Person, Rect, Seen, probability};
 const CROWD: usize = 32;
 /// Un sommet moins sûr que cela n'est pas retenu : un logarithme de cote, soit une probabilité de 0,2.
 const FAINTEST: f32 = -1.386;
-/// Il faut tant de cases pour faire exister quelqu'un au milieu des autres, et tant de points n'importe où.
-const FEW_CELLS: u32 = 3;
+/// Il faut voir au moins tant de points de quelqu'un pour qu'il existe sans sommet.
 const FEW_POINTS: u32 = 4;
-/// Ce que « compte » de voix quelqu'un qu'un sommet désigne.
-const RECOGNIZED: u32 = u32::MAX;
 
 /// Lit les sorties du réseau, l'une après l'autre, sans rien allouer une fois lancé.
 #[derive(Debug, Default)]
@@ -27,9 +24,14 @@ pub(crate) struct Decoder {
     scores: Vec<f32>,
     /// Les cases où il y a quelqu'un.
     occupied: Vec<bool>,
-    /// Celles dont le vote ne désigne aucun sommet.
-    strays: Vec<Stray>,
+    /// Celles dont le vote ne désigne personne.
+    strays: Vec<Cell>,
+    /// Celles qui viennent de trouver leur propriétaire, et dont il reste à regarder les voisines.
+    ahead: Vec<Cell>,
 }
+
+/// Une case : sa colonne et sa ligne.
+type Cell = [usize; 2];
 
 /// Le repère de quelqu'un.
 #[derive(Debug, Clone, Copy)]
@@ -39,20 +41,13 @@ struct Anchor {
     head: Option<Head>,
     /// À quel point c'est quelqu'un : ce que dit son sommet, ou le plus affirmatif de ses points.
     score: f32,
-    /// Les cases dont les votes l'ont fait exister, ou [`RECOGNIZED`].
-    voters: u32,
+    /// Un sommet le désigne. Sinon, il est au milieu des votes de ses cases, dont voici le compte.
+    is_summit: bool,
+    votes: u32,
     /// Ce qu'on voit de son corps, en points : à gauche, en haut, à droite, en bas. Vide tant qu'aucun point n'est à lui.
     body: [usize; 4],
     /// Combien de points de son bord on a comptés.
     points: u32,
-}
-
-/// Une case, et le point que son vote désigne.
-#[derive(Debug, Clone, Copy)]
-struct Stray {
-    x: usize,
-    y: usize,
-    to: [f32; 2],
 }
 
 impl Decoder {
@@ -62,12 +57,12 @@ impl Decoder {
         self.gather_strays(maps);
         self.people.clear();
         for (number, anchor) in self.anchors.iter().enumerate() {
-            if anchor.voters == RECOGNIZED || anchor.voters > 0 && anchor.points >= FEW_POINTS {
+            if anchor.is_summit || anchor.points >= FEW_POINTS {
                 self.people.push(anchor.person(maps, &self.owners, number as u8));
             }
         }
-        let middle = (maps.grid * CELL) as f32 / 2.0;
-        let away = |person: &Person| (person.anchor[0] - middle).hypot(person.anchor[1] - middle);
+        let reticle = (maps.grid * CELL) as f32 / 2.0;
+        let away = |person: &Person| (person.anchor[0] - reticle).hypot(person.anchor[1] - reticle);
         self.people.sort_unstable_by(|a, b| away(a).total_cmp(&away(b)));
         Seen { people: &self.people, maps, owners: &self.owners }
     }
@@ -75,12 +70,11 @@ impl Decoder {
     /// Les sommets du plan des repères, du plus sûr au moins sûr.
     fn find_anchors(&mut self, maps: Maps) {
         self.anchors.clear();
-        let grid = maps.grid;
         maps.copy(ANCHOR, &mut self.scores);
-        for (y, row) in self.scores.chunks_exact(grid).enumerate() {
+        for (y, row) in self.scores.chunks_exact(maps.grid).enumerate() {
             for (x, score) in row.iter().copied().enumerate() {
-                if score > FAINTEST && is_summit(&self.scores, grid, x, y) {
-                    self.anchors.push(Anchor::read(maps, x, y, score));
+                if score > FAINTEST && is_summit(&self.scores, maps.grid, [x, y]) {
+                    self.anchors.push(Anchor::read(maps, [x, y], score));
                 }
             }
         }
@@ -99,122 +93,153 @@ impl Decoder {
 
     /// Donne chaque case où il y a quelqu'un à la personne dont elle désigne le repère, et mesure les corps.
     fn share_out(&mut self, maps: Maps) {
-        let grid = maps.grid;
         self.owners.clear();
-        self.owners.resize(grid * grid, NOBODY);
+        self.owners.resize(maps.grid * maps.grid, NOBODY);
         self.strays.clear();
         maps.touched(PERSON, &mut self.occupied);
-        for (y, row) in self.occupied.chunks_exact(grid).enumerate() {
-            for x in (0..grid).filter(|x| row[*x]) {
-                let middle = middle_of(x, y);
-                let to = [0, 1].map(|axis| middle[axis] + maps.at(VOTE + axis, x, y) * VOTE_UNIT);
-                match designated(&self.anchors, middle, to) {
+        for (y, row) in self.occupied.chunks_exact(maps.grid).enumerate() {
+            for x in (0..maps.grid).filter(|x| row[*x]) {
+                match designated(&self.anchors, middle_of([x, y]), vote(maps, [x, y])) {
                     Some(number) => {
-                        self.owners[y * grid + x] = number as u8;
-                        self.anchors[number].include(maps, x, y);
+                        self.owners[y * maps.grid + x] = number as u8;
+                        self.anchors[number].include(maps, [x, y]);
                     }
-                    None => self.strays.push(Stray { x, y, to }),
+                    None => self.strays.push([x, y]),
                 }
             }
         }
     }
 
-    /// Réunit les cases restantes dont les votes désignent le même point.
+    /// Les cases égarées qui touchent quelqu'un sont à lui, de proche en proche. Celles qui restent sont quelqu'un d'autre.
     fn gather_strays(&mut self, maps: Maps) {
-        let (grid, summits) = (maps.grid, self.anchors.len());
-        for Stray { x, y, to } in &self.strays {
-            let known = designated(&self.anchors[summits..], middle_of(*x, *y), *to);
-            let number = summits + known.unwrap_or(self.anchors.len() - summits);
-            if number == self.anchors.len() {
-                if number == CROWD {
-                    continue;
-                }
-                self.anchors.push(Anchor::voted());
+        let strays = std::mem::take(&mut self.strays);
+        for cell in strays.iter().copied() {
+            let owner = neighbours(maps.grid, cell).map(|other| self.owners[index(maps.grid, other)]);
+            if let Some(number) = owner.filter(|_| self.is_free(maps.grid, cell)).find(|owner| *owner != NOBODY) {
+                self.spread(maps, cell, number);
             }
-            self.anchors[number].gather(*to);
-            self.owners[y * grid + x] = number as u8;
         }
-        for Stray { x, y, .. } in &self.strays {
-            let Some(own) = self.anchors.get(usize::from(self.owners[y * grid + x])) else { continue };
-            if own.voters < FEW_CELLS {
-                // Une voix ou deux au milieu de quelqu'un d'autre : le réseau s'est trompé de vote, pas de personne.
-                let mut around = neighbours(grid, *x, *y).map(|cell| self.owners[cell]);
-                let sure = |number: &u8| self.anchors.get(usize::from(*number)).is_some_and(|a| a.voters >= FEW_CELLS);
-                if let Some(other) = around.find(sure) {
-                    self.anchors[usize::from(self.owners[y * grid + x])].voters -= 1;
-                    self.owners[y * grid + x] = other;
+        for cell in strays.iter().copied() {
+            if self.is_free(maps.grid, cell) && self.anchors.len() < CROWD {
+                self.anchors.push(Anchor::default());
+                self.spread(maps, cell, self.anchors.len() as u8 - 1);
+            }
+        }
+        self.strays = strays;
+    }
+
+    /// Donne à quelqu'un cette case libre, et de proche en proche toutes celles qui la touchent.
+    fn spread(&mut self, maps: Maps, cell: Cell, number: u8) {
+        self.owners[index(maps.grid, cell)] = number;
+        self.ahead.push(cell);
+        while let Some(cell) = self.ahead.pop() {
+            self.anchors[usize::from(number)].include(maps, cell);
+            for other in neighbours(maps.grid, cell) {
+                if self.is_free(maps.grid, other) {
+                    self.owners[index(maps.grid, other)] = number;
+                    self.ahead.push(other);
                 }
             }
-            self.anchors[usize::from(self.owners[y * grid + x])].include(maps, *x, *y);
         }
+    }
+
+    /// Il y a quelqu'un dans cette case, et on ne sait pas encore qui.
+    fn is_free(&self, grid: usize, cell: Cell) -> bool {
+        self.occupied[index(grid, cell)] && self.owners[index(grid, cell)] == NOBODY
     }
 }
 
 /// Le numéro du repère que désigne une case, d'après son milieu et le point pour lequel elle vote.
-fn designated(anchors: &[Anchor], [from_x, from_y]: [f32; 2], [to_x, to_y]: [f32; 2]) -> Option<usize> {
-    let miss = |anchor: &Anchor| (anchor.x - to_x).hypot(anchor.y - to_y);
-    let (number, anchor) = anchors.iter().enumerate().min_by(|a, b| miss(a.1).total_cmp(&miss(b.1)))?;
+fn designated(anchors: &[Anchor], from: [f32; 2], to: [f32; 2]) -> Option<usize> {
+    let numbered = anchors.iter().enumerate().map(|(number, anchor)| (number, anchor, anchor.away(to)));
+    let (number, anchor, miss) = numbered.min_by(|a, b| a.2.total_cmp(&b.2))?;
     // Un vote est d'autant moins précis qu'il vient de loin ; un vote vraiment à côté parle de quelqu'un d'autre.
-    (miss(anchor) < 8.0 + 0.35 * (anchor.x - from_x).hypot(anchor.y - from_y)).then_some(number)
+    (miss < 8.0 + 0.35 * anchor.away(from)).then_some(number)
+}
+
+/// Le point pour lequel vote une case, en pixels.
+fn vote(maps: Maps, [x, y]: Cell) -> [f32; 2] {
+    let [middle_x, middle_y] = middle_of([x, y]);
+    [middle_x + maps.at(VOTE, x, y) * VOTE_UNIT, middle_y + maps.at(VOTE + 1, x, y) * VOTE_UNIT]
 }
 
 /// Aucune des huit cases voisines n'est plus haute.
-fn is_summit(scores: &[f32], grid: usize, x: usize, y: usize) -> bool {
-    let (cell, score) = (y * grid + x, scores[y * grid + x]);
+fn is_summit(scores: &[f32], grid: usize, cell: Cell) -> bool {
+    let own = index(grid, cell);
     // À égalité, la première des deux l'emporte.
-    neighbours(grid, x, y).all(|other| if other < cell { scores[other] < score } else { scores[other] <= score })
+    neighbours(grid, cell)
+        .map(|other| index(grid, other))
+        .all(|other| if other < own { scores[other] < scores[own] } else { scores[other] <= scores[own] })
+}
+
+fn index(grid: usize, [x, y]: Cell) -> usize {
+    y * grid + x
 }
 
 /// Les cases autour de celle-ci, et elle-même.
-fn neighbours(grid: usize, x: usize, y: usize) -> impl Iterator<Item = usize> {
-    let around = move |at: usize| at.saturating_sub(1)..=(at + 1).min(grid - 1);
-    around(y).flat_map(move |row| around(x).map(move |column| row * grid + column))
+fn neighbours(grid: usize, [x, y]: Cell) -> impl Iterator<Item = Cell> {
+    // Avant la première colonne ou la première ligne, le numéro repart du plus grand : il sort de l'image comme les autres.
+    let around = (0..9).map(move |step| [(x + step % 3).wrapping_sub(1), (y + step / 3).wrapping_sub(1)]);
+    around.filter(move |[x, y]| *x < grid && *y < grid)
 }
 
 /// Le milieu d'une case, en pixels.
-fn middle_of(x: usize, y: usize) -> [f32; 2] {
-    [x, y].map(|at| (at as f32 + 0.5) * CELL as f32)
+fn middle_of([x, y]: Cell) -> [f32; 2] {
+    [(x as f32 + 0.5) * CELL as f32, (y as f32 + 0.5) * CELL as f32]
+}
+
+/// Les points d'une case, en points.
+fn points_of([x, y]: Cell) -> impl Iterator<Item = (usize, usize)> {
+    (0..POINTS * POINTS).map(move |point| (x * POINTS + point % POINTS, y * POINTS + point / POINTS))
+}
+
+impl Default for Anchor {
+    /// Celui de quelqu'un dont on ne sait encore rien.
+    fn default() -> Self {
+        let body = [usize::MAX, usize::MAX, 0, 0];
+        Self { x: 0.0, y: 0.0, head: None, score: FAINTEST, is_summit: false, votes: 0, body, points: 0 }
+    }
 }
 
 impl Anchor {
     /// Celui que désigne le sommet de cette case.
-    fn read(maps: Maps, x: usize, y: usize, score: f32) -> Self {
-        let at = |plane: usize| maps.at(plane, x, y);
-        let [middle_x, middle_y] = middle_of(x, y);
+    fn read(maps: Maps, cell: Cell, score: f32) -> Self {
+        let at = |plane: usize| maps.at(plane, cell[0], cell[1]);
+        let [middle_x, middle_y] = middle_of(cell);
         let (x, y) = (middle_x + at(PLACE), middle_y + at(PLACE + 1));
         let head =
             (at(HEADED) > 0.0).then(|| Head { x, y, half_width: at(AXES).exp(), half_height: at(AXES + 1).exp() });
-        Self { x, y, head, score, voters: RECOGNIZED, ..Self::voted() }
+        Self { x, y, head, score, is_summit: true, ..Self::default() }
     }
 
-    /// Celui que des votes vont situer.
-    fn voted() -> Self {
-        Self { x: 0.0, y: 0.0, head: None, score: FAINTEST, voters: 0, body: [usize::MAX, usize::MAX, 0, 0], points: 0 }
-    }
-
-    /// Compte une voix : il est au milieu de toutes.
-    fn gather(&mut self, [x, y]: [f32; 2]) {
-        self.voters += 1;
-        let share = 1.0 / self.voters as f32;
-        self.x += (x - self.x) * share;
-        self.y += (y - self.y) * share;
+    /// À combien de pixels est ce point.
+    fn away(&self, [x, y]: [f32; 2]) -> f32 {
+        // Pas `hypot`, dix fois plus lent : il y a un calcul par case.
+        ((self.x - x) * (self.x - x) + (self.y - y) * (self.y - y)).sqrt()
     }
 
     fn is_the_same_as(&self, other: &Self) -> bool {
         let reach = self.head.map_or(0.0, |head| head.half_width.min(head.half_height) / 2.0).max(CELL as f32 / 2.0);
-        (self.x - other.x).hypot(self.y - other.y) < reach
+        self.away([other.x, other.y]) < reach
     }
 
-    /// Compte les points d'une case dans son corps.
-    fn include(&mut self, maps: Maps, x: usize, y: usize) {
-        self.score = self.score.max(maps.point(PERSON, x * POINTS + POINTS / 2, y * POINTS + POINTS / 2));
+    /// Ajoute une case à son corps.
+    fn include(&mut self, maps: Maps, cell: Cell) {
+        if !self.is_summit {
+            let [x, y] = vote(maps, cell);
+            self.votes += 1;
+            self.x += (x - self.x) / self.votes as f32;
+            self.y += (y - self.y) / self.votes as f32;
+        }
+        let [x, y] = cell.map(|at| at * POINTS);
+        self.score = self.score.max(maps.point(PERSON, x + POINTS / 2, y + POINTS / 2));
         let [left, top, right, bottom] = self.body;
         let last = POINTS - 1;
         // Une case en plein milieu n'apprend rien de plus.
-        if x * POINTS >= left && x * POINTS + last <= right && y * POINTS >= top && y * POINTS + last <= bottom {
+        if x >= left && x + last <= right && y >= top && y + last <= bottom {
             return;
         }
-        for (x, y) in points_of(x, y) {
+        for (x, y) in points_of(cell) {
             let value = maps.point(PERSON, x, y);
             if value > 0.0 {
                 let [left, top, right, bottom] = self.body;
@@ -226,7 +251,7 @@ impl Anchor {
     }
 
     fn person(&self, maps: Maps, owners: &[u8], number: u8) -> Person {
-        let head = if self.voters == RECOGNIZED { self.head } else { self.head_in(maps, owners, number) };
+        let head = if self.is_summit { self.head } else { self.head_in(maps, owners, number) };
         let anchor = head.map_or_else(|| self.on_body(maps, owners, number), |head| [head.x, head.y]);
         Person { body: self.rect(maps), head, confidence: probability(self.score), anchor, number }
     }
@@ -239,9 +264,9 @@ impl Anchor {
         number: u8,
     ) -> impl Iterator<Item = (usize, usize)> + use<'a> {
         let [left, top, right, bottom] = self.body.map(|edge| edge / POINTS);
-        let cells = (top..=bottom).flat_map(move |y| (left..=right).map(move |x| (x, y)));
-        let own = cells.filter(move |(x, y)| owners[y * maps.grid + x] == number);
-        own.flat_map(|(x, y)| points_of(x, y)).filter(move |(x, y)| maps.point(PERSON, *x, *y) > 0.0)
+        let cells = (top..=bottom).flat_map(move |y| (left..=right).map(move |x| [x, y]));
+        let own = cells.filter(move |cell| owners[index(maps.grid, *cell)] == number);
+        own.flat_map(points_of).filter(move |(x, y)| maps.point(PERSON, *x, *y) > 0.0)
     }
 
     /// Sa tête, d'après les points qui en sont une : la même ellipse que celle que le réseau apprend à donner.
@@ -270,9 +295,8 @@ impl Anchor {
         if maps.point(PERSON, x, y) > 0.0 {
             return [self.x, self.y];
         }
-        let away = |(x, y): &(usize, usize)| ((x * PITCH) as f32 - self.x).hypot((y * PITCH) as f32 - self.y);
-        let nearest = self.surface(maps, owners, number).min_by(|a, b| away(a).total_cmp(&away(b)));
-        nearest.map_or([self.x, self.y], |(x, y)| [x, y].map(|at| (at * PITCH) as f32))
+        let points = self.surface(maps, owners, number).map(|(x, y)| [x, y].map(|at| (at * PITCH) as f32));
+        points.min_by(|a, b| self.away(*a).total_cmp(&self.away(*b))).unwrap_or([self.x, self.y])
     }
 
     fn rect(&self, maps: Maps) -> Rect {
@@ -295,11 +319,6 @@ impl Anchor {
         let (x, y) = (before(left), before(top));
         Rect { x, y, width: after(right) - x, height: after(bottom) - y }
     }
-}
-
-/// Les points d'une case, en points.
-fn points_of(x: usize, y: usize) -> impl Iterator<Item = (usize, usize)> {
-    (0..POINTS * POINTS).map(move |point| (x * POINTS + point % POINTS, y * POINTS + point / POINTS))
 }
 
 #[cfg(test)]
@@ -358,7 +377,7 @@ mod tests {
                         self.set(PERSON + point, cell_x, cell_y, value);
                         self.set(HEAD + point, cell_x, cell_y, if on_head { SURE } else { -SURE });
                         if value > 0.0 {
-                            let [middle_x, middle_y] = middle_of(cell_x, cell_y);
+                            let [middle_x, middle_y] = middle_of([cell_x, cell_y]);
                             self.set(VOTE, cell_x, cell_y, (aim_x - middle_x) / VOTE_UNIT);
                             self.set(VOTE + 1, cell_x, cell_y, (aim_y - middle_y) / VOTE_UNIT);
                         }
@@ -366,7 +385,7 @@ mod tests {
                 }
             }
             let (x, y) = ((aim_x / CELL as f32) as usize, (aim_y / CELL as f32) as usize);
-            let [middle_x, middle_y] = middle_of(x, y);
+            let [middle_x, middle_y] = middle_of([x, y]);
             self.set(ANCHOR, x, y, 3.0);
             self.set(PLACE, x, y, aim_x - middle_x);
             self.set(PLACE + 1, x, y, aim_y - middle_y);
@@ -473,7 +492,7 @@ mod tests {
         let mut drawn = Cardboard::new(&[([4.0, 4.0, 60.0, 63.0], Some([32.0, 24.0, 14.0, 18.0]))]);
         // Deux cases plus loin, un autre sommet désigne le même point.
         let (x, y) = (10, 6);
-        let [middle_x, middle_y] = middle_of(x, y);
+        let [middle_x, middle_y] = middle_of([x, y]);
         for (plane, value) in [(ANCHOR, 2.0), (PLACE, 33.0 - middle_x), (PLACE + 1, 25.0 - middle_y), (HEADED, SURE)] {
             drawn.set(plane, x, y, value);
         }
@@ -508,12 +527,15 @@ mod tests {
     }
 
     #[test]
-    fn a_stray_vote_does_not_make_someone() {
+    fn stray_votes_in_the_middle_of_someone_do_not_make_someone_else() {
         let mut drawn = Cardboard::new(&[([20.0, 14.0, 44.0, 62.0], Some([32.0, 18.0, 3.0, 4.0]))]);
-        drawn.set(VOTE, 7, 10, 3.0);
+        for (x, y) in [(6, 12), (7, 12), (8, 12), (7, 13), (8, 13), (8, 14)] {
+            drawn.set(VOTE, x, y, 3.0);
+        }
         let seen = drawn.seen();
         let [person] = seen.people else { panic!("{:?}", seen.people) };
-        assert_eq!(seen.owners[10 * GRID + 7], person.number, "la case reste à celui qui l'entoure");
+        assert_eq!(seen.owners[13 * GRID + 7], person.number, "la case reste à celui qui l'entoure");
+        assert_close(person.body.height, 48.0, 1.0);
     }
 
     #[test]

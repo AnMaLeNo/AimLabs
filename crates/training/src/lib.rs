@@ -32,6 +32,8 @@ use aimlabs_lab::{ModelHeader, TrainingProgress, api};
 pub use scenes::Place;
 pub use workshop::Workshop;
 
+/// Combien de lots ont appris les modèles livrés avec le jeu.
+pub const STEPS: u32 = 25_000;
 /// Images par lot.
 const BATCH: usize = 64;
 /// Le pas d'apprentissage à son plus haut : en partant de zéro, ou d'un modèle qui sait déjà.
@@ -82,7 +84,7 @@ impl Options {
     /// De zéro, le petit réseau, aussi longtemps que les modèles livrés avec le jeu.
     pub fn new(name: impl Into<String>, models: impl Into<PathBuf>, assets: impl Into<PathBuf>) -> Self {
         let (name, models, assets) = (name.into(), models.into(), assets.into());
-        Self { name, steps: 25_000, from: None, size: Size::Small, models, assets }
+        Self { name, steps: STEPS, from: None, size: Size::Small, models, assets }
     }
 }
 

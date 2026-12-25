@@ -6,7 +6,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::maps;
+/// Combien de nombres le réseau dit de chaque case. Le module `maps` les nomme.
+pub(crate) const PLANES: usize = 40;
 
 /// Le côté de l'image doit en être un multiple : l'encodeur la réduit cinq fois de moitié.
 pub(crate) const COARSEST: usize = 32;
@@ -102,7 +103,7 @@ impl Plan {
             deepest = Some((value, width));
         }
         value = plan.convolve(value, channels[1], last, 3, 1);
-        plan.convolve(value, last, maps::PLANES, 1, 1);
+        plan.convolve(value, last, PLANES, 1, 1);
         if let Some(layer) = plan.layers.last_mut() {
             layer.activated = false;
         }
