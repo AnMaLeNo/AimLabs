@@ -26,7 +26,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// Change dès qu'un message change de forme : le jeu refuse un programme qui en parle une autre.
-pub const PROTOCOL: u32 = 2;
+pub const PROTOCOL: u32 = 3;
 pub const DEFAULT_PORT: u16 = 7777;
 
 /// Celui qui s'est tu si longtemps n'est plus là : l'autre coupe.
@@ -261,8 +261,6 @@ pub struct Welcome {
 pub enum Goodbye {
     /// Le jeu se ferme : attendre qu'il revienne.
     Closing,
-    /// La personne qui joue lui demande de s'arrêter.
-    Stop,
     /// Il n'est pas accepté, et recommencer n'y changerait rien.
     Refused { reason: String },
 }
@@ -279,6 +277,8 @@ pub struct FrameHeader {
     pub pixels: PixelFormat,
     /// L'assistance est armée : sinon, les commandes du programme sont ignorées.
     pub armed: bool,
+    /// L'arme tirerait : elle n'est ni en train de se réarmer, ni de se recharger.
+    pub ready: bool,
     /// Focale de l'image livrée, en pixels : un point à `x` pixels du centre est à `atan(x / focal)` de l'axe.
     pub focal: f32,
     /// Orientation de la vue, en degrés (gauche et haut positifs).
@@ -310,6 +310,7 @@ impl FrameHeader {
         bytes[18..20].copy_from_slice(&self.height.to_le_bytes());
         bytes[20] = self.pixels as u8;
         bytes[21] = u8::from(self.armed);
+        bytes[22] = u8::from(self.ready);
         bytes[24..28].copy_from_slice(&self.focal.to_le_bytes());
         bytes[28..32].copy_from_slice(&self.yaw.to_le_bytes());
         bytes[32..36].copy_from_slice(&self.pitch.to_le_bytes());
@@ -330,6 +331,7 @@ impl FrameHeader {
                 other => return Err(invalid(format!("format d'image inconnu : {other}"))),
             },
             armed: bytes[21] != 0,
+            ready: bytes[22] != 0,
             focal: f32::from_le_bytes(array(bytes, 24)),
             yaw: f32::from_le_bytes(array(bytes, 28)),
             pitch: f32::from_le_bytes(array(bytes, 32)),
@@ -528,7 +530,8 @@ mod tests {
             width: 384,
             height: 256,
             pixels: PixelFormat::QoiStrips,
-            armed: true,
+            armed: false,
+            ready: true,
             focal: 938.3,
             yaw: -12.5,
             pitch: 3.25,

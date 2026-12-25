@@ -361,6 +361,11 @@ impl Sim {
         }
     }
 
+    /// L'arme tirerait : elle n'est ni en train de se réarmer, ni de se recharger.
+    pub fn weapon_is_ready(&self) -> bool {
+        self.world.gun.ready(self.world.now)
+    }
+
     /// Combien de commandes le programme connecté a envoyées, et combien n'ont rien fait.
     pub fn commands(&self) -> CommandCount {
         self.commands

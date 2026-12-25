@@ -16,7 +16,7 @@ Les deux derniers voient avec le détecteur du dépôt. Leur décision tient dan
 
 **Avec un réseau de neurones**, inspire-toi de `viseur/`. Le crate `aimlabs-tracking` fait ce que ces programmes ont en commun :
 
-* `Eye` regarde une image avec le détecteur et le modèle choisi dans l'interface ;
+* `Eye` regarde une image avec le détecteur et le modèle choisi dans l'interface. Si ce modèle ne s'ouvre pas, il garde celui d'avant et le dit dans le journal ;
 * `People` reconnaît les gens d'une image à l'autre. Pour chacun, `zone(part, time)` dit où sera sa tête ou son corps à cet instant, et `zone.miss(aim)` à combien du milieu on passe en regardant là ;
 * `Path` mesure une trajectoire, celle de la main du joueur par exemple ;
 * `rehearsal` joue une épreuve entière en temps simulé, avec les retards d'un vrai programme et un œil calculé. C'est de loin la façon la plus rapide de mettre au point une décision : `cargo test --release -p tireur -- --ignored --nocapture` donne en quelques secondes ce que vaut un changement, sans carte graphique.
@@ -33,12 +33,12 @@ fn main() -> Result<()> {
         .sees(Vision::square(384))                        // 384 pixels de côté, autour du réticule
         .connect()?;                                      // attend le jeu s'il n'est pas lancé
 
-    while let Some(frame) = game.next_frame()? {          // la plus récente ; les autres sont sautées
+    loop {
+        let frame = game.next_frame()?;                   // la plus récente ; les autres sont sautées
         if let Some([x, y]) = find(&frame, game.slider("margin")) {
             game.aim_at(&frame, x, y)?;
         }
     }
-    Ok(())
 }
 ```
 
@@ -49,8 +49,9 @@ Tout le reste est dans la documentation du pont : `cargo doc -p aimlabs-bridge -
 * **`game.fire_at(&frame, 0.0062)`** tire 6,2 ms après l'instant de l'image. Le jeu exécute à cet instant exact : ni le réseau ni le système ne font plus rater un tir bien calculé.
 * **`game.draw(&frame, …)`** montre ce que le programme voit, par-dessus le jeu et dans l'interface ; `game.log(…)` écrit dans son journal.
 * **Une image peut être plus petite que demandé** : écran trop petit, ou finesse limitée par les règles. Lis toujours `width()` et `height()`.
-* **Un réseau de neurones qui tourne sur la carte graphique du jeu** attend derrière chaque image qu'elle dessine. Dis combien d'images tu regardes par seconde, avec le `max_rate` de `Vision` : le jeu n'en dessinera pas davantage. `Eye::paced` le fait pour toi, d'après la durée d'un regard.
-* **Armer n'est pas ton affaire.** Le jeu ignore les commandes tant que l'assistance n'est pas armée ; `frame.armed()` le dit.
+* **Un réseau de neurones qui tourne sur la carte graphique du jeu** attend derrière chaque image qu'elle dessine. Dis combien d'images tu regardes par seconde, avec le `max_rate` de `Vision` : le jeu n'en dessinera pas davantage. `Eye::follow` le fait pour toi, d'après la durée d'un regard.
+* **Armer n'est pas ton affaire.** Le jeu ignore les commandes tant que l'assistance n'est pas armée ; `frame.armed()` le dit. Il ignore aussi un tir pendant que l'arme se réarme ou se recharge ; `frame.ready()` dit qu'elle est prête.
+* **Le jeu peut être relancé pendant que ton bot tourne** : il se reconnecte seul, et `time()` repart de zéro. Oublie alors ce que tu suivais.
 * Pour essayer une détection sans jeu, `Frame::new` fabrique une image à partir de pixels : regarde les tests de `debutant/`.
 
 `bot.toml` dit au labo ce qu'il doit montrer et lancer, depuis la racine du dépôt :
@@ -72,6 +73,8 @@ cargo run --release -p debutant -- --help                # ses options, et ce qu
 ```
 
 Sans `--game`, le bot regarde la variable `AIMLABS_GAME`, puis cette machine. Il attend le jeu s'il n'est pas lancé et se reconnecte s'il redémarre.
+
+**Où ?** Avec `tireur`, de l'instant que montre une image à la décision reçue par le jeu, il se passe 1,5 ms quand les deux sont sur la même machine, un MacBook Air M5 ou un PC avec une RTX 3080, et 1,7 ms quand le jeu est sur ce PC et lui sur ce Mac. C'est pourtant là qu'il touche les cibles les plus rapides : la carte du PC est toute au jeu, qui montre 3 600 images par seconde au lieu de 700.
 
 **D'une autre machine**, avec le dépôt et Rust sur celle-ci :
 
@@ -104,7 +107,7 @@ def read(count):
     return bytes(data)
 
 send(1, json.dumps({                                              # Hello
-    "protocol": 2, "name": "Python", "version": "1", "host": socket.gethostname(), "params": [],
+    "protocol": 3, "name": "Python", "version": "1", "host": socket.gethostname(), "params": [],
     "vision": {"region": [64, 64], "image": [0, 0], "encoding": "raw", "maxRate": 0},
 }).encode())
 
@@ -112,7 +115,7 @@ while True:
     kind, length = struct.unpack("<II", read(8))
     body = read(length)
     if kind == 17:                                                # Frame
-        frame, time_us, width, height, _, armed, focal, yaw, pitch, truth, size = struct.unpack_from("<QQHHBB2xfffII", body)
+        frame, time_us, width, height, _, armed, ready, focal, yaw, pitch, truth, size = struct.unpack_from("<QQHHBBBxfffII", body)
         send(3, struct.pack("<Q", frame))                         # Received : le jeu peut envoyer la suivante
         pixels = body[64 + truth:]
         center = 3 * (height // 2 * width + width // 2)

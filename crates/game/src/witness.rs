@@ -246,7 +246,7 @@ mod tests {
         let address = server.address().to_string();
         let bot = std::thread::spawn(move || {
             let mut game = Bot::new("Témoin").sees(vision).game(&address).connect().unwrap();
-            let frame = game.next_frame().unwrap().unwrap();
+            let frame = game.next_frame().unwrap();
             frame.pixels().to_vec()
         });
         let cutting = loop {
@@ -263,6 +263,7 @@ mod tests {
             yaw: 0.0,
             pitch: 0.0,
             armed: false,
+            ready: false,
             truth: None,
         };
         engine.wait_for_room().unwrap();

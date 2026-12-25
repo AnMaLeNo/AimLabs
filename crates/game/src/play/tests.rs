@@ -56,19 +56,14 @@ impl Home {
     }
 }
 
-/// Un bot qui ne fait que regarder, avec un interrupteur et un curseur. Dit chaque valeur que prend l'interrupteur.
+/// Un bot qui ne fait que regarder, avec un interrupteur et un curseur. Dit à chaque image où est l'interrupteur, et s'en va
+/// quand plus personne ne l'écoute.
 fn watcher(play: &Play) -> Receiver<bool> {
     let address = play.desk.bot_address();
     let (says, said) = channel();
     std::thread::spawn(move || {
         let mut game = connected(&address);
-        let mut last = None;
-        while let Ok(Some(_)) = game.next_frame() {
-            if last.replace(game.toggle("fire")) != Some(game.toggle("fire")) && says.send(game.toggle("fire")).is_err()
-            {
-                return;
-            }
-        }
+        while game.next_frame().is_ok() && says.send(game.toggle("fire")).is_ok() {}
     });
     said
 }
@@ -294,7 +289,7 @@ fn a_bot_receives_its_settings_and_its_key_changes_them() {
     assert!(play.obey(GameCommand::SetBotParam { id: "autre".into(), value: ParamValue::Toggle(true) }).is_err());
 
     // Il part et revient : ses réglages l'attendaient.
-    play.server.dismiss();
+    drop(fire);
     until(&mut play, |play| play.bot.is_none());
     let fire = watcher(&play);
     until(&mut play, |_| fire.try_recv() == Ok(true));
@@ -349,7 +344,6 @@ fn a_bot_that_leaves_ends_its_bench_and_the_result_says_so() {
             })
         });
         drop(bot);
-        play.server.dismiss();
         until(&mut play, |play| play.ending.is_some());
         assert_eq!(seen(&mut play).stopped.unwrap().why, gone);
         match play.take_ending().unwrap() {

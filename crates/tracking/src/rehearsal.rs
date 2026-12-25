@@ -43,6 +43,9 @@ pub struct Look {
     pub people: Vec<Sighting>,
     /// Ce qui est sous le réticule.
     pub center: Option<Zone>,
+    pub armed: bool,
+    /// L'arme est prête à tirer.
+    pub ready: bool,
 }
 
 /// Joue l'épreuve jusqu'au bout. `think` reçoit chaque image et rend les décisions du programme.
@@ -99,6 +102,8 @@ pub fn rehearse(
             view: eye.view,
             people: people.collect(),
             center: report.on_target.map(|(_, zone)| zone),
+            armed: sim.armed(),
+            ready: sim.weapon_is_ready(),
         };
         let at = now + conditions.latency;
         on_the_way.extend(think(&look).into_iter().map(|command| TimedCommand { at, command }));

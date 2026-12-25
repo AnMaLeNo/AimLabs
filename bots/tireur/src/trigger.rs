@@ -53,6 +53,10 @@ pub struct Look<'a> {
     pub people: &'a [Sighting],
     /// La probabilité que la zone voulue soit sous le réticule.
     pub center: f32,
+    /// Le jeu écoute : sinon, il oublie ce qu'on lui demande.
+    pub armed: bool,
+    /// L'arme est prête à tirer.
+    pub ready: bool,
     /// Secondes de `time` à l'instant où le jeu recevra ce qu'on décide maintenant.
     pub latency: f64,
 }
@@ -82,6 +86,10 @@ impl Trigger {
     pub fn look(&mut self, look: &Look<'_>, tuning: Tuning) -> Decision {
         self.follow_hand(look.time, look.view.aim);
         self.people.see(look.time, &look.view, look.people);
+        if !look.armed {
+            (self.planned, self.served) = (None, None);
+            return Decision::Keep;
+        }
 
         if let Some(fired) = self.planned.take_if(|plan| plan.at <= look.time) {
             self.served = Some(fired.who);
@@ -91,13 +99,14 @@ impl Trigger {
             let [right, up] = body.top.turn_to(look.view.aim);
             (right / body.half[0]).abs().max((up / body.half[1]).abs()) < AWAY
         };
-        self.served = self.served.filter(|who| self.people.seen().any(|person| person.id == *who && near(person)));
+        // Une image qui ne le montre pas ne veut pas dire que le réticule l'a quitté : le détecteur a pu le manquer.
+        self.served = self.served.filter(|who| self.people.known().any(|person| person.id == *who && near(person)));
 
         let soonest = look.time + look.latency;
         if self.planned.is_some_and(|plan| plan.at <= soonest) {
             return Decision::Keep; // trop tard pour changer d'avis
         }
-        let plan = self.plan(soonest, look, tuning);
+        let plan = if look.ready { self.plan(soonest, look, tuning) } else { None };
         let changed = plan.is_some() || self.planned.is_some();
         self.planned = plan;
         match plan {

@@ -15,7 +15,8 @@ const SCREEN: [u32; 2] = [1920, 1080];
 /// Il connaît la place des têtes : il vise la première, et tire quand le jeu dit qu'il est dessus.
 fn cheat(address: &str) -> Result<(), Error> {
     let mut game = Bot::new("Tricheur").game(address).sees(Vision::square(640)).connect()?;
-    while let Some(frame) = game.next_frame()? {
+    loop {
+        let frame = game.next_frame()?;
         let Some(target) = frame.truth().and_then(|truth| truth.targets.first()) else { continue };
         let [x, y, width, height] = target.head;
         game.aim_at(&frame, x + width / 2.0, y + height / 2.0)?;
@@ -23,7 +24,6 @@ fn cheat(address: &str) -> Result<(), Error> {
             game.fire()?;
         }
     }
-    Ok(())
 }
 
 #[test]
@@ -36,12 +36,12 @@ fn a_program_that_knows_everything_hits_heads() {
     let server = Server::open(0, false, clock).unwrap();
     server.set_rules(rules);
     let address = server.address().to_string();
-    let bot = thread::spawn(move || cheat(&address));
+    thread::spawn(move || cheat(&address));
 
     while sim.stats().headshots == 0 {
         let now = clock();
         assert!(now < 20.0, "{:?}, {:?}, vue {:?}", sim.stats(), sim.commands(), sim.view());
-        sim.bot_connected(server.bot_name().as_deref());
+        sim.bot_connected(server.status().map(|status| status.name).as_deref());
         let commands = server.take_commands();
         let step = Step {
             now,
@@ -61,6 +61,7 @@ fn a_program_that_knows_everything_hits_heads() {
                 yaw: sim.view().yaw.to_degrees(),
                 pitch: sim.view().pitch.to_degrees(),
                 armed: sim.armed(),
+                ready: sim.weapon_is_ready(),
                 truth: Some(sim.truth(view.image)),
             };
             server.show(picture, |_| {});
@@ -74,6 +75,4 @@ fn a_program_that_knows_everything_hits_heads() {
     }
     let status = server.status().unwrap();
     assert!(status.latency.is_some_and(|latency| latency.total < 100.0), "{status:?}");
-    server.dismiss();
-    bot.join().unwrap().unwrap();
 }

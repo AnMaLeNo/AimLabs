@@ -66,7 +66,7 @@ impl Link {
                 Err(error) if error.kind() == io::ErrorKind::InvalidData => {
                     return Err(Error::NotTheGame(address.into()));
                 }
-                Ok(Err(Goodbye::Closing | Goodbye::Stop)) => "il est en train de se fermer".into(),
+                Ok(Err(Goodbye::Closing)) => "il est en train de se fermer".into(),
                 Err(error) => explain(&error),
             };
             if told.as_ref() != Some(&reason) {

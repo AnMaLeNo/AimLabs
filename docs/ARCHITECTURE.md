@@ -100,7 +100,8 @@ let mut game = Bot::new("Tireur").version(env!("CARGO_PKG_VERSION"))
     .sees(Vision::square(384))
     .connect()?;                                      // AIMLABS_GAME, ou --game hôte:port, ou cette machine
 
-while let Some(frame) = game.next_frame()? {          // la plus récente ; celles qu'on n'a pas eu le temps de voir sont sautées
+loop {
+    let frame = game.next_frame()?;                   // la plus récente ; celles qu'on n'a pas eu le temps de voir sont sautées
     if frame.on_target() { game.fire()?; }
 }
 ```

@@ -13,12 +13,12 @@
 //!         .key("KeyV")
 //!         .sees(Vision::square(256))
 //!         .connect()?;
-//!     while let Some(frame) = game.next_frame()? {
+//!     loop {
+//!         let frame = game.next_frame()?;
 //!         if frame.on_target() && game.toggle("fire") {
 //!             game.fire()?;
 //!         }
 //!     }
-//!     Ok(())
 //! }
 //! ```
 

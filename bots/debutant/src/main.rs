@@ -32,7 +32,8 @@ fn main() -> Result<()> {
         .connect()?;
 
     // Une image, une décision. `next_frame` donne toujours la plus récente.
-    while let Some(frame) = game.next_frame()? {
+    loop {
+        let frame = game.next_frame()?;
         let heads = find_heads(&frame, game.slider("contrast") as u8);
         let reticle = frame.center();
         if let Some(head) = heads.iter().min_by(|a, b| a.distance(reticle).total_cmp(&b.distance(reticle))) {
@@ -50,7 +51,6 @@ fn main() -> Result<()> {
         // Montrer ce qu'on voit est la façon la plus rapide de comprendre pourquoi on rate.
         game.draw(&frame, heads.iter().map(Head::outline))?;
     }
-    Ok(())
 }
 
 /// Une tête, en pixels de l'image.
