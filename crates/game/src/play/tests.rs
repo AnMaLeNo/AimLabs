@@ -413,6 +413,16 @@ fn the_interface_knows_where_the_player_stands() {
 }
 
 #[test]
+fn the_interface_knows_what_the_keys_say() {
+    let home = Home::new();
+    let mut play = home.play(1.0);
+    assert!(seen(&mut play).keyboard.is_empty(), "rien ne se devine");
+    let french = BTreeMap::from([("KeyW".to_owned(), "z".to_owned()), ("Semicolon".to_owned(), "m".to_owned())]);
+    play.set_keyboard(french.clone());
+    assert_eq!(seen(&mut play).keyboard, french);
+}
+
+#[test]
 fn the_bot_gets_the_middle_of_the_screen_as_fine_as_the_rules_say() {
     let home = Home::new();
     let mut play = home.play(1.0);

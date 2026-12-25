@@ -1,5 +1,6 @@
 //! Le jeu dans une fenêtre : ce qu'elle reçoit, et qui tient la souris.
 
+mod keyboard;
 #[cfg(target_os = "macos")]
 mod mac;
 mod page;
@@ -26,6 +27,7 @@ use crate::engine::{Engine, Graphics};
 use crate::pace::Pace;
 use crate::play::{Opening, Play, button_name, key_name};
 use crate::{GameError, GameOptions, Watch, next_image};
+use keyboard::Keyboard;
 use page::Page;
 
 const SIZE: LogicalSize<f64> = LogicalSize::new(1280.0, 720.0);
@@ -53,6 +55,7 @@ struct Shell<'lab> {
 /// est posé dessus.
 struct Table<'lab> {
     page: Page,
+    keyboard: Keyboard,
     #[cfg(target_os = "macos")]
     natives: mac::Natives,
     play: Play<'lab>,
@@ -195,6 +198,7 @@ impl<'lab> Table<'lab> {
             pace: Pace::default(),
             place,
             page: Page::new(interface, lab.data_dir()),
+            keyboard: Keyboard::default(),
             #[cfg(target_os = "macos")]
             natives: mac::Natives::watch(),
             focused: window.has_focus(),
@@ -252,7 +256,11 @@ impl<'lab> Table<'lab> {
                 }
             }
             WindowEvent::KeyboardInput { event, .. } if !event.repeat => {
-                let Some(key) = key_name(event.physical_key) else { return };
+                self.keyboard.hear(&event);
+                let key = event.physical_key;
+                #[cfg(target_os = "macos")]
+                let key = self.natives.placed(key);
+                let Some(key) = key_name(key) else { return };
                 match event.state {
                     ElementState::Pressed => self.play.press_key(&key),
                     ElementState::Released => self.play.hands.release(&key),
@@ -272,6 +280,9 @@ impl<'lab> Table<'lab> {
     fn frame(&mut self) -> Result<(), GameError> {
         #[cfg(target_os = "macos")]
         self.hear_natives();
+        if let Some(printed) = self.keyboard.news() {
+            self.play.set_keyboard(printed);
+        }
         self.follow_play();
         if let Some(drawn) = next_image(&mut self.play, &mut self.engine)? {
             let card = if self.play.is_playing() { None } else { self.page.card() };
