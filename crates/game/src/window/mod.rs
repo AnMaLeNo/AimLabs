@@ -19,8 +19,9 @@ use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId};
 use crate::clock::Clock;
 use crate::display::Display;
 use crate::engine::{Engine, Graphics};
+use crate::pace::Pace;
 use crate::play::{ESCAPE, Opening, Play, button_name, key_name};
-use crate::{GameError, GameOptions, Watch};
+use crate::{GameError, GameOptions, Watch, next_image};
 use page::Page;
 
 const SIZE: LogicalSize<f64> = LogicalSize::new(1280.0, 720.0);
@@ -49,6 +50,7 @@ struct Table<'lab> {
     play: Play<'lab>,
     engine: Engine,
     display: Display,
+    pace: Pace,
     page: Page,
     /// L'épreuve demandée au lancement : le jeu se ferme quand elle est finie.
     sitting: bool,
@@ -116,7 +118,7 @@ impl Shell<'_> {
 
 impl<'lab> Table<'lab> {
     fn open(lab: &'lab Lab, options: GameOptions, events: &ActiveEventLoop) -> Result<Self, GameError> {
-        let GameOptions { settings, roster, bot_port, trial, interface, watch, .. } = options;
+        let GameOptions { settings, catalog, bot_port, trial, interface, watch, .. } = options;
         let shape =
             Window::default_attributes().with_title("AimLabs").with_inner_size(SIZE).with_min_inner_size(SMALLEST);
         let display = settings.display.clone();
@@ -126,15 +128,16 @@ impl<'lab> Table<'lab> {
         let (graphics, surface) = Graphics::open(Some(&window))?;
         let surface = surface.ok_or_else(|| GameError::Graphics("elle n'a pas d'écran".into()))?;
         let clock = Clock::start();
-        let mut play = Play::open(lab, clock, Opening { roster, settings, bot_port, gpu: graphics.name() })?;
+        let mut play = Play::open(lab, clock, Opening { catalog: &catalog, settings, bot_port, gpu: graphics.name() })?;
         let (size, density) = (size_of(&window), window.scale_factor() as f32);
         let display_ = Display::new(&graphics, surface, size, density, display.vsync)?;
-        let engine = Engine::new(graphics, play.server(), clock, size)?;
+        let engine = Engine::new(graphics, catalog, play.server(), clock, size)?;
         let sitting = trial.is_some();
         if let Some(trial) = trial {
             play.sit(trial)?;
         }
         Ok(Self {
+            pace: Pace::default(),
             page: Page::new(interface),
             #[cfg(target_os = "macos")]
             natives: mac::Natives::watch(),
@@ -160,6 +163,8 @@ impl<'lab> Table<'lab> {
                     self.engine.resize(size.into());
                     self.display.resize(size.into(), self.window.scale_factor() as f32);
                     self.page.follow(&self.window);
+                    // La souris arrêtée au milieu de l'ancienne fenêtre est peut-être hors de la nouvelle.
+                    self.capture(false);
                 }
             }
             WindowEvent::Focused(focused) => {
@@ -195,17 +200,21 @@ impl<'lab> Table<'lab> {
         #[cfg(target_os = "macos")]
         self.hear_natives();
         self.follow_play();
-        let shown = self.play.step(self.engine.screen.size());
-        let sent = self.engine.draw(shown);
-        let card = if self.play.is_playing() { None } else { self.page.card() };
-        self.display.show(&self.engine.graphics, &self.engine.screen, || self.play.hud(card));
-        self.engine.await_image(sent);
+        if let Some(drawn) = next_image(&mut self.play, &mut self.engine) {
+            let card = if self.play.is_playing() { None } else { self.page.card() };
+            self.display.show(&self.engine.graphics, &drawn.screen, || self.play.hud(card));
+            self.engine.await_image(drawn);
+        }
         let finished = self.engine.take_finished();
         if let Some(watch) = &mut self.watch {
             self.watched_enough |= finished.into_iter().any(|times| watch(times).is_break());
         }
-        // À la fin plutôt qu'au début : les entrées arrivées pendant cette attente comptent pour l'image suivante.
-        self.engine.wait_for_room()
+        // À la fin plutôt qu'au début : les entrées arrivées pendant ces attentes comptent pour l'image suivante. Et après
+        // avoir remis la sienne au programme de visée, qui n'attend jamais l'écran.
+        self.engine.wait_for_room()?;
+        self.display.wait_for_turn();
+        self.pace.wait(self.play.display().max_fps);
+        Ok(())
     }
 
     /// Met la fenêtre, la souris et l'interface dans l'état que veut la partie.

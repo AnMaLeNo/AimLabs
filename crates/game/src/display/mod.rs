@@ -8,7 +8,7 @@
 mod painter;
 
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread;
 use std::time::Duration;
 
@@ -25,6 +25,19 @@ pub use painter::Painter;
 
 /// Pause avant de redemander une image à une fenêtre que rien ne montre.
 const HIDDEN_PAUSE: Duration = Duration::from_millis(50);
+/// Synchronisé, le jeu n'attend pas l'écran plus longtemps : une fenêtre cachée n'en reçoit aucun.
+const SCREEN_PATIENCE: Duration = Duration::from_millis(40);
+
+/// Où en est l'image d'écran suivante.
+#[derive(Default)]
+enum Place {
+    /// Personne ne l'a demandée.
+    #[default]
+    Unasked,
+    /// Le système n'en a pas encore de libre.
+    Awaited,
+    Free(SurfaceTexture),
+}
 
 pub struct Display {
     surface: Arc<Surface<'static>>,
@@ -33,8 +46,7 @@ pub struct Display {
     stale: bool,
     asks: Sender<()>,
     given: Receiver<Option<SurfaceTexture>>,
-    /// L'image d'écran a été demandée, et n'est pas encore là.
-    asked: bool,
+    place: Place,
     painter: Painter,
     canvas: Canvas,
 }
@@ -81,7 +93,7 @@ impl Display {
             stale: true,
             asks,
             given,
-            asked: false,
+            place: Place::Unasked,
         })
     }
 
@@ -101,52 +113,74 @@ impl Display {
         }
     }
 
-    fn vsync(&self) -> bool {
-        self.config.present_mode == present_mode(true)
-    }
-
-    /// Montre l'image de la partie et le HUD, si l'écran a une image de libre ; synchronisé, il l'attend. Vrai si le
-    /// joueur verra cette image.
+    /// Montre l'image de la partie et le HUD, si l'écran a une image de libre ; sinon rend la main tout de suite. Vrai si
+    /// le joueur verra cette image.
     pub fn show(&mut self, graphics: &Graphics, game: &ScreenTexture, hud: impl FnOnce() -> Hud) -> bool {
-        let Some(screen) = self.free_image(graphics) else { return false };
-        hud::compose(&mut self.canvas, game.size(), &hud());
-        let view = screen.texture.create_view(&TextureViewDescriptor::default());
-        let mut encoder = graphics.device.create_command_encoder(&CommandEncoderDescriptor { label: Some("écran") });
-        self.painter.paint(&graphics.device, &graphics.queue, &mut encoder, &game.bytes, &self.canvas, &view);
-        graphics.queue.submit([encoder.finish()]);
-        graphics.queue.present(screen);
-        self.ask();
-        true
-    }
-
-    fn free_image(&mut self, graphics: &Graphics) -> Option<SurfaceTexture> {
-        if self.asked {
-            let given = if self.vsync() {
-                self.given.recv().ok()
-            } else {
-                match self.given.try_recv() {
-                    Err(TryRecvError::Empty) => return None,
-                    given => given.ok(),
-                }
-            };
-            self.asked = false;
-            match given.flatten() {
-                Some(image) if !self.stale => return Some(image),
-                // Une image à l'ancienne taille est rendue au système avant de changer quoi que ce soit.
-                Some(_) => {}
-                None => self.stale = true,
+        self.look_for_place(Duration::ZERO);
+        if self.stale {
+            self.reshape(graphics);
+        }
+        match std::mem::take(&mut self.place) {
+            // Juste après un changement de taille, l'image de la partie est encore à l'ancienne.
+            Place::Free(screen) if game.size() == [self.config.width, self.config.height] => {
+                self.paint(graphics, game, &hud(), screen);
+                self.ask();
+                true
+            }
+            Place::Unasked => {
+                self.ask();
+                false
+            }
+            place => {
+                self.place = place;
+                false
             }
         }
-        if self.stale {
-            self.surface.configure(&graphics.device, &self.config);
-            self.stale = false;
+    }
+
+    fn paint(&mut self, graphics: &Graphics, game: &ScreenTexture, hud: &Hud, screen: SurfaceTexture) {
+        let Graphics { device, queue, .. } = graphics;
+        hud::compose(&mut self.canvas, game.size(), hud);
+        let view = screen.texture.create_view(&TextureViewDescriptor::default());
+        let mut encoder = device.create_command_encoder(&CommandEncoderDescriptor { label: Some("écran") });
+        self.painter.paint(device, queue, &mut encoder, &game.bytes, &self.canvas, &view);
+        queue.submit([encoder.finish()]);
+        queue.present(screen);
+    }
+
+    /// Synchronisé, attend que l'écran ait une image de libre : une image de la partie pour une image d'écran.
+    pub fn wait_for_turn(&mut self) {
+        if self.config.present_mode == present_mode(true) {
+            self.look_for_place(SCREEN_PATIENCE);
         }
-        self.ask();
-        None
+    }
+
+    fn look_for_place(&mut self, patience: Duration) {
+        if let Place::Awaited = self.place {
+            self.place = match self.given.recv_timeout(patience) {
+                Ok(Some(image)) => Place::Free(image),
+                Err(RecvTimeoutError::Timeout) => Place::Awaited,
+                Ok(None) | Err(RecvTimeoutError::Disconnected) => {
+                    self.stale = true;
+                    Place::Unasked
+                }
+            };
+        }
+    }
+
+    /// Dit au système la nouvelle taille ou la nouvelle synchronisation. Il ne l'accepte qu'une fois son image rendue :
+    /// tant qu'elle est demandée, il faut l'attendre.
+    fn reshape(&mut self, graphics: &Graphics) {
+        if let Place::Awaited = self.place {
+            return;
+        }
+        self.place = Place::Unasked;
+        self.surface.configure(&graphics.device, &self.config);
+        self.stale = false;
     }
 
     fn ask(&mut self) {
-        self.asked = self.asks.send(()).is_ok();
+        self.place = if self.asks.send(()).is_ok() { Place::Awaited } else { Place::Unasked };
     }
 }
 

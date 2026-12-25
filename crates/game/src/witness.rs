@@ -6,7 +6,8 @@ use std::sync::mpsc::channel;
 
 use wgpu::{
     BufferDescriptor, BufferUsages, COPY_BYTES_PER_ROW_ALIGNMENT, CommandEncoderDescriptor, MapMode, PollType,
-    TexelCopyBufferInfo, TexelCopyBufferLayout, Texture,
+    TexelCopyBufferInfo, TexelCopyBufferLayout, Texture, TextureDescriptor, TextureDimension, TextureFormat,
+    TextureUsages, TextureViewDescriptor,
 };
 
 use crate::display::Painter;
@@ -41,15 +42,26 @@ fn read(graphics: &Graphics, texture: &Texture) -> Vec<u8> {
 
 /// L'écran du joueur : l'image de la partie, et le HUD dessus.
 fn painted(graphics: &Graphics, game: &ScreenTexture, density: f32, hud: &Hud) -> Vec<u8> {
+    const FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;
     let size = game.size();
     let mut canvas = Canvas::new(hud::scale(size, density));
     hud::compose(&mut canvas, size, hud);
-    let screen = ScreenTexture::new(&graphics.device, size);
-    let mut painter = Painter::new(&graphics.device, ScreenTexture::FORMAT);
+    let screen = graphics.device.create_texture(&TextureDescriptor {
+        label: None,
+        size: game.texture.size(),
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: TextureDimension::D2,
+        format: FORMAT,
+        usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let view = screen.create_view(&TextureViewDescriptor::default());
+    let mut painter = Painter::new(&graphics.device, FORMAT);
     let mut encoder = graphics.device.create_command_encoder(&CommandEncoderDescriptor::default());
-    painter.paint(&graphics.device, &graphics.queue, &mut encoder, &game.bytes, &canvas, &screen.bytes);
+    painter.paint(&graphics.device, &graphics.queue, &mut encoder, &game.bytes, &canvas, &view);
     graphics.queue.submit([encoder.finish()]);
-    read(graphics, &screen.texture)
+    read(graphics, &screen)
 }
 
 fn keep(name: &str, [width, height]: [u32; 2], rgba: &[u8]) {
@@ -63,17 +75,24 @@ fn keep(name: &str, [width, height]: [u32; 2], rgba: &[u8]) {
 }
 
 mod tests {
+    use std::sync::Arc;
+
+    use aimlabs_assets::Catalog;
+    use aimlabs_bridge::Server;
     use aimlabs_core::bench::{AimHeight, BenchConfig, CrossingConfig};
     use aimlabs_core::bot::Tone;
     use aimlabs_core::control::{BenchSnapshot, BenchStep, Stats};
     use aimlabs_core::roster::Roster;
-    use aimlabs_core::settings::{Crosshair, Settings, Stage};
+    use aimlabs_core::settings::{Crosshair, Loadout, Settings, Stage};
     use aimlabs_core::sim::{Sim, Step};
-    use aimlabs_scene::Picture;
+    use aimlabs_scene::{Gesture, Hands, Picture};
     use glam::Vec2;
 
     use super::*;
+    use crate::clock::Clock;
+    use crate::engine::Engine;
     use crate::hud::{Bot, Card, Placed, Strike};
+    use crate::play::Shown;
 
     fn busy() -> Hud {
         Hud {
@@ -111,6 +130,8 @@ mod tests {
         }
     }
 
+    const MODELS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/ka");
+
     fn picture(stage: Stage) -> Picture {
         let mut sim = Sim::new(Roster::default(), Settings { stage, ..Settings::default() });
         sim.step(Step {
@@ -120,7 +141,24 @@ mod tests {
             pressed: Default::default(),
             commands: &[],
         });
-        crate::play::picture_of(&sim, 2.0)
+        let Loadout { agent, weapon } = sim.settings().loadout.clone();
+        let hands = Hands { agent, weapon, gesture: Gesture::Idle, since: 0.0 };
+        Picture { hands: Some(hands), ..crate::play::picture_of(&sim, 2.0) }
+    }
+
+    /// Cette image, une fois tous ses modèles chargés.
+    fn drawn(engine: &mut Engine, picture: &Picture) -> ScreenTexture {
+        loop {
+            engine.wait_for_room().unwrap();
+            if let Some(drawn) = engine.draw(Shown { picture: picture.clone(), cut: None }) {
+                let screen = drawn.screen.clone();
+                engine.await_image(drawn);
+                if engine.loading() == 0 {
+                    return screen;
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
     }
 
     #[test]
@@ -129,7 +167,10 @@ mod tests {
         let (graphics, _) = Graphics::open(None).unwrap();
         println!("{}", graphics.name());
         for (size, density) in [([1280, 720], 1.0), ([2560, 1440], 1.0), ([2560, 1600], 2.0)] {
-            let game = crate::engine::drawn(&graphics, size, &picture(Stage::Range));
+            let server = Arc::new(Server::open(0, false, || 0.0).unwrap());
+            let catalog = Catalog::open(MODELS).unwrap();
+            let mut engine = Engine::new(graphics.clone(), catalog, server, Clock::start(), size).unwrap();
+            let game = drawn(&mut engine, &picture(Stage::Range));
             let name = format!("{}x{}@{density}", size[0], size[1]);
             keep(&format!("partie-{name}"), size, &painted(&graphics, &game, density, &busy()));
             let paused = Hud {

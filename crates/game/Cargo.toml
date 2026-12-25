@@ -13,14 +13,7 @@ aimlabs-bridge.workspace = true
 aimlabs-core.workspace = true
 aimlabs-lab.workspace = true
 aimlabs-scene.workspace = true
-bevy = { workspace = true, features = [
-    "std", "async_executor", "multi_threaded",
-    "bevy_asset", "bevy_log", "bevy_color", "bevy_image", "bevy_mesh", "bevy_shader", "bevy_material",
-    "bevy_camera", "bevy_light", "bevy_animation", "bevy_render", "bevy_core_pipeline", "bevy_pbr",
-    "bevy_gltf", "gltf_animation", "bevy_world_serialization", "bevy_mikktspace",
-    "reflect_auto_register",
-    "png", "webp", "ktx2", "zstd_rust", "tonemapping_luts",
-] }
+bevy = { workspace = true, features = ["std", "async_executor", "bevy_log", "bevy_render"] }
 bytemuck = { version = "1", features = ["derive"] }
 glam.workspace = true
 if-addrs = "0.16"
@@ -42,6 +35,7 @@ objc2-foundation = { version = "0.3", features = ["NSString", "NSThread"] }
 [dev-dependencies]
 png = "0.18"
 tempfile = "3"
+tracing-subscriber = "0.3"
 
 [lints]
 workspace = true

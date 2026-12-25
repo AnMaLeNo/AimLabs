@@ -1,7 +1,7 @@
 //! Ce que winit ne dit pas sous macOS : les mouvements bruts de la souris, la touche Verr. Maj, Échap quand l'interface a
 //! le clavier ; et le menu sans lequel copier et coller ne marchent pas dans l'interface.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ptr::NonNull;
 use std::rc::Rc;
 
@@ -9,7 +9,9 @@ use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{MainThreadMarker, MainThreadOnly, sel};
-use objc2_app_kit::{NSApplication, NSEvent, NSEventMask, NSEventType, NSMenu, NSMenuItem, NSView};
+use objc2_app_kit::{
+    NSApplication, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSMenu, NSMenuItem, NSView,
+};
 use objc2_core_graphics::{CGEvent, CGEventField};
 use objc2_foundation::{NSString, ns_string};
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -31,7 +33,8 @@ pub enum Native {
     Escape,
 }
 
-/// Regarde passer les évènements de l'application, sans en retenir aucun.
+/// Regarde passer les évènements de l'application. N'en retient qu'un : Échap tenue, qui rouvrirait ce qu'elle vient de
+/// fermer.
 pub struct Natives {
     heard: Rc<RefCell<Vec<Native>>>,
     monitor: Option<Retained<AnyObject>>,
@@ -42,10 +45,13 @@ impl Natives {
         add_edit_menu();
         let heard = Rc::new(RefCell::new(Vec::new()));
         let hears = heard.clone();
+        let locked = Cell::new(is_locked(NSEvent::modifierFlags_class()));
         let block = RcBlock::new(move |event: NonNull<NSEvent>| {
             // SAFETY : AppKit prête l'évènement le temps de cet appel.
-            hears.borrow_mut().extend(translate(unsafe { event.as_ref() }));
-            event.as_ptr()
+            let seen = unsafe { event.as_ref() };
+            hears.borrow_mut().extend(translate(seen, &locked));
+            let held = seen.r#type() == NSEventType::KeyDown && seen.keyCode() == ESCAPE && seen.isARepeat();
+            if held { std::ptr::null_mut() } else { event.as_ptr() }
         });
         let mask = NSEventMask::KeyDown
             | NSEventMask::FlagsChanged
@@ -53,7 +59,7 @@ impl Natives {
             | NSEventMask::LeftMouseDragged
             | NSEventMask::RightMouseDragged
             | NSEventMask::OtherMouseDragged;
-        // SAFETY : le bloc rend l'évènement qu'il a reçu, donc un pointeur valide.
+        // SAFETY : le bloc rend l'évènement qu'il a reçu, donc un pointeur valide, ou rien, ce qui est permis.
         let monitor = unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(mask, &block) };
         Self { heard, monitor }
     }
@@ -72,11 +78,14 @@ impl Drop for Natives {
     }
 }
 
-fn translate(event: &NSEvent) -> Option<Native> {
+/// `locked` : Verr. Maj était allumée au dernier évènement.
+fn translate(event: &NSEvent, locked: &Cell<bool>) -> Option<Native> {
+    let lock = is_locked(event.modifierFlags());
+    let turned = locked.replace(lock) != lock;
     match event.r#type() {
         NSEventType::KeyDown => (event.keyCode() == ESCAPE && !event.isARepeat()).then_some(Native::Escape),
-        // macOS n'en dit que l'appui, une fois à l'allumage et une fois à l'extinction ; winit, rien du tout.
-        NSEventType::FlagsChanged => (event.keyCode() == CAPS_LOCK).then_some(Native::CapsLock),
+        // macOS n'en dit pas l'appui, seulement que le voyant change ; winit, rien du tout.
+        NSEventType::FlagsChanged => (event.keyCode() == CAPS_LOCK && turned).then_some(Native::CapsLock),
         _ => {
             let source = event.CGEvent();
             let raw = |field| CGEvent::integer_value_field(source.as_deref(), field) as f64;
@@ -90,6 +99,10 @@ fn translate(event: &NSEvent) -> Option<Native> {
             Some(Native::Moved { right, down })
         }
     }
+}
+
+fn is_locked(flags: NSEventModifierFlags) -> bool {
+    flags.contains(NSEventModifierFlags::CapsLock)
 }
 
 /// wry rend les raccourcis au menu de l'application, et celui de winit n'a pas d'entrée Édition.

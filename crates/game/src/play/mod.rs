@@ -5,19 +5,21 @@ mod arms;
 mod desk;
 mod hands;
 mod keys;
+mod roster;
 mod sitting;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use aimlabs_assets::Catalog;
 use aimlabs_bridge::{BotStatus, Picture as Label, Server, View as Cutting};
 use aimlabs_core::bench::BenchConfig;
 use aimlabs_core::control::{BenchSnapshot, BenchStep, GameCommand, GameSnapshot};
 use aimlabs_core::params::ParamValue;
-use aimlabs_core::roster::Roster;
 use aimlabs_core::run::{Run, RunConditions};
 use aimlabs_core::settings::{Action, Display, Settings, Stage};
-use aimlabs_core::sim::{Event, Hit, Refused, Sim, Step};
+use aimlabs_core::shape::Shape;
+use aimlabs_core::sim::{Event, Hit, Refused, Sim, Step, View};
 use aimlabs_core::view::{VERTICAL_FOV_DEGREES, focal};
 use aimlabs_lab::Lab;
 use aimlabs_scene::{Figure, Gesture, Picture, Pose, ShotTrace};
@@ -27,6 +29,7 @@ use crate::hud::{Bot, Card, Hud, Marker, Strike, place};
 use crate::{GameError, Trial};
 use arms::Arms;
 use desk::{Desk, Published};
+use glam::Vec3;
 use hands::is_bound;
 use sitting::Sitting;
 
@@ -37,6 +40,10 @@ pub use keys::{ESCAPE, button_name, key_name};
 const PUBLISH_EVERY: f64 = 0.05;
 const LOOK_EVERY: f64 = 0.25;
 const RECORD_EVERY: f64 = 2.0;
+const SHAPE_EVERY: f64 = 1.0 / 60.0;
+
+/// Du réticule à l'axe d'un personnage, en mètres : plus près, une balle pourrait le toucher.
+const NEAR: f32 = 1.2;
 
 pub struct Play<'lab> {
     lab: &'lab Lab,
@@ -44,6 +51,8 @@ pub struct Play<'lab> {
     server: Arc<Server>,
     desk: Arc<Desk>,
     sim: Sim,
+    /// La forme en pose neutre de chaque personnage de la vitrine, dans l'ordre où elle les aligne.
+    neutral: Vec<Arc<Shape>>,
     /// Les réglages que le labo garde en ce moment.
     kept: Settings,
     pub hands: Hands,
@@ -70,6 +79,7 @@ pub struct Play<'lab> {
     next_publish: f64,
     next_look: f64,
     next_record: f64,
+    next_shape: f64,
 }
 
 /// Images par seconde, relevées à chaque regard.
@@ -95,20 +105,22 @@ pub struct Cut {
 }
 
 /// Ce que la partie demande à ceux qui la lancent.
-pub struct Opening {
-    pub roster: Roster,
+pub struct Opening<'a> {
+    pub catalog: &'a Catalog,
     pub settings: Settings,
     pub bot_port: u16,
     pub gpu: String,
 }
 
 impl<'lab> Play<'lab> {
-    pub fn open(lab: &'lab Lab, clock: Clock, opening: Opening) -> Result<Self, GameError> {
-        let Opening { roster, settings, bot_port, gpu } = opening;
+    pub fn open(lab: &'lab Lab, clock: Clock, opening: Opening<'_>) -> Result<Self, GameError> {
+        let Opening { catalog, settings, bot_port, gpu } = opening;
         let server = Server::open(bot_port, settings.network.remote_bots, move || clock.now());
         let server = Arc::new(server.map_err(GameError::Bridge)?);
         server.set_rules(settings.rules);
         server.set_params(&settings.bot_params);
+        let roster = roster::roster(catalog)?;
+        let neutral = roster.agents.iter().map(|(_, shape)| shape.clone()).collect();
         let sim = Sim::new(roster, settings.clone());
         let published = Published { snapshot: snapshot(&sim, [0; 2], &gpu), armed: false, refused: 0 };
         let desk = Arc::new(Desk::new(server.clone(), published));
@@ -119,6 +131,7 @@ impl<'lab> Play<'lab> {
             server,
             desk,
             sim,
+            neutral,
             kept: settings,
             hands: Hands::default(),
             arms: Arms::default(),
@@ -137,6 +150,7 @@ impl<'lab> Play<'lab> {
             next_publish: 0.0,
             next_look: 0.0,
             next_record: 0.0,
+            next_shape: 0.0,
         })
     }
 
@@ -249,6 +263,21 @@ impl<'lab> Play<'lab> {
     fn picture(&mut self, now: f64, shots: Vec<ShotTrace>) -> Picture {
         let hands = self.arms.holding(&self.sim.settings().loadout, now);
         Picture { hands: Some(hands), shots, ..picture_of(&self.sim, now) }
+    }
+
+    /// Dans la vitrine, les personnages bougent : celui dont le réticule approche, et sa forme en pose neutre, si c'est
+    /// l'heure de le remettre dans la pose où on le voit.
+    pub fn approached(&mut self) -> Option<(usize, Arc<Shape>)> {
+        if self.sim.settings().stage != Stage::Showcase || self.last_step < self.next_shape {
+            return None;
+        }
+        self.next_shape = self.last_step + SHAPE_EVERY;
+        let index = nearest(self.sim.view(), self.sim.targets().iter().map(|target| target.position))?;
+        Some((index, self.neutral.get(index)?.clone()))
+    }
+
+    pub fn set_shape(&mut self, target: usize, shape: Shape) {
+        self.sim.set_shape(target, Arc::new(shape));
     }
 
     // ------------------------------------------------------------------------------------------ de temps en temps
@@ -520,6 +549,16 @@ impl<'lab> Play<'lab> {
     pub fn is_quitting(&self) -> bool {
         self.quitting
     }
+}
+
+/// Le personnage que le réticule va peut-être toucher : le plus près de lui, s'il en est à moins de [`NEAR`].
+fn nearest(view: View, feet: impl Iterator<Item = Vec3>) -> Option<usize> {
+    let ahead = view.forward().with_y(0.0).normalize_or_zero();
+    let gaps = feet.map(|feet| {
+        let way = (feet - view.eye).with_y(0.0);
+        if way.dot(ahead) > 0.0 { way.reject_from(ahead).length() } else { f32::INFINITY }
+    });
+    gaps.enumerate().filter(|(_, gap)| *gap < NEAR).min_by(|(_, a), (_, b)| a.total_cmp(b)).map(|(index, _)| index)
 }
 
 /// Le terrain et ses cibles, sans rien du joueur.

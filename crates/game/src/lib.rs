@@ -10,6 +10,7 @@ mod display;
 mod engine;
 mod hud;
 mod offscreen;
+mod pace;
 mod play;
 mod window;
 #[cfg(test)]
@@ -18,11 +19,14 @@ mod witness;
 use std::io;
 use std::ops::ControlFlow;
 
+use aimlabs_assets::Catalog;
 use aimlabs_core::bench::BenchConfig;
-use aimlabs_core::roster::Roster;
 use aimlabs_core::run::Run;
 use aimlabs_core::settings::Settings;
 use aimlabs_lab::{Lab, Served};
+
+use engine::{Drawn, Engine};
+use play::Play;
 
 pub use engine::FrameTimes;
 
@@ -31,7 +35,8 @@ pub struct GameOptions {
     pub surface: Surface,
     /// Les réglages au départ : ceux que le labo a gardés, avec ce que la ligne de commande y change.
     pub settings: Settings,
-    pub roster: Roster,
+    /// Les personnages et les armes.
+    pub catalog: Catalog,
     /// Où les programmes de visée se connectent. Zéro : un port libre.
     pub bot_port: u16,
     /// Où répond l'interface. Absent : le jeu ne la montre pas.
@@ -63,6 +68,8 @@ pub struct Trial {
 
 #[derive(Debug, thiserror::Error)]
 pub enum GameError {
+    #[error(transparent)]
+    Models(#[from] aimlabs_assets::Error),
     #[error("{0}")]
     Bridge(io::Error),
     #[error("aucune carte graphique ne convient au jeu : {0}")]
@@ -86,4 +93,16 @@ pub fn run(lab: &Lab, options: GameOptions) -> Result<Option<Run>, GameError> {
         Surface::Window => window::run(lab, options),
         Surface::Offscreen { size } => offscreen::run(lab, options, size),
     }
+}
+
+/// Une image, de ce qui est arrivé depuis la précédente à ce que la carte graphique dessine. La fenêtre et le jeu hors
+/// écran ne diffèrent que par ce qui vient après.
+fn next_image(play: &mut Play, engine: &mut Engine) -> Option<Drawn> {
+    if let Some((figure, neutral)) = play.approached()
+        && let Some(shape) = engine.posed_shape(figure, &neutral)
+    {
+        play.set_shape(figure, shape);
+    }
+    let shown = play.step(engine.size());
+    engine.draw(shown)
 }

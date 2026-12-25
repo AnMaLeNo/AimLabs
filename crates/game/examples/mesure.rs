@@ -13,9 +13,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::thread;
 
+use aimlabs_assets::Catalog as Models;
 use aimlabs_bridge::{Bot, Vision};
 use aimlabs_core::bench::{AimConfig, BenchConfig, CrossingConfig, CrossingSpeeds, CrossingSuccess, SituationsConfig};
-use aimlabs_core::roster::Roster;
 use aimlabs_core::settings::Stage;
 use aimlabs_game::{FrameTimes, GameOptions, Surface, Trial, run};
 use aimlabs_lab::{Catalog, DEFAULT_PORT, Lab, LabOptions};
@@ -38,6 +38,7 @@ impl Arguments {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
+    tracing_subscriber::fmt().with_max_level(tracing_subscriber::filter::LevelFilter::WARN).init();
     let arguments = Arguments(std::env::args().skip(1).collect());
     let data_dir = arguments.get("--data").map_or_else(|| std::env::temp_dir().join("aimlabs-mesure"), PathBuf::from);
     let lab = Lab::open(LabOptions {
@@ -48,6 +49,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         builtin_models: Vec::new(),
         trainer: Vec::new(),
     })?;
+    let catalog = Models::open(arguments.get("--models").unwrap_or("assets/ka"))?;
     let interface = lab.serve()?;
     println!("interface : {}", interface.url);
 
@@ -104,7 +106,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         GameOptions {
             surface,
             settings,
-            roster: Roster::default(),
+            catalog,
             bot_port,
             interface: Some(interface),
             trial: bench.map(|bench| Trial { bench, oracle: arguments.has("--oracle") }),

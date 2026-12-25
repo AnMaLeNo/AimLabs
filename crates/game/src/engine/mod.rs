@@ -4,11 +4,17 @@ mod capture;
 mod cutter;
 mod graphics;
 mod screen;
-mod stand_in;
 
 use std::sync::Arc;
 
+use aimlabs_assets::Catalog;
 use aimlabs_bridge::Server;
+use aimlabs_core::shape::Shape;
+use aimlabs_scene::{Canvas, CanvasTexture, HostPlugins, Picture, Scene, ScenePlugin};
+use bevy::app::{App, PluginGroup};
+use bevy::log::LogPlugin;
+use bevy::math::UVec2;
+use bevy::render::{RenderApp, RenderPlugin};
 use wgpu::CommandEncoderDescriptor;
 
 use crate::GameError;
@@ -30,24 +36,44 @@ const IN_FLIGHT: u64 = if cfg!(target_os = "macos") { 1 } else { 2 };
 
 pub struct Engine {
     pub graphics: Graphics,
-    pub screen: ScreenTexture,
-    scene: stand_in::StandIn,
+    size: [u32; 2],
+    app: App,
     capture: Capture,
     clock: Clock,
 }
 
+/// Une image partie vers la carte graphique, à montrer au joueur puis à faire attendre par [`Engine::await_image`].
+pub struct Drawn {
+    pub screen: ScreenTexture,
+    sent: Sent,
+}
+
 impl Engine {
-    pub fn new(graphics: Graphics, server: Arc<Server>, clock: Clock, size: [u32; 2]) -> Result<Self, GameError> {
-        let screen = ScreenTexture::new(&graphics.device, size);
+    pub fn new(
+        graphics: Graphics,
+        catalog: Catalog,
+        server: Arc<Server>,
+        clock: Clock,
+        size: [u32; 2],
+    ) -> Result<Self, GameError> {
+        let mut app = App::new();
+        let render = RenderPlugin { render_creation: graphics.for_bevy(), ..Default::default() };
+        // Où vont les messages du moteur est l'affaire de celui qui lance le jeu.
+        let host = HostPlugins.set(render).disable::<LogPlugin>();
+        app.add_plugins((host, ScenePlugin { catalog, size: size.into() }));
+        app.finish();
+        app.cleanup();
         let capture = Capture::new(&graphics.device, server, clock)?;
-        let scene = stand_in::StandIn::new(&graphics.device);
-        Ok(Self { graphics, screen, scene, capture, clock })
+        Ok(Self { graphics, size, app, capture, clock })
+    }
+
+    pub fn size(&self) -> [u32; 2] {
+        self.size
     }
 
     pub fn resize(&mut self, size: [u32; 2]) {
-        if size != self.screen.size() {
-            self.screen = ScreenTexture::new(&self.graphics.device, size);
-        }
+        self.size = size;
+        self.app.world_mut().resource_mut::<Canvas>().resize(UVec2::from(size));
     }
 
     /// Attend que la carte graphique ait de la place pour une image de plus.
@@ -55,34 +81,41 @@ impl Engine {
         self.capture.wait_for_room(IN_FLIGHT)
     }
 
-    /// Dessine, et confie tout à la carte graphique. L'image est ensuite à faire attendre par [`Engine::await_image`].
-    pub fn draw(&mut self, shown: Shown) -> Sent {
-        let Graphics { device, queue, .. } = &self.graphics;
+    /// Dessine, et confie tout à la carte graphique. Rien au tout début : la scène n'a pas encore où dessiner.
+    pub fn draw(&mut self, shown: Shown) -> Option<Drawn> {
         let started_at = shown.picture.now;
-        let mut encoder = device.create_command_encoder(&CommandEncoderDescriptor { label: Some("image") });
-        self.scene.draw(device, &mut encoder, &self.screen, &shown.picture);
-        let prepared = self.capture.prepare(device, queue, &mut encoder, &self.screen, shown.cut);
+        self.app.insert_resource(shown.picture);
+        self.app.update();
+        let screen = ScreenTexture::from(self.app.sub_app(RenderApp).world().get_resource::<CanvasTexture>()?);
+        let Graphics { device, queue, .. } = &self.graphics;
+        // La scène est déjà partie : la carte graphique commence pendant qu'on prépare la suite.
+        let mut encoder = device.create_command_encoder(&CommandEncoderDescriptor { label: Some("découpe") });
+        // La fenêtre vient de changer de taille : cette découpe était pour l'image d'avant.
+        let cut = shown.cut.filter(|_| screen.size() == self.size);
+        let prepared = self.capture.prepare(device, queue, &mut encoder, &screen, cut);
         let index = queue.submit([encoder.finish()]);
-        self.capture.sent(prepared, index, started_at, self.clock.now())
+        let sent = self.capture.sent(prepared, index, started_at, self.clock.now());
+        Some(Drawn { screen, sent })
     }
 
     /// Le programme de visée recevra sa part de cette image dès que la carte graphique aura fini. À appeler après l'avoir
     /// montrée au joueur, s'il y a lieu : voir [`Capture::await_image`].
-    pub fn await_image(&self, sent: Sent) {
-        self.capture.await_image(sent);
+    pub fn await_image(&self, drawn: Drawn) {
+        self.capture.await_image(drawn.sent);
     }
 
     pub fn take_finished(&self) -> Vec<FrameTimes> {
         self.capture.take_finished()
     }
-}
 
-/// Une image dessinée à part, sans partie.
-#[cfg(test)]
-pub fn drawn(graphics: &Graphics, size: [u32; 2], picture: &aimlabs_scene::Picture) -> ScreenTexture {
-    let screen = ScreenTexture::new(&graphics.device, size);
-    let mut encoder = graphics.device.create_command_encoder(&CommandEncoderDescriptor::default());
-    stand_in::StandIn::new(&graphics.device).draw(&graphics.device, &mut encoder, &screen, picture);
-    graphics.queue.submit([encoder.finish()]);
-    screen
+    /// Combien de modèles de la dernière image se chargent encore.
+    pub fn loading(&self) -> usize {
+        self.app.world().resource::<Scene>().loading()
+    }
+
+    /// La forme d'un personnage de la dernière image, dans la pose où elle le montre. Une à deux millisecondes de calcul.
+    pub fn posed_shape(&self, figure: usize, neutral: &Shape) -> Option<Shape> {
+        let world = self.app.world();
+        world.resource::<Scene>().posed_shape(world.resource::<Picture>(), figure, neutral)
+    }
 }
