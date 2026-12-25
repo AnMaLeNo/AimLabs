@@ -1,6 +1,6 @@
 //! Quand tirer.
 
-use aimlabs_bridge::Viewpoint;
+use aimlabs_bridge::{Angles, Viewpoint};
 use aimlabs_tracking::{Law, Part, Path, People, Person, Sighting};
 
 /// Secondes prévues d'avance. Un milieu plus lointain ne s'attend pas.
@@ -9,11 +9,16 @@ const HORIZON: f64 = 0.050;
 const SAFE: f32 = 0.8;
 /// Attendre d'être mieux placé a un prix : tant de demi-largeurs par seconde.
 const HASTE: f32 = 10.0;
-/// Au-delà de tant de demi-largeurs de tête, le réticule a quitté quelqu'un.
-const AWAY: f32 = 4.0;
-/// Une souris parle toutes les millisecondes, par à-coups : la vue s'écarte d'autant du mouvement de la main.
+/// La probabilité, sous le réticule, à partir de laquelle il y a vraiment quelqu'un : plus bas, c'est peut-être son bord.
+const CERTAIN: f32 = 0.95;
+/// Au-delà de tant de demi-largeurs de son corps, bras compris, le réticule a quitté quelqu'un.
+const AWAY: f32 = 1.3;
+/// Une souris parle toutes les millisecondes, par à-coups : la vue s'écarte d'autant du mouvement de la main. En degrés, et
+/// en secondes de ce mouvement.
 const HAND_TOLERANCE: f64 = 0.05;
 const HAND_JITTER: f64 = 0.000_7;
+/// Une main n'accélère pas davantage, en degrés par seconde et par seconde.
+const HAND_STRENGTH: f64 = 60_000.0;
 
 /// Ce qu'il faut demander au jeu.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -72,25 +77,20 @@ impl Trigger {
     }
 
     pub fn look(&mut self, look: &Look<'_>, tuning: Tuning) -> Decision {
-        let [right, up] = self.hand.speed();
-        self.hand.add(look.time, look.view.aim, HAND_TOLERANCE + HAND_JITTER * right.hypot(up));
+        self.follow_hand(look.time, look.view.aim);
         self.people.see(look.time, &look.view, look.people);
 
         if let Some(fired) = self.planned.take_if(|plan| plan.at <= look.time) {
             self.served = Some(fired.who);
         }
-        let near =
-            |person: &&Person| person.zone(tuning.part, look.time).is_some_and(|zone| zone.miss(look.view.aim) < AWAY);
-        self.served = self.served.filter(|who| self.people.seen().filter(near).any(|person| person.id == *who));
+        let near = |person: &Person| person.body(look.time).miss(look.view.aim) < AWAY;
+        self.served = self.served.filter(|who| self.people.seen().any(|person| person.id == *who && near(person)));
 
         let soonest = look.time + look.latency;
         if self.planned.is_some_and(|plan| plan.at <= soonest) {
             return Decision::Keep; // trop tard pour changer d'avis
         }
-        let wanted = self.people.seen().filter(|person| person.confidence() >= tuning.confidence);
-        let wanted = wanted.filter(|person| !tuning.single || self.served != Some(person.id));
-        let plans = wanted.filter_map(|person| self.plan(person, soonest, look, tuning));
-        let plan = plans.min_by(|a, b| a.at.total_cmp(&b.at));
+        let plan = self.plan(soonest, look, tuning);
         let changed = plan.is_some() || self.planned.is_some();
         self.planned = plan;
         match plan {
@@ -100,28 +100,54 @@ impl Trigger {
         }
     }
 
-    /// Le meilleur instant pour tirer sur cette personne, s'il y en a un de bon.
-    fn plan(&self, person: &Person, soonest: f64, look: &Look<'_>, tuning: Tuning) -> Option<Plan> {
-        let now = Plan { at: soonest, who: person.id, miss: 0.0 };
-        if !tuning.anticipate {
-            return (look.center >= tuning.confidence).then_some(now);
+    fn follow_hand(&mut self, time: f64, aim: Angles) {
+        let speed = self.hand.speed().into_iter().fold(0.0, f64::hypot);
+        if let (Some(last), Some(expected)) = (self.hand.last(), self.hand.at(time)) {
+            let surprise = expected.turn_to(aim).into_iter().fold(0.0, f32::hypot);
+            let reach = 0.5 + 0.002 * speed + 0.5 * HAND_STRENGTH * (time - last).powi(2);
+            if self.hand.len() > 1 && f64::from(surprise) > reach {
+                self.hand = Path::new(Law::Accelerating); // la vue a été posée ailleurs
+            }
         }
+        self.hand.add(time, aim, HAND_TOLERANCE + HAND_JITTER * speed);
+    }
+
+    fn plan(&self, soonest: f64, look: &Look<'_>, tuning: Tuning) -> Option<Plan> {
+        let sure = || self.people.seen().filter(|person| person.confidence() >= tuning.confidence);
+        let unserved = |person: &&Person| !tuning.single || self.served != Some(person.id);
+        if tuning.anticipate {
+            let middles = sure().filter(unserved).filter_map(|person| self.middle(person, soonest, tuning.part));
+            let good = middles.filter(|plan| plan.miss < SAFE).min_by(|a, b| a.at.total_cmp(&b.at));
+            if good.is_some() {
+                return good;
+            }
+        }
+        // Pas de milieu à portée ; mais le réticule est peut-être sur un bras ou une épaule, et il y reste.
+        let aim = self.hand.at(soonest)?;
+        let miss = |person: &Person| person.body(soonest).miss(aim);
+        let under = sure().min_by(|a, b| miss(a).total_cmp(&miss(b))).filter(unserved)?;
+        let stays = || (miss(under) - under.body(look.time).miss(look.view.aim)).abs() < 0.2;
+        let on_it = if tuning.anticipate {
+            look.center >= CERTAIN && stays() && self.middle(under, soonest, tuning.part).is_none()
+        } else {
+            look.center >= tuning.confidence
+        };
+        on_it.then(|| Plan { at: soonest, who: under.id, miss: miss(under) })
+    }
+
+    /// L'instant où le réticule sera le mieux placé sur cette personne, si ce n'est pas déjà passé.
+    fn middle(&self, person: &Person, soonest: f64, part: Part) -> Option<Plan> {
         person.speed()?;
-        let miss = |at: f64| Some(person.zone(tuning.part, at)?.miss(self.hand.at(at)?));
+        let miss = |at: f64| Some(person.zone(part, at)?.miss(self.hand.at(at)?));
         let cost = |at: f64| Some(miss(at)? + HASTE * (at - soonest) as f32);
-        // D'abord à la milliseconde, puis au cinquantième.
         let best = |instants: &mut dyn Iterator<Item = f64>| {
             let costs = instants.filter_map(|at| Some((at, cost(at)?)));
             costs.min_by(|a, b| a.1.total_cmp(&b.1)).map(|(at, _)| at)
         };
+        // D'abord à la milliseconde, puis au cinquantième.
         let rough = best(&mut (0..=(HORIZON * 1e3) as u32).map(|step| soonest + f64::from(step) * 1e-3))?;
         let at = best(&mut (-50..=50).map(|step| (rough + f64::from(step) * 2e-5).max(soonest)))?;
-        let plan = Plan { at, miss: miss(at)?, ..now };
-        if plan.miss < SAFE {
-            return Some(plan);
-        }
-        // Le milieu ne viendra pas, mais le réticule est sur la cible et y reste : un bras, une épaule valent un tir.
-        let still = (miss(soonest)? - miss(look.time)?).abs() < 0.3;
-        (still && look.center >= tuning.confidence && miss(soonest)? < AWAY).then_some(now)
+        let plan = Plan { at, who: person.id, miss: miss(at)? };
+        (at > soonest || plan.miss < SAFE).then_some(plan)
     }
 }

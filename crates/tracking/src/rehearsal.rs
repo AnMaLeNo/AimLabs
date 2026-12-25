@@ -15,9 +15,10 @@ use rand_pcg::Pcg64Mcg;
 
 use crate::people::Sighting;
 
-/// Lignes balayées pour trouver l'étendue d'un corps, et celle de sa tête.
-const BODY_ROWS: u32 = 12;
-const HEAD_ROWS: u32 = 7;
+/// Lignes balayées pour trouver l'étendue d'un corps, celle de sa tête, et rayons par ligne.
+const BODY_ROWS: u32 = 8;
+const HEAD_ROWS: u32 = 5;
+const COLUMNS: u32 = 24;
 /// Un détecteur ne reconnaît pas quelqu'un à moins de pixels.
 const SMALLEST: f32 = 6.0;
 
@@ -62,6 +63,9 @@ pub fn rehearse(
     let mut chance = Pcg64Mcg::seed_from_u64(1);
     let mut now = 0.0;
     let mut on_the_way: Vec<TimedCommand> = Vec::new();
+    // Le plus souvent rien n'a bougé depuis l'image d'avant : pas besoin de regarder à nouveau.
+    let mut scene = None;
+    let mut seen = Vec::new();
     loop {
         now += conditions.period * chance.random_range(0.67..1.33);
         let (arrived, late) = on_the_way.into_iter().partition(|command| command.at <= now);
@@ -78,11 +82,16 @@ pub fn rehearse(
         let view = sim.view();
         let aim = Angles { yaw: view.yaw.to_degrees(), pitch: view.pitch.to_degrees() };
         let eye = Eye { sim: &sim, roster, view: Viewpoint { image: conditions.image, aim }, from: view.eye };
+        let places: Vec<_> = sim.targets().iter().map(|target| (target.position, target.yaw, target.shown)).collect();
+        if scene.as_ref() != Some(&(aim, places.clone())) {
+            seen = (0..places.len()).filter_map(|index| eye.look_at(index)).collect();
+            scene = Some((aim, places));
+        }
         let mut blur = |value: f32| value + conditions.noise * gaussian(&mut chance);
-        let people = (0..sim.targets().len()).filter_map(|index| eye.look_at(index)).map(|seen| Sighting {
+        let people = seen.iter().map(|seen: &Sighting| Sighting {
             body: seen.body.map(&mut blur),
             head: seen.head.map(|[x, y, half_width, half_height]| [blur(x), blur(y), half_width, half_height]),
-            ..seen
+            ..*seen
         });
         let look = Look {
             frame: report.frame,
@@ -148,12 +157,11 @@ impl Eye<'_> {
     fn extent(&self, bounds: [f32; 4], rows: u32, wanted: impl Fn((usize, Zone)) -> bool) -> Option<[f32; 4]> {
         let [left, top, right, bottom] = bounds;
         let found = |x: f32, y: f32| self.met(x, y).is_some_and(&wanted);
-        let step = ((right - left) / 48.0).max(0.5);
-        let columns = ((right - left) / step) as u32;
+        let step = (right - left) / COLUMNS as f32;
         let height = (bottom - top) / rows as f32;
         let mut extent: Option<[f32; 4]> = None;
         for y in (0..rows).map(|row| top + (row as f32 + 0.5) * height) {
-            let mut xs = (0..=columns).map(|column| left + column as f32 * step);
+            let mut xs = (0..=COLUMNS).map(|column| left + column as f32 * step);
             let Some(first) = xs.clone().find(|x| found(*x, y)) else { continue };
             let last = xs.rfind(|x| found(*x, y)).unwrap_or(first);
             // Entre deux rayons, le bord se cherche par moitiés.

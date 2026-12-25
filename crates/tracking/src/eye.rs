@@ -5,6 +5,10 @@ use aimlabs_detector::{Detector, Engine, Error, Model};
 
 use crate::people::{Part, Sighting};
 
+/// Le côté d'une image que le détecteur accepte est un multiple de ce nombre, et ne dépasse pas l'autre.
+const GRAIN: u32 = 32;
+const LARGEST: u32 = 1024;
+
 pub struct Eye {
     detector: Detector,
     model: String,
@@ -44,12 +48,25 @@ impl Eye {
         self.detector.prepare(side)
     }
 
-    /// Regarde une image carrée.
+    /// Regarde le plus grand carré que le détecteur accepte au milieu de l'image : elle en est un, sauf sur un petit écran.
     pub fn look(&mut self, frame: &Frame) -> Result<Glance, Error> {
-        let seen = self.detector.look(frame.pixels(), frame.width())?;
+        let (width, height) = (frame.width(), frame.height());
+        let side = (width.min(height) / GRAIN * GRAIN).min(LARGEST);
+        let [left, top] = [(width - side) / 2, (height - side) / 2];
+        let cropped: Vec<u8>;
+        let pixels = if (width, height) == (side, side) {
+            frame.pixels()
+        } else {
+            let columns = 3 * left as usize..3 * (left + side) as usize;
+            let rows = frame.rows().skip(top as usize).take(side as usize);
+            cropped = rows.flat_map(|row| &row[columns.clone()]).copied().collect();
+            &cropped
+        };
+        let seen = self.detector.look(pixels, side)?;
+        let [left, top] = [left as f32, top as f32];
         let people = seen.people.iter().map(|person| Sighting {
-            body: [person.body.x, person.body.y, person.body.width, person.body.height],
-            head: person.head.map(|head| [head.x, head.y, head.half_width, head.half_height]),
+            body: [person.body.x + left, person.body.y + top, person.body.width, person.body.height],
+            head: person.head.map(|head| [head.x + left, head.y + top, head.half_width, head.half_height]),
             confidence: person.confidence,
         });
         let center = seen.center();

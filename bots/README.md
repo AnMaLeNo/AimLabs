@@ -5,10 +5,21 @@ Un programme de visée (un *bot*) reçoit les images du jeu et lui répond par d
 | Dossier | Ce qu'il fait |
 |---|---|
 | `debutant/` | Trouve les têtes sans réseau de neurones, vise ou tire. **C'est l'exemple à lire en premier** |
+| `tireur/` | Ne touche jamais la vue : il tire à l'instant où le réticule passe au milieu de la cible, que ce soit ta main ou elle qui bouge |
+| `viseur/` | Amène le réticule sur la cible la plus proche et l'y garde, même quand elle change de sens ; il tire si tu le lui permets |
+
+Les deux derniers voient avec le détecteur du dépôt. Leur décision tient dans un seul fichier, `trigger.rs` et `aim.rs`, séparé de la connexion au jeu : c'est ce qui permet de l'essayer sans lui.
 
 ## En écrire un
 
-Copie `debutant/` sous un autre nom, change ce nom dans son `Cargo.toml` et son `bot.toml`, puis réécris `src/main.rs`. Le squelette :
+**Avec un réseau de neurones**, pars plutôt de `viseur/`. Le crate `aimlabs-tracking` fait ce que tous ces programmes ont en commun :
+
+* `Eye` regarde une image avec le détecteur et le modèle choisi dans l'interface ;
+* `People` reconnaît les gens d'une image à l'autre. Pour chacun, `zone(part, time)` dit où sera sa tête ou son corps à cet instant, et `zone.miss(aim)` à combien du milieu on passe en regardant là ;
+* `Path` mesure une trajectoire, celle de la main du joueur par exemple ;
+* `rehearsal` joue une épreuve entière en temps simulé, avec les retards d'un vrai programme et un œil calculé. C'est de loin la façon la plus rapide de mettre au point une décision : `cargo test --release -p tireur -- --ignored --nocapture` donne en quelques secondes ce que vaut un changement, sans carte graphique.
+
+**Sans**, copie `debutant/` sous un autre nom, change ce nom dans son `Cargo.toml` et son `bot.toml`, puis réécris `src/main.rs`. Le squelette :
 
 ```rust
 use aimlabs_bridge::{Bot, Result, Vision};

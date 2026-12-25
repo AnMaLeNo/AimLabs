@@ -1,27 +1,30 @@
-use aimlabs_bridge::{BotCommand, ImageGeometry};
+//! Les épreuves, jouées en temps simulé : ce que voit le détecteur est calculé, le reste est la vraie simulation.
+
+use aimlabs_bridge::{BotCommand, ImageGeometry, Zone};
 use aimlabs_core::bench::{
-    AimHeight, BenchConfig, BenchOutcome, BenchResult, CrossingConfig, CrossingSpeeds, SituationsConfig,
+    AimHeight, BenchConfig, BenchOutcome, BenchResult, Case, CrossingConfig, CrossingPass, CrossingSpeeds,
+    SituationsConfig,
 };
-use aimlabs_core::hit::Zone;
 use aimlabs_core::roster::Roster;
 use aimlabs_tracking::Part;
 use aimlabs_tracking::rehearsal::{Conditions, rehearse};
 
 use crate::trigger::{Decision, Look, Trigger, Tuning};
 
-/// Un carré de cet écran, à travers le pont, avec le détecteur sur la même carte que le jeu : mesuré sur une RTX 3080.
+/// Ce que le programme obtient d'une RTX 3080 où le jeu tourne aussi, sans limite d'images.
 const SHARED_CARD: Conditions = Conditions {
-    image: ImageGeometry { width: 384, height: 384, focal: 938.3 },
+    image: ImageGeometry { width: 384, height: 384, focal: 469.15 },
     period: 0.0017,
     latency: 0.0038,
-    noise: 0.4,
+    noise: 0.2,
 };
 
 const BODY: Tuning = Tuning { part: Part::Body, anticipate: true, confidence: 0.5, single: true };
+const HEAD: Tuning = Tuning { part: Part::Head, ..BODY };
 
-fn sit(bench: BenchConfig, conditions: Conditions, tuning: Tuning) -> BenchOutcome {
+fn sit(bench: BenchConfig, tuning: Tuning) -> BenchOutcome {
     let mut trigger = Trigger::new();
-    rehearse(bench, &Roster::default(), conditions, |seen| {
+    rehearse(bench, &Roster::default(), SHARED_CARD, |seen| {
         let on_it = match tuning.part {
             Part::Head => seen.center == Some(Zone::Head),
             Part::Body => seen.center.is_some(),
@@ -31,7 +34,7 @@ fn sit(bench: BenchConfig, conditions: Conditions, tuning: Tuning) -> BenchOutco
             view: seen.view,
             people: &seen.people,
             center: f32::from(on_it),
-            latency: conditions.latency - 0.001,
+            latency: SHARED_CARD.latency,
         };
         match trigger.look(&look, tuning) {
             Decision::Keep => vec![],
@@ -43,26 +46,67 @@ fn sit(bench: BenchConfig, conditions: Conditions, tuning: Tuning) -> BenchOutco
     })
 }
 
+/// Six passages à cette vitesse, à 5 et 20 m.
+fn pass(height: AimHeight, speed: f32, tuning: Tuning) -> Vec<CrossingPass> {
+    let speeds = CrossingSpeeds::Fixed { speed, passes: 6 };
+    let config = CrossingConfig { heights: vec![height], speeds, distances: vec![5.0, 20.0], ..Default::default() };
+    match sit(BenchConfig::Crossing(config), tuning).result {
+        BenchResult::Crossing(result) => result.series.into_iter().flat_map(|series| series.passes).collect(),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn one_bullet_for_each_pass_right_in_the_middle() {
+    for (height, tuning) in [(AimHeight::Chest, BODY), (AimHeight::Pelvis, BODY), (AimHeight::Head, HEAD)] {
+        for speed in [2.0, 30.0, 150.0] {
+            for pass in pass(height, speed, tuning) {
+                assert!(pass.success && pass.shots[0].at.abs() < 0.08, "{height:?}, {speed} m/s : {pass:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_head_that_does_not_come_under_the_reticle_is_left_alone() {
+    assert!(pass(AimHeight::Chest, 5.0, HEAD).iter().all(|pass| pass.shots.is_empty()));
+}
+
+#[test]
+fn without_anticipation_it_waits_to_be_on_the_target() {
+    let waiting = Tuning { anticipate: false, ..BODY };
+    for pass in pass(AimHeight::Chest, 5.0, waiting) {
+        assert!(pass.success && pass.shots[0].delay_ms > Some(0.0), "{pass:?}");
+    }
+    assert!(pass(AimHeight::Chest, 150.0, waiting).iter().all(|pass| !pass.success), "trop tard, à cette vitesse");
+}
+
+#[test]
+fn a_player_who_moves_the_view_is_no_obstacle() {
+    // La main accélère ou freine sur la cible, la cible sort d'un mur, quelqu'un d'autre se tient à côté.
+    let cases = vec![Case::PeekHeld, Case::PeekOtherNear, Case::SweepRamp, Case::FlickThrough, Case::FlickSide];
+    let config = SituationsConfig { cases, trials: 4, ..SituationsConfig::default() };
+    let BenchResult::Situations(result) = sit(BenchConfig::Situations(config), BODY).result else { panic!() };
+    for trial in &result.trials {
+        assert!(trial.success, "{trial:?}");
+    }
+}
+
 #[test]
 #[ignore = "mesure longue : ce que vaut un changement, sans carte graphique"]
 fn measure() {
-    for (name, part, height) in [("corps", Part::Body, AimHeight::Chest), ("tête", Part::Head, AimHeight::Head)] {
-        let config = CrossingConfig {
-            heights: vec![height],
-            speeds: CrossingSpeeds::Limit { passes: 24, slowest: 0.5, fastest: 400.0 },
-            ..CrossingConfig::default()
-        };
-        let outcome = sit(BenchConfig::Crossing(config), SHARED_CARD, Tuning { part, ..BODY });
-        let BenchResult::Crossing(result) = &outcome.result else { panic!() };
-        print!("traversée, {name} : {:.0} m/s |", outcome.headline.value);
-        for series in &result.series {
-            print!(" {:.0} m : {:.0} m/s", series.distance, series.limit.unwrap().value);
+    for (name, height, tuning) in [("corps", AimHeight::Chest, BODY), ("tête", AimHeight::Head, HEAD)] {
+        let config = CrossingConfig { heights: vec![height], ..CrossingConfig::default() };
+        let outcome = sit(BenchConfig::Crossing(config), tuning);
+        println!("traversée, {name} : {:.0} m/s", outcome.headline.value);
+        let BenchResult::Crossing(result) = outcome.result else { panic!() };
+        for series in result.series {
+            println!("  {} m : {:.0} m/s", series.distance, series.limit.map_or(0.0, |limit| limit.value));
         }
-        println!();
     }
-    let outcome = sit(BenchConfig::Situations(SituationsConfig::default()), SHARED_CARD, BODY);
-    let BenchResult::Situations(result) = &outcome.result else { panic!() };
+    let outcome = sit(BenchConfig::Situations(SituationsConfig::default()), BODY);
     println!("situations, corps : {:.0} %", 100.0 * outcome.headline.value);
+    let BenchResult::Situations(result) = outcome.result else { panic!() };
     for trial in result.trials.iter().filter(|trial| !trial.success) {
         println!("  raté : {trial:?}");
     }

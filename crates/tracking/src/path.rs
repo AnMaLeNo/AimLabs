@@ -6,6 +6,12 @@ use aimlabs_bridge::Angles;
 
 /// Relevés gardés, au plus.
 const KEPT: usize = 48;
+/// Une main change d'allure : plus vieux que cela, en secondes, son mouvement ne dit plus rien du suivant. Sauf s'il en
+/// reste trop peu.
+const RECENT: f64 = 0.025;
+const PLENTY: usize = 8;
+/// Une accélération passe par trois points, quels qu'ils soient : il en faut davantage pour qu'elle dise quelque chose.
+const ENOUGH_TO_CURVE: usize = 6;
 
 /// Où c'était, à quelle vitesse, où ce sera.
 ///
@@ -36,17 +42,19 @@ impl Path {
         Self { law, origin: Angles { yaw: 0.0, pitch: 0.0 }, samples: VecDeque::new(), fit: [[0.0; 3]; 2] }
     }
 
-    /// Un relevé de plus. Les instants vont croissant. `within` : à combien de degrés près la loi doit coller aux relevés.
+    /// Un relevé de plus. Les instants vont croissant. `within` : l'erreur, en degrés, qu'un relevé ne dépasse presque
+    /// jamais. Au-delà, c'est que l'allure a changé.
     pub fn add(&mut self, time: f64, direction: Angles, within: f64) {
         if self.samples.is_empty() {
             self.origin = direction;
         }
-        if self.samples.len() == KEPT {
+        let stale = self.law == Law::Accelerating && self.samples.len() > PLENTY && time - self.samples[0].0 > RECENT;
+        if stale || self.samples.len() == KEPT {
             self.samples.pop_front();
         }
         self.samples.push_back((time, self.origin.turn_to(direction).map(f64::from)));
         loop {
-            self.fit = [0, 1].map(|axis| self.adjust(axis));
+            self.fit = [0, 1].map(|axis| self.adjust(axis, within));
             if self.samples.len() <= 2 || self.worst_miss() <= within {
                 return;
             }
@@ -87,27 +95,36 @@ impl Path {
     }
 
     /// La loi qui passe au plus près des relevés, aux moindres carrés.
-    fn adjust(&self, axis: usize) -> [f64; 3] {
-        let last = self.samples.back().map_or(0.0, |(time, _)| *time);
-        let terms = match self.law {
-            Law::Steady => 2,
-            Law::Accelerating => 3,
-        };
-        let terms = terms.min(self.samples.len());
-        // Les équations normales, en millisecondes pour que leurs nombres se ressemblent.
-        let mut system = [[0.0; 4]; 3];
-        for (time, place) in &self.samples {
-            let since = (time - last) * 1e3;
-            let powers = [1.0, since, since * since];
-            for row in 0..terms {
-                for column in 0..terms {
-                    system[row][column] += powers[row] * powers[column];
+    fn adjust(&self, axis: usize, within: f64) -> [f64; 3] {
+        let last = self.last().unwrap_or(0.0);
+        // En millisecondes : les puissances du temps se ressemblent davantage.
+        let samples = || self.samples.iter().map(|(time, place)| ((time - last) * 1e3, place[axis]));
+        if self.law == Law::Accelerating && self.samples.len() >= ENOUGH_TO_CURVE {
+            let mut system = [[0.0; 4]; 3];
+            for (since, place) in samples() {
+                let powers = [1.0, since, since * since];
+                for row in 0..3 {
+                    for column in 0..3 {
+                        system[row][column] += powers[row] * powers[column];
+                    }
+                    system[row][3] += powers[row] * place;
                 }
-                system[row][3] += powers[row] * place[axis];
             }
+            let [place, speed, half_acceleration] = solve(system);
+            return [place, speed * 1e3, half_acceleration * 1e6];
         }
-        let [place, speed, half_acceleration] = solve(system, terms);
-        [place, speed * 1e3, half_acceleration * 1e6]
+        let count = self.samples.len() as f64;
+        let (middle, center) = samples().fold((0.0, 0.0), |sum, (since, place)| (sum.0 + since, sum.1 + place));
+        let (middle, center) = (middle / count, center / count);
+        let spread: f64 = samples().map(|(since, _)| (since - middle).powi(2)).sum();
+        if spread < 1e-9 {
+            return [center, 0.0, 0.0];
+        }
+        let speed = samples().map(|(since, place)| (since - middle) * (place - center)).sum::<f64>() / spread;
+        // Ce que les erreurs de relevé suffiraient à donner n'est pas une vitesse.
+        let doubt = within.powi(2) / spread;
+        let speed = speed * speed * speed / (speed * speed + doubt).max(f64::MIN_POSITIVE);
+        [center - speed * middle, speed * 1e3, 0.0]
     }
 }
 
@@ -115,22 +132,20 @@ fn value([place, speed, half_acceleration]: [f64; 3], since: f64) -> f64 {
     place + (speed + half_acceleration * since) * since
 }
 
-/// Résout les `count` premières équations, par élimination. Une inconnue que rien ne détermine vaut zéro.
-fn solve(mut system: [[f64; 4]; 3], count: usize) -> [f64; 3] {
-    for pivot in 0..count {
-        for row in pivot + 1..count {
-            let share = if system[pivot][pivot] > 1e-12 { system[row][pivot] / system[pivot][pivot] } else { 0.0 };
+/// Résout trois équations à trois inconnues, par élimination.
+fn solve(mut system: [[f64; 4]; 3]) -> [f64; 3] {
+    for pivot in 0..3 {
+        for row in pivot + 1..3 {
+            let share = system[row][pivot] / system[pivot][pivot];
             for column in pivot..4 {
                 system[row][column] -= share * system[pivot][column];
             }
         }
     }
     let mut unknowns = [0.0; 3];
-    for row in (0..count).rev() {
-        let known: f64 = (row + 1..count).map(|column| system[row][column] * unknowns[column]).sum();
-        if system[row][row] > 1e-12 {
-            unknowns[row] = (system[row][3] - known) / system[row][row];
-        }
+    for row in (0..3).rev() {
+        let known: f64 = (row + 1..3).map(|column| system[row][column] * unknowns[column]).sum();
+        unknowns[row] = (system[row][3] - known) / system[row][row];
     }
     unknowns
 }
@@ -142,7 +157,7 @@ mod tests {
     fn path(law: Law, places: impl IntoIterator<Item = (f64, f64)>) -> Path {
         let mut path = Path::new(law);
         for (time, right) in places {
-            path.add(time, Angles { yaw: -right as f32, pitch: 1.0 }, 0.08);
+            path.add(time, Angles { yaw: -right as f32, pitch: 1.0 }, 0.06);
         }
         path
     }
@@ -159,8 +174,8 @@ mod tests {
     #[test]
     fn a_walk_is_continued() {
         let path = path(Law::Steady, every_millisecond(0, 20).map(|time| (time, 40.0 * time)));
-        assert_right(&path, 0.030, 1.2, 1e-3);
-        assert!((path.speed()[0] - 40.0).abs() < 0.1 && path.speed()[1].abs() < 0.1);
+        assert_right(&path, 0.030, 1.2, 0.01);
+        assert!((path.speed()[0] - 40.0).abs() < 0.5 && path.speed()[1].abs() < 0.1);
     }
 
     #[test]
@@ -168,6 +183,13 @@ mod tests {
         let path =
             path(Law::Accelerating, every_millisecond(0, 15).map(|time| (time, 100.0 * time + 8000.0 * time * time)));
         assert_right(&path, 0.018, 1.8 + 2.592, 0.01);
+    }
+
+    #[test]
+    fn a_view_put_elsewhere_does_not_swing_back() {
+        let place = |time: f64| if time < 0.010 { 0.0 } else { 20.0 };
+        let path = path(Law::Accelerating, every_millisecond(0, 13).map(|time| (time, place(time))));
+        assert_right(&path, 0.030, 20.0, 0.01);
     }
 
     #[test]
@@ -185,14 +207,21 @@ mod tests {
         // Immobile pendant cinquante images, puis il part à 200°/s.
         let place = |time: f64| (time - 0.050).max(0.0) * 200.0;
         let path = path(Law::Steady, every_millisecond(0, 54).map(|time| (time, place(time))));
-        assert_right(&path, 0.060, 2.0, 0.05);
+        assert_right(&path, 0.060, 2.0, 0.1);
+    }
+
+    #[test]
+    fn a_wrong_look_is_not_a_speed() {
+        // Immobile, mais vu un vingtième de degré trop à droite la deuxième fois : à 2 ms d'écart, ce serait 25°/s.
+        let path = path(Law::Steady, [(0.0, 0.0), (0.002, 0.05)]);
+        assert!(path.speed()[0] < 10.0, "{:?}", path.speed());
     }
 
     #[test]
     fn one_or_two_samples_already_say_something() {
         assert_eq!(Path::new(Law::Steady).at(1.0), None);
         assert_right(&path(Law::Accelerating, [(1.0, 5.0)]), 2.0, 5.0, 1e-6);
-        assert_right(&path(Law::Accelerating, [(1.0, 5.0), (1.5, 6.0)]), 2.0, 7.0, 1e-5);
+        assert_right(&path(Law::Accelerating, [(1.0, 5.0), (1.5, 6.0)]), 2.0, 7.0, 0.02);
     }
 
     #[test]
