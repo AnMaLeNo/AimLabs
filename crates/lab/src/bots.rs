@@ -249,8 +249,12 @@ fn build_step(run: &[String]) -> Option<Vec<String>> {
     // Après `--`, c'est au programme que cargo parle.
     let own = arguments.split(|argument| argument == "--").next()?;
     let verb = own.iter().position(|argument| argument == "run" || argument == "r")?;
-    let mut build = run[..=own.len()].to_vec();
-    build[verb + 1] = "build".into();
+    // Muette, une compilation de deux minutes passerait pour un blocage.
+    let spoken = |argument: &&String| !["--quiet", "-q"].contains(&argument.as_str());
+    let mut build = vec![program.clone()];
+    build.extend_from_slice(&own[..verb]);
+    build.push("build".into());
+    build.extend(own[verb + 1..].iter().filter(spoken).cloned());
     Some(build)
 }
 
@@ -264,7 +268,7 @@ mod tests {
             let run: Vec<String> = run.split(' ').map(String::from).collect();
             build_step(&run).map(|build| build.join(" "))
         };
-        assert_eq!(build("cargo run --release -p tireur").as_deref(), Some("cargo build --release -p tireur"));
+        assert_eq!(build("cargo run --release --quiet -p tireur").as_deref(), Some("cargo build --release -p tireur"));
         assert_eq!(build("cargo +nightly r --bin run -- run --x").as_deref(), Some("cargo +nightly build --bin run"));
         assert_eq!(build("/opt/cargo.exe run").as_deref(), Some("/opt/cargo.exe build"));
         assert_eq!(build("cargo -- run"), None);

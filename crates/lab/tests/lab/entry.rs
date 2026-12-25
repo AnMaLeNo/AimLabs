@@ -84,6 +84,13 @@ fn another_page_cannot_command_the_lab() {
     let mut double = world.client.clone();
     double.headers.push(("Origin", "https://evil.example".into()));
     assert_refused("deux en-têtes Origin", &double, 403);
+    // Une image ou un script d'une autre page n'ont pas d'origine, mais leur navigateur dit d'où ils viennent.
+    for (site, status) in [("cross-site", 403), ("same-site", 403), ("same-origin", 200), ("none", 200)] {
+        let browser = world.client.having("Origin", None).having("Sec-Fetch-Site", Some(site));
+        assert_eq!(browser.get("/api/runs").status, status, "{site}");
+        // Un lien vers l'interface, lui, peut venir de partout.
+        assert_ne!(browser.get("/").status, 403, "{site}");
+    }
     // Un formulaire d'une autre page n'a pas besoin de permission pour partir, mais n'envoie pas de JSON.
     let form = world.client.call("POST", "/api/game", Some(("text/plain", "{\"do\":\"quit\"}")));
     assert_eq!(form.status, 415);

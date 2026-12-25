@@ -38,7 +38,9 @@ pub async fn file(Path(path): Path<String>) -> Response {
 
 /// Une adresse qui n'est pas un fichier est une page de l'interface, qui se débrouille avec.
 fn answer(path: &str, get: impl Fn(&str) -> Option<EmbeddedFile>) -> Response {
-    let (path, file) = match get(path) {
+    // En développement, les fichiers viennent du disque, et `rust-embed` y suit les liens symboliques hors du dossier.
+    let inside = path.split(['/', '\\']).all(|part| part != "..");
+    let (path, file) = match get(path).filter(|_| inside) {
         Some(file) => (path, file),
         None => match get("index.html") {
             Some(index) => ("index.html", index),

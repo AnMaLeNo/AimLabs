@@ -2,11 +2,13 @@
 //!
 //! Ce serveur lance des programmes sur la machine. Deux attaques passent par le navigateur de la personne elle-même :
 //!
-//! * une page web quelconque envoie une demande à `127.0.0.1` : son `Origin` n'est pas le nôtre ;
+//! * une page web quelconque envoie une demande à `127.0.0.1` : son `Origin` n'est pas le nôtre. Une image ou un script
+//!   n'en ont pas, mais le navigateur dit alors dans `Sec-Fetch-Site` que la demande vient d'ailleurs ;
 //! * elle fait pointer son propre nom vers `127.0.0.1` (« DNS rebinding »), ce qui la rend « de la même origine » que
 //!   nous : son `Host` est ce nom, pas une adresse de cette machine.
 //!
-//! Le port n'est pas comparé : il ne protège de rien de plus, et un tunnel SSH ou `npm run dev` en ont un autre.
+//! Le port de `Host` n'est pas comparé au nôtre : il ne protège de rien de plus, et un tunnel SSH ou `npm run dev` en ont
+//! un autre.
 
 use std::net::IpAddr;
 
@@ -38,7 +40,7 @@ const COOKIE_SECONDS: u32 = 365 * 24 * 3600;
 pub async fn check(State(reach): State<Reach>, request: Request, next: Next) -> Response {
     let path = request.uri().path();
     let api = path == "/api" || path.starts_with("/api/");
-    let mut response = match entry(&reach, &request) {
+    let mut response = match entry(&reach, &request, api) {
         Ok(()) => next.run(request).await,
         Err(Refused::Stranger(why)) => ApiError::new(StatusCode::FORBIDDEN, why).into_response(),
         Err(Refused::NoCode) if api => {
@@ -54,6 +56,8 @@ pub async fn check(State(reach): State<Reach>, request: Request, next: Next) -> 
     response
 }
 
+const ELSEWHERE: &str = "Cette demande vient d'une autre page que l'interface.";
+
 enum Refused {
     /// La demande ne vient pas de notre interface.
     Stranger(&'static str),
@@ -63,7 +67,7 @@ enum Refused {
     CodeGiven(Code),
 }
 
-fn entry(reach: &Reach, request: &Request) -> Result<(), Refused> {
+fn entry(reach: &Reach, request: &Request, api: bool) -> Result<(), Refused> {
     let headers = request.headers();
     let host = only(headers, header::HOST).filter(|host| is_ours(reach, host));
     let host = host.ok_or(Refused::Stranger("Ouvre l'interface par l'adresse que donne le jeu."))?;
@@ -72,8 +76,13 @@ fn entry(reach: &Reach, request: &Request) -> Result<(), Refused> {
             .and_then(|origin| origin.strip_prefix("http://"))
             .is_some_and(|origin| origin.eq_ignore_ascii_case(host));
         if !ours {
-            return Err(Refused::Stranger("Cette demande vient d'une autre page que l'interface."));
+            return Err(Refused::Stranger(ELSEWHERE));
         }
+    }
+    // Un lien vers l'interface peut venir de n'importe où ; une demande à l'API, seulement d'elle.
+    let site = only(headers, HeaderName::from_static("sec-fetch-site"));
+    if api && site.is_some_and(|site| !["same-origin", "none"].contains(&site)) {
+        return Err(Refused::Stranger(ELSEWHERE));
     }
     let Reach::Network(code) = reach else { return Ok(()) };
     if cookies(headers, COOKIE).any(|given| code.is(given)) {
