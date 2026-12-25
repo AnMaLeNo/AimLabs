@@ -94,7 +94,7 @@ impl Learner {
     /// Apprend d'un lot. Rend l'écart entre ce que le réseau en disait et la vérité, sans attendre que la carte l'ait
     /// calculé.
     pub fn learn(&mut self, batch: Batch, rate: f64) -> Tensor<1> {
-        let (images, masks, fields) = batch.upload(&self.state.numbers.learned.device());
+        let [images, masks, fields] = batch.open();
         let mut pass = Pass { numbers: &self.state.numbers, taken: 0, crossings: Vec::new(), slopes: Vec::new() };
         let answers = self.plan.run(&mut pass, images);
         let Loss { value, slope } = loss(channels_first(answers), masks, fields);

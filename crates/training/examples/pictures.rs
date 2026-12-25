@@ -45,13 +45,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         let scene = StudioScene { now, eye, yaw, pitch, focal, figures, walls, hands: None, look };
         let image = studio.render(std::slice::from_ref(&scene))?.remove(0);
         for (number, figure) in scene.figures.iter().enumerate() {
-            let pixels: Vec<usize> =
-                (0..image.zones.len()).filter(|pixel| image.at(*pixel) == Some((Zone::Head, number))).collect();
-            let middle = |axis: &dyn Fn(usize) -> usize| {
-                pixels.iter().map(|pixel| axis(*pixel) as f32 + 0.5).sum::<f32>() / pixels.len() as f32
-            };
-            let (x, y) = (middle(&|pixel| pixel % SIDE as usize), middle(&|pixel| pixel / SIDE as usize));
-            println!("{name}, {} : tête en [{x:.1}, {y:.1}], {} pixels", figure.agent, pixels.len());
+            let pixels = (0..image.zones.len()).filter(|pixel| image.at(*pixel) == Some((Zone::Head, number)));
+            let places: Vec<[f32; 2]> =
+                pixels.map(|pixel| [pixel % SIDE as usize, pixel / SIDE as usize].map(|at| at as f32 + 0.5)).collect();
+            let count = places.len() as f32;
+            let [x, y] = [0, 1].map(|axis| places.iter().map(|place| place[axis]).sum::<f32>() / count);
+            println!("{name}, {} : une tête de {count} pixels, en [{x:.1}, {y:.1}]", figure.agent);
         }
         let picture = RgbImage::from_raw(SIDE, SIDE, image.rgb).ok_or("une image d'une autre taille")?;
         picture.save(format!("{PICTURES}/{name}.png"))?;
