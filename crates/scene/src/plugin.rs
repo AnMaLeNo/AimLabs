@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use aimlabs_assets::Catalog;
 use aimlabs_core::shape::Shape;
-use bevy::app::{App, Last, Plugin, PluginGroup, PluginGroupBuilder, TaskPoolPlugin};
-use bevy::asset::{AssetPlugin, Assets, Handle, RenderAssetUsages};
+use bevy::app::{App, Last, Plugin, PluginGroup, PluginGroupBuilder, PostUpdate, TaskPoolPlugin};
+use bevy::asset::{AssetEventSystems, AssetPlugin, Assets, Handle, RenderAssetUsages};
 use bevy::diagnostic::FrameCountPlugin;
 use bevy::ecs::prelude::*;
 use bevy::ecs::schedule::{Schedules, SingleThreadedExecutor};
@@ -79,6 +79,8 @@ pub enum SceneSystems {
 pub struct Scene {
     stage: Stage,
     frame: Frame,
+    /// La taille de la texture, qui suit celle qu'on demande à la [`Canvas`].
+    size: UVec2,
 }
 
 #[derive(Resource)]
@@ -148,7 +150,9 @@ impl Plugin for ScenePlugin {
         let canvas = Canvas { image, size };
         app.insert_resource(canvas.clone())
             .init_resource::<Picture>()
-            .add_systems(Last, (resize, set_the_stage).chain());
+            // Plus tard, Bevy n'apprendrait le changement qu'à l'image suivante.
+            .add_systems(PostUpdate, resize.before(AssetEventSystems))
+            .add_systems(Last, set_the_stage);
 
         let Some(render) = app.get_sub_app_mut(RenderApp) else { return };
         render
@@ -167,7 +171,7 @@ impl Plugin for ScenePlugin {
         let gpu = Gpu { device: device.wgpu_device().clone(), queue: queue.deref().clone() };
         let layouts = Arc::new(Layouts::new(&gpu));
         let stage = Stage::new(Cast::new(self.catalog.clone(), &gpu, layouts.clone()));
-        app.insert_resource(Scene { stage, frame: Frame::default() });
+        app.insert_resource(Scene { stage, frame: Frame::default(), size: self.size.max(UVec2::ONE) });
         let renderer = Renderer::new(&gpu, layouts, SHADOW_MAP);
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.insert_resource(SceneRenderer(renderer, Frame::default()));
@@ -199,15 +203,17 @@ fn blank(size: UVec2) -> Image {
     image
 }
 
-fn resize(canvas: Res<Canvas>, mut images: ResMut<Assets<Image>>, mut current: Local<Option<UVec2>>) {
-    if current.replace(canvas.size).is_some_and(|size| size != canvas.size) {
+fn resize(canvas: Res<Canvas>, mut images: ResMut<Assets<Image>>, mut scene: ResMut<Scene>) {
+    if scene.size != canvas.size {
+        scene.size = canvas.size;
         // L'identifiant ne change pas : ce que le jeu a retenu de l'image reste valable.
         let _ = images.insert(&canvas.image, blank(canvas.size));
     }
 }
 
-fn set_the_stage(picture: Res<Picture>, canvas: Res<Canvas>, mut scene: ResMut<Scene>) {
-    scene.frame = scene.stage.frame(&picture, canvas.size.to_array(), SHADOW_MAP);
+fn set_the_stage(picture: Res<Picture>, mut scene: ResMut<Scene>) {
+    let size = scene.size.to_array();
+    scene.frame = scene.stage.frame(&picture, size, SHADOW_MAP);
 }
 
 fn take_frame(mut main: ResMut<MainWorld>, mut renderer: ResMut<SceneRenderer>) {
