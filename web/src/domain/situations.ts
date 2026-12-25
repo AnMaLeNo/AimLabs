@@ -52,7 +52,7 @@ export function isPassing(name: Case): boolean {
   return PASSING_CASES.includes(name);
 }
 
-export function variantText(variant: Variant): string {
+function variantText(variant: Variant): string {
   switch (variant.kind) {
     case "angle":
       return `${plain(Math.abs(variant.degrees), 0)}° à ${variant.degrees < 0 ? "gauche" : "droite"}`;

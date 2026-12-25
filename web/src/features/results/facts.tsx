@@ -4,14 +4,14 @@ import { benchFields, canonical, type Field, namesFrom } from "../../domain/benc
 import { fixed, ms, plain, withUnit } from "../../domain/format";
 import { valueText } from "../play/Params";
 
-export const VISION_NAMES: Record<VisionLimit, string> = { native: "intacte", low: "360 lignes", tiny: "180 lignes" };
+const VISION_NAMES: Record<VisionLimit, string> = { native: "intacte", low: "360 lignes", tiny: "180 lignes" };
 
 export function useBenchNames() {
   return namesFrom(useLab().data);
 }
 
 /** Les paramètres d'un bot, tels qu'ils étaient. Leur nom vient du bot s'il est connecté ; sinon, c'est leur identifiant. */
-export function useParamFields(player: RunPlayer): Field[] {
+function useParamFields(player: RunPlayer): Field[] {
   const specs = useLive(({ snapshot }) => (player.kind === "bot" && snapshot?.bot?.name === player.name ? snapshot.bot.params : null));
   return player.kind === "bot" ? paramFields(player.params, specs) : [];
 }

@@ -65,17 +65,18 @@ export function defaults(params: readonly ParamSpec[]): Record<string, ParamValu
   return Object.fromEntries(params.map((param) => [param.id, param.default]));
 }
 
-const lab = (text: string): LogLine => ({ from: "lab", text });
+export const fromLab = (text: string): LogLine => ({ from: "lab", text });
 const error = (text: string): LogLine => ({ from: "error", text });
 const output = (text: string): LogLine => ({ from: "output", text });
 
-export function startLines(id: string): LogLine[] {
-  return [lab(`cargo run --release -p ${id}`)];
+/** Le labo compile d'abord, à part, puis lance. */
+export function launchLines(step: "build" | "run", id: string): LogLine[] {
+  return [fromLab(`$ cargo ${step} --release ${step === "run" ? "--quiet " : ""}-p ${id}`)];
 }
 
 export function buildLines(id: string, broken: boolean): LogLine[] {
   const compiling = [error("   Compiling aimlabs-bridge v0.1.0 (/home/antoine/aimlabs/crates/bridge)"), error(`   Compiling ${id} v0.3.0 (/home/antoine/aimlabs/bots/${id})`)];
-  if (!broken) return [...compiling, error("    Finished `release` profile [optimized + debuginfo] target(s) in 2.41s"), error(`     Running \`target/release/${id}\``)];
+  if (!broken) return [...compiling, error("    Finished `release` profile [optimized + debuginfo] target(s) in 2.41s")];
   return [
     ...compiling,
     error("error[E0425]: cannot find value `conf` in this scope"),

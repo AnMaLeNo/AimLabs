@@ -27,7 +27,7 @@ function learn(entries: Iterable<readonly [string, string]>): void {
   for (const listener of listeners) listener();
 }
 
-export function learnFrom({ code, key, shiftKey, altKey, ctrlKey }: KeyboardEvent): void {
+function learnFrom({ code, key, shiftKey, altKey, ctrlKey }: KeyboardEvent): void {
   if (/^(Key|Digit|Intl|Bracket|Semicolon|Quote|Comma|Period|Slash|Backslash|Backquote|Minus|Equal)/.test(code) && key.length === 1 && !shiftKey && !altKey && !ctrlKey)
     learn([[code, key]]);
 }

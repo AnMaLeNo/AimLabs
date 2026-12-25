@@ -1,5 +1,4 @@
 import type { Case, Path, RangeSettings } from "../api/types";
-import { clamp } from "./stats.ts";
 
 /** Un point du sol, en mètres depuis le joueur : `x` vers sa droite, `ahead` devant lui. */
 export interface Point {
@@ -213,9 +212,4 @@ export function leavesSight({ path, size, distance }: RangeSettings, angle: numb
   const length = pathLength(path, size);
   const wide = Math.tan(angle);
   return Array.from({ length: 65 }, (_, index) => positionOnPath(path, size, (length * index) / 64)).some(({ x, ahead }) => Math.abs(x) + 0.25 > wide * (distance + ahead));
-}
-
-/** Du joueur au centre du trajet, pour un point du plan : ramené aux bornes et au cran. */
-export function distanceAt(frame: Frame, pixel: Pixel, limits: { min: number; max: number }): number {
-  return clamp(toPoint(frame, pixel).ahead, limits.min, limits.max);
 }

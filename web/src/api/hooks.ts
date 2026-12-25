@@ -1,4 +1,4 @@
-import { replaceEqualDeep, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, use, useSyncExternalStore } from "react";
 
 import { request } from "./http";
@@ -25,7 +25,7 @@ export function useLive<T>(select: (state: LiveState) => T): T {
   return useSyncExternalStore(live.subscribe, () => select(live.getState()));
 }
 
-/** Pendant une épreuve, le terrain, l'arme et les règles sont les siens : le jeu refuse d'y toucher. */
+/** Pendant une épreuve, le terrain, l'arme, les règles et les paramètres du bot sont figés : le jeu refuse d'y toucher. */
 export function useBenchRunning(): boolean {
   return useLive(({ snapshot }) => snapshot?.bench != null);
 }
@@ -73,14 +73,15 @@ export function useDeleteModel() {
 
 // ------------------------------------------------------------------------------------------------ ce qui est gardé
 
+const labQuery = { queryKey: ["lab"], queryFn: () => request<LabInfo>("GET", "/api/lab"), staleTime: Infinity };
+
 export function useLab() {
-  return useQuery({
-    queryKey: ["lab"],
-    queryFn: () => request<LabInfo>("GET", "/api/lab"),
-    staleTime: Infinity,
-    // La page ne change pas de fenêtre : `embedded` se décide à l'ouverture, où qu'elle soit allée depuis.
-    structuralSharing: (known, next) => replaceEqualDeep(known, known ? { ...(next as LabInfo), embedded: (known as LabInfo).embedded } : next),
-  });
+  return useQuery(labQuery);
+}
+
+/** Où ouvrir l'interface depuis une autre machine. Les adresses suivent les réseaux : on les relit tant qu'on les montre. */
+export function useRemoteUrls(): string[] | undefined {
+  return useQuery({ ...labQuery, refetchInterval: 1000 }).data?.remoteUrls;
 }
 
 export function useRuns() {
@@ -105,8 +106,9 @@ export function useDeleteRun() {
   });
 }
 
+/** Rien n'annonce une partie qui vient d'être enregistrée : la liste se relit tant qu'on la montre. */
 export function useSessions() {
-  return useQuery({ queryKey: ["sessions"], queryFn: () => request<SessionSummary[]>("GET", "/api/sessions") });
+  return useQuery({ queryKey: ["sessions"], queryFn: () => request<SessionSummary[]>("GET", "/api/sessions"), refetchInterval: 3000 });
 }
 
 export function useSession(id: string) {

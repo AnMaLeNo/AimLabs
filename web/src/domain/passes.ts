@@ -61,7 +61,7 @@ function noteOf({ shots, firstMarkMs }: CrossingPass): string {
 }
 
 function storyOf(pass: CrossingPass, index: number): string {
-  const seen = pass.firstMarkMs === null ? "Le bot ne l’a pas signalée." : `Signalée ${ms(pass.firstMarkMs)} après son arrivée sous le réticule.`;
+  const seen = pass.firstMarkMs === null ? "Jamais signalée." : `Signalée ${ms(pass.firstMarkMs)} après son arrivée sous le réticule.`;
   const wrong = pass.falseMarks.length === 0 ? "" : ` ${plural(pass.falseMarks.length, "signalement")} à tort.`;
   return `Passage ${index + 1}, ${withUnit(plain(pass.speed, 1), "m/s")} vers la ${pass.rightwards ? "droite" : "gauche"}, ${pass.success ? "réussi" : "raté"}. ${seen}${shotsText(pass.shots)}${wrong}`;
 }

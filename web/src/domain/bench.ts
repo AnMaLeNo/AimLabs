@@ -1,4 +1,4 @@
-import type { AimHeight, BenchConfig, BenchStep, Case, CrossingSpeeds, CrossingSuccess, Estimate, Headline, LabInfo, Rules, RunPlayer, RunSummary } from "../api/types";
+import type { AimHeight, BenchConfig, BenchStep, Case, CrossingSpeeds, CrossingSuccess, Estimate, Headline, LabInfo, Rules, Run, RunPlayer, RunSummary } from "../api/types";
 import { fixed, list, metres, percent, plain, plural, withUnit } from "./format.ts";
 
 export type BenchKind = BenchConfig["kind"];
@@ -383,6 +383,16 @@ export function limitText(limit: Estimate, speeds: CrossingSpeeds): string {
   if (speeds.kind !== "limit") return text;
   if (limit.value >= speeds.fastest) return `${text} ou plus`;
   return limit.value <= speeds.slowest ? `${text} ou moins` : text;
+}
+
+/** Une limite trouvée au bout des vitesses essayées n'est qu'une borne ; la note, qui en est la moyenne, aussi. */
+export function headlineBound({ bench, result }: Pick<Run, "bench" | "result">): "au moins" | "au plus" | null {
+  if (bench.kind !== "crossing" || bench.speeds.kind !== "limit" || result.kind !== "crossing") return null;
+  const { slowest, fastest } = bench.speeds;
+  const over = result.series.some(({ limit }) => limit !== null && limit.value >= fastest);
+  const under = result.series.some(({ limit }) => limit !== null && limit.value <= slowest);
+  if (over === under) return null;
+  return over ? "au moins" : "au plus";
 }
 
 export function playerName(player: RunPlayer): string {

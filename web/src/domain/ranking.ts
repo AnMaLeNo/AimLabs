@@ -25,7 +25,7 @@ export interface BenchGroup {
   count: number;
 }
 
-export function playerKey(player: RunPlayer): string {
+function playerKey(player: RunPlayer): string {
   return player.kind === "bot" ? `bot ${player.name} ${player.version}` : player.kind;
 }
 

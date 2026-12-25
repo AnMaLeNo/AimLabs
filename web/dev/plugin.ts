@@ -7,12 +7,14 @@ import type { GameCommand, LiveMessage, ReferenceChoice, TrainingRequest } from 
 import { FakeLab, Refused, type Scenario, SCENARIOS } from "./lab.ts";
 import { drawVision } from "./vision.ts";
 
+const EMBEDDED = "aimlabs-embedded";
+
 /**
  * Un faux labo, le temps du développement : la même API que le vrai, des données plausibles et vivantes. Il ne part
  * jamais dans la version construite.
  *
- * `POST /api/faux/<situation>` le met dans un état donné (`SCENARIOS`). `?dans-le-jeu` dans l'adresse de la page la
- * fait se croire dans la fenêtre du jeu.
+ * `POST /api/faux/<situation>` le met dans un état donné (`SCENARIOS`). Comme pour le vrai, ouvrir `/?embedded` fait
+ * croire à la page qu'elle est dans la fenêtre du jeu.
  */
 export function fakeLab(): Plugin {
   return {
@@ -56,6 +58,11 @@ export function fakeLab(): Plugin {
         clearInterval(looking);
       });
 
+      server.middlewares.use((request, response, next) => {
+        if (request.url !== "/?embedded") return next();
+        response.writeHead(303, { location: "/", "set-cookie": `${EMBEDDED}=1; Path=/; HttpOnly; SameSite=Lax` });
+        response.end();
+      });
       server.middlewares.use("/api", (request, response) => {
         void answer(lab, request, (scenario) => {
           if (scenario === "coupe") for (const socket of [...live, ...vision]) socket.terminate();
@@ -86,11 +93,11 @@ async function answer(lab: FakeLab, request: IncomingMessage, changed: (scenario
     return undefined;
   }
   if (lab.scenario === "coupe") throw new Refused("Le faux labo fait le mort.", 503);
-  if (lab.scenario === "code") throw new Refused("Il faut le code affiché par le jeu pour ouvrir l’interface depuis cette machine.", 401);
+  if (lab.scenario === "code") throw new Refused("Il faut le code affiché par le jeu.", 401);
 
   switch (`${method} /${first}`) {
     case "GET /lab":
-      return lab.info(request.headers.referer?.includes("dans-le-jeu") ?? false);
+      return lab.info(request.headers.cookie?.includes(EMBEDDED) ?? false);
     case "POST /game":
       return lab.command(body as GameCommand);
     case "POST /bots":

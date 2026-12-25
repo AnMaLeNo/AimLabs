@@ -2,8 +2,8 @@ import { Link, useNavigate, useParams } from "react-router";
 
 import { useDeleteRun, useRun, useRuns } from "../../api/hooks";
 import type { BenchConfig, BenchResult, Run, RunSummary } from "../../api/types";
-import { BENCH_TEXTS, benchKey, counts, headlineName, headlineText, playerName } from "../../domain/bench";
-import { duration, when } from "../../domain/format";
+import { BENCH_TEXTS, benchKey, counts, headlineBound, headlineName, headlineText, playerName } from "../../domain/bench";
+import { duration, plural, when } from "../../domain/format";
 import { buttonClass, ConfirmButton } from "../../ui/Button";
 import { Icon } from "../../ui/icons";
 import { Empty, Notice } from "../../ui/Notice";
@@ -48,7 +48,7 @@ function RunSheet({ run }: { run: Run }) {
   );
 }
 
-export function ResultView({ bench, result }: { bench: BenchConfig; result: BenchResult }) {
+function ResultView({ bench, result }: { bench: BenchConfig; result: BenchResult }) {
   if (bench.kind === "crossing" && result.kind === "crossing") return <CrossingView result={result} bench={bench} />;
   if (result.kind === "situations") return <SituationsView result={result} />;
   if (result.kind === "aim") return <AimView result={result} />;
@@ -59,10 +59,11 @@ function Header({ run }: { run: Run }) {
   const navigate = useNavigate();
   const remove = useDeleteRun();
   const { player, bench, startedAt, seconds, headline } = run;
+  const bound = headlineBound(run);
   return (
     <header className="flex flex-wrap items-end gap-x-8 gap-y-3 border-b border-line pt-4 pb-4">
       <div className="min-w-0 flex-1 basis-[20rem]">
-        <Link to="/resultats" className="inline-flex items-center gap-1 text-sm text-ink-2 hover:text-ink">
+        <Link to="/resultats" className="inline-flex items-center gap-1 text-sm text-ink-2 hover:text-ink max-sm:min-h-11">
           <Icon name="left" /> Résultats
         </Link>
         <h1 className="mt-1 text-xl font-[660] [font-stretch:84%]">
@@ -74,7 +75,10 @@ function Header({ run }: { run: Run }) {
         </p>
       </div>
       <div>
-        <p className="text-xs text-ink-2">{headlineName(run)}</p>
+        <p className="text-xs text-ink-2">
+          {headlineName(run)}
+          {bound && `, ${bound}`}
+        </p>
         <p className="figure text-3xl">{headlineText(headline)}</p>
       </div>
       <div className="flex flex-wrap gap-2">
@@ -117,24 +121,26 @@ function Neighbours({ run }: { run: Run }) {
     <section>
       <h2 className="mb-1 text-base">Avec les mêmes réglages</h2>
       <p className="text-sm text-ink-2">
-        {others.length === 0 ? "Aucun autre résultat pour l’instant : rien à quoi le comparer." : rank > 0 ? `${rank === 1 ? "Le meilleur" : `${rank}e`} sur ${ranked.length}.` : `${others.length} autres résultats.`}
+        {others.length === 0 ? "Aucun autre résultat pour l’instant : rien à quoi le comparer." : rank > 0 ? `${rank === 1 ? "Le meilleur" : `${rank}e`} sur ${ranked.length}.` : `${plural(others.length, "autre résultat", "autres résultats")}.`}
       </p>
       <ul className="mt-1.5 space-y-1.5">
-        {previous && <Against run={run} other={previous} name={`Le précédent de ${playerName(run.player)}`} />}
-        {best && <Against run={run} other={best} name={rank === 1 ? "Le suivant" : "Le meilleur"} />}
-        {ceiling && <Against run={run} other={ceiling} name="Le plafond" />}
+        {previous && <Against run={run} other={previous} name={`Le précédent de ${playerName(run.player)}`} detail={version(previous)} />}
+        {best && <Against run={run} other={best} name={rank === 1 ? "Le suivant" : "Le meilleur"} detail={`${playerName(best.player)} ${version(best)}`.trim()} />}
+        {ceiling && <Against run={run} other={ceiling} name="Le plafond" detail="" />}
       </ul>
     </section>
   );
 }
 
-function Against({ run, other, name }: { run: Run; other: RunSummary; name: string }) {
+const version = ({ player }: RunSummary) => (player.kind === "bot" ? player.version : "");
+
+function Against({ run, other, name, detail }: { run: Run; other: RunSummary; name: string; detail: string }) {
   return (
     <li>
       <Link to={`/resultats/comparer?ids=${run.id},${other.id}`} className="group flex items-baseline justify-between gap-2 rounded-sm border border-line-strong px-2.5 py-1.5 text-sm hover:bg-press">
         <span className="min-w-0">
           <span className="block font-[540]">{name}</span>
-          <span className="block truncate text-xs text-ink-2">{when(other.startedAt)}</span>
+          <span className="block truncate text-xs text-ink-2">{[detail, when(other.startedAt)].filter(Boolean).join(", ")}</span>
         </span>
         <span className="tabular text-right font-[600] whitespace-nowrap">{headlineText(other.headline)}</span>
       </Link>

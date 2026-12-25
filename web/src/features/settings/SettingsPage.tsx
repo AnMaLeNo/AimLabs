@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 
-import { useCommand, useLab, useLive, useSection } from "../../api/hooks";
+import { useCommand, useLab, useLive, useRemoteUrls, useSection } from "../../api/hooks";
 import { sections } from "../../api/sections";
 import type { Crosshair } from "../../api/types";
 import { buttonClass, ConfirmButton } from "../../ui/Button";
@@ -156,7 +156,6 @@ function RecordingSection() {
 function NetworkSection() {
   const { value: network, set, refusal } = useSection(sections.network);
   const addresses = useLive(({ snapshot }) => snapshot?.botAddresses ?? null);
-  const lab = useLab();
   if (!network) return null;
   return (
     <Section id="network" title="Depuis une autre machine">
@@ -168,7 +167,7 @@ function NetworkSection() {
             checked={network.remoteLab}
             onChange={(remoteLab) => set({ ...network, remoteLab })}
           />
-          {network.remoteLab && lab.data?.remoteUrls.map((url) => <CopyText key={url} name="l’adresse de l’interface" text={url} />)}
+          {network.remoteLab && <RemoteUrls />}
         </div>
         <div className="space-y-2">
           <Switch
@@ -183,6 +182,12 @@ function NetworkSection() {
       {refusal && <Notice error className="mt-1.5">{refusal}</Notice>}
     </Section>
   );
+}
+
+function RemoteUrls() {
+  const urls = useRemoteUrls();
+  if (urls?.length === 0) return <p className="text-sm text-ink-2">Pas encore d’adresse. Si rien ne vient, c’est que cette machine n’est reliée à aucun réseau.</p>;
+  return urls?.map((url) => <CopyText key={url} name="l’adresse de l’interface" text={url} />);
 }
 
 function About({ game }: { game: boolean }) {

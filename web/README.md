@@ -19,7 +19,6 @@ npm run captures    # une image de chaque page, à trois tailles, dans tous ses 
 | | |
 |---|---|
 | `src/api/types.ts` | produit depuis Rust, ne se modifie pas à la main |
-| `src/api/proposals.ts` | ce que l'interface attend et que l'API ne dit pas encore, et rien d'autre |
 | `src/api/live.ts` | le direct : connexion, reprise, réglages demandés au jeu |
 | `src/domain/` | ce qui se calcule sans écran : géométrie du plan, épreuves, classement, touches |
 | `src/charts/` | la fiche, les courbes ; `src/ui/` les commandes |
@@ -43,5 +42,5 @@ balles pour agir et tirer, le vert du réticule pour « sur la cible » et rien 
 ## Le faux labo
 
 `curl -X POST localhost:5173/api/faux/<situation>` le met dans un état : `vivant`, `vide`, `a-l-arret`, `compile`,
-`en-panne`, `epreuve`, `sans-jeu`, `refus`, `entrainement`, `verite`, `coupe`, `code`. Ajouter `?dans-le-jeu` à
-l'adresse de la page la fait se croire dans la fenêtre du jeu.
+`en-panne`, `epreuve`, `sans-jeu`, `refus`, `entrainement`, `verite`, `coupe`, `code`. Comme avec le vrai, ouvrir
+`/?embedded` fait croire à la page qu'elle est dans la fenêtre du jeu, jusqu'à la fermeture du navigateur.

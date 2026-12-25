@@ -36,6 +36,11 @@ function refusal(text: string): string | null {
   }
 }
 
+/** Ouvre l'interface depuis une autre machine : le labo retient que ce navigateur a donné le bon code. */
+export function accessUrl(code: string): string {
+  return `/?code=${encodeURIComponent(code)}`;
+}
+
 /** L'adresse d'un WebSocket du labo : même machine, même port que la page. */
 export function socketUrl(path: string): string {
   return `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${path}`;

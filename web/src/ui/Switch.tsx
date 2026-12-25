@@ -58,7 +58,8 @@ export function SwitchTrack({ id, checked, onChange, live = false, disabled = fa
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={cx(
-        "relative mt-[0.1rem] h-[1.2rem] w-[2.15rem] shrink-0 rounded-sm border transition-colors duration-100",
+        // La surface qui se touche déborde le dessin.
+        "relative mt-[0.1rem] h-[1.2rem] w-[2.15rem] shrink-0 rounded-sm border transition-colors duration-100 after:absolute after:-inset-x-1.5 after:-inset-y-3",
         !checked && "border-line-strong bg-page",
         checked && (live ? "border-tracer bg-tracer/25" : "border-horizon bg-sky"),
         "disabled:opacity-50",

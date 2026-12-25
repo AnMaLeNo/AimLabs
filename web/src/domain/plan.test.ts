@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { BELOW_PLAYER, distanceAt, fitFrame, gaps, halfAngle, leavesSight, pathLength, positionOnPath, RANGE_LIMITS, rangeExtent, shadowOf, toPixel, toPoint, walls } from "./plan";
+import { BELOW_PLAYER, fitFrame, gaps, halfAngle, leavesSight, pathLength, positionOnPath, rangeExtent, shadowOf, toPixel, toPoint, walls } from "./plan";
 
 const frame = fitFrame(480, 444, { half: 5, ahead: 10 });
 
@@ -21,12 +21,6 @@ describe("le plan et ses pixels", () => {
       expect(back.x).toBeCloseTo(point.x);
       expect(back.ahead).toBeCloseTo(point.ahead);
     }
-  });
-
-  it("ne mène jamais la cible hors de ce que le stand accepte", () => {
-    expect(distanceAt(frame, { left: 0, top: 5000 }, RANGE_LIMITS.distance)).toBe(2);
-    expect(distanceAt(frame, { left: 0, top: -50_000 }, RANGE_LIMITS.distance)).toBe(60);
-    expect(distanceAt(frame, { left: 0, top: 200 }, RANGE_LIMITS.distance)).toBe(5);
   });
 
   it("montre tout le trajet, aussi large ou lointain soit-il", () => {

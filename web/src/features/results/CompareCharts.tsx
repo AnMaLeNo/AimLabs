@@ -77,7 +77,8 @@ function CompareCrossing({ contenders }: { contenders: readonly With<CrossingRes
       {limits.some(({ points }) => points.length > 0) && (
         <Figure
           className="mt-6"
-          title={<span className="text-lg">Vitesse limite selon la distance</span>}
+          level={2}
+          title="Vitesse limite selon la distance"
           note="En m/s. La barre contient la vraie valeur neuf fois sur dix."
           readout={text ?? "Deux barres qui se chevauchent : l’écart entre ces points peut être dû au hasard."}
           table={{

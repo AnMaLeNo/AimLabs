@@ -1,6 +1,6 @@
 import { type ReactNode, useId } from "react";
 
-import { useCommand, useLive, useSection } from "../../api/hooks";
+import { useBenchRunning, useCommand, useLive, useSection } from "../../api/hooks";
 import { botParam } from "../../api/sections";
 import type { ParamSpec, ParamValue } from "../../api/types";
 import { plain, withUnit } from "../../domain/format";
@@ -22,22 +22,26 @@ export function Params() {
   const params = useLive(({ snapshot }) => snapshot?.bot?.params ?? null);
   const changed = useLive(({ snapshot }) => snapshot?.bot?.params.some(({ id, default: origin }) => snapshot.bot?.values[id] !== origin) ?? false);
   const command = useCommand();
+  const taken = useBenchRunning();
   if (!params) return null;
   if (params.length === 0) return <p className="px-3 text-sm text-ink-2">Ce bot ne déclare aucun paramètre. Ajoute-lui des interrupteurs, des curseurs ou des choix dans son code : ils apparaîtront ici.</p>;
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
-      <ul className="divide-y divide-line">
-        {params.map((spec) => (
-          <li key={spec.id} className="py-2 first:pt-0">
-            <Param spec={spec} />
-          </li>
-        ))}
-      </ul>
-      {changed && (
-        <Button look="quiet" small icon="restart" className="mt-1 -ml-2" onClick={() => command.mutate({ do: "resetBotParams" })}>
-          Tout remettre aux valeurs d’origine
-        </Button>
-      )}
+      {taken && <p className="pb-2 text-sm text-ink-2">Ils ne bougent pas pendant une épreuve : son résultat les garde.</p>}
+      <fieldset disabled={taken} className="min-w-0">
+        <ul className="divide-y divide-line">
+          {params.map((spec) => (
+            <li key={spec.id} className="py-2 first:pt-0">
+              <Param spec={spec} />
+            </li>
+          ))}
+        </ul>
+        {changed && (
+          <Button look="quiet" small icon="restart" className="mt-1 -ml-2" onClick={() => command.mutate({ do: "resetBotParams" })}>
+            Tout remettre aux valeurs d’origine
+          </Button>
+        )}
+      </fieldset>
     </div>
   );
 }

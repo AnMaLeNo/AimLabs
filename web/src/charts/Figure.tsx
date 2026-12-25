@@ -10,6 +10,8 @@ export interface Table {
 
 interface FigureProps {
   title: ReactNode;
+  /** Le rang du titre dans la page. */
+  level?: 2 | 3;
   /** Ce que le dessin dit, ou comment le lire. */
   note?: ReactNode;
   /** Les mêmes données en chiffres : un clic remplace le dessin. */
@@ -20,16 +22,17 @@ interface FigureProps {
   children: ReactNode;
 }
 
-export function Figure({ title, note, table, readout, className, children }: FigureProps) {
+export function Figure({ title, level = 3, note, table, readout, className, children }: FigureProps) {
   const [asTable, setAsTable] = useState(false);
   const id = useId();
+  const Title = level === 2 ? "h2" : "h3";
   return (
     <figure aria-labelledby={id} className={cx("min-w-0", className)}>
       <figcaption className="mb-1.5 flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h3 id={id} className="text-base">
+          <Title id={id} className={level === 2 ? "text-lg" : "text-base"}>
             {title}
-          </h3>
+          </Title>
           {note && <p className="text-sm text-ink-2">{note}</p>}
         </div>
         {table && (
@@ -48,7 +51,7 @@ export function Figure({ title, note, table, readout, className, children }: Fig
   );
 }
 
-export function DataTable({ columns, rows }: Table) {
+function DataTable({ columns, rows }: Table) {
   return (
     <div className="overflow-x-auto">
       <table className="tabular w-full text-sm">

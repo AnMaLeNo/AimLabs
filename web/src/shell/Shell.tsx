@@ -104,8 +104,6 @@ function useFreshLists() {
   const { data: runs } = useRuns();
   const connection = useLive((state) => state.connection);
   const lastRun = useLive((state) => state.lastRun);
-  const recording = useLive(({ snapshot }) => snapshot?.recording != null);
-  const open = useLive(({ snapshot }) => snapshot?.settings.network.remoteLab ?? false);
 
   useEffect(() => {
     if (runs) live.noteRuns(runs);
@@ -113,13 +111,6 @@ function useFreshLists() {
   useEffect(() => {
     if (lastRun) void queries.invalidateQueries({ queryKey: ["runs"] });
   }, [queries, lastRun]);
-  useEffect(() => {
-    if (!recording) void queries.invalidateQueries({ queryKey: ["sessions"] });
-  }, [queries, recording]);
-  useEffect(() => {
-    // Les adresses à donner à une autre machine changent avec ce réglage.
-    void queries.invalidateQueries({ queryKey: ["lab"] });
-  }, [queries, open]);
   useEffect(() => {
     if (connection === "open") void queries.invalidateQueries();
   }, [queries, connection]);

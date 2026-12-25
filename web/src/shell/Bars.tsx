@@ -1,6 +1,6 @@
 import { NavLink } from "react-router";
 
-import { useCommand, useLab, useLive } from "../api/hooks";
+import { useBenchRunning, useCommand, useLab, useLive } from "../api/hooks";
 import { clock, fixed, ms } from "../domain/format";
 import { Button, ConfirmButton } from "../ui/Button";
 import { cx } from "../ui/classes";
@@ -91,6 +91,8 @@ function Hand() {
   const playing = useLive(({ snapshot }) => snapshot?.playing ?? null);
   const embedded = useLab().data?.embedded ?? false;
   const command = useCommand();
+  // Une épreuve ne se met pas en pause : elle s'arrête, et le bouton est juste en dessous.
+  const taken = useBenchRunning();
   if (playing === null) return null;
   return (
     <div className="flex items-center gap-1 px-2">
@@ -99,7 +101,7 @@ function Hand() {
           Quitter
         </ConfirmButton>
       )}
-      {playing ? (
+      {taken ? null : playing ? (
         <Button className="border-horizon" onClick={() => command.mutate({ do: "pause" })}>
           Mettre en pause
         </Button>

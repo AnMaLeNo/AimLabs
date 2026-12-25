@@ -4,6 +4,7 @@ import { expect, it } from "vitest";
 
 import { RequestError } from "../../api/http";
 import type { BotProgramState } from "../../api/types";
+import { DEFAULTS } from "../../domain/bench";
 import { BOT, fakeLive, GAME, serve, show } from "../../test/world";
 import { BotPanel } from "./BotPanel";
 
@@ -34,7 +35,7 @@ it("quand il ne se compile pas, ouvre son journal et met la première erreur en 
     }),
   );
   state({ kind: "failed", code: 101 });
-  expect(screen.getByText("Il s’est arrêté tout seul (code 101).")).toBeVisible();
+  expect(screen.getByText("Arrêté sur une erreur (code 101).")).toBeVisible();
   expect(screen.getByRole("alert")).toHaveTextContent("cannot find value `conf` in this scopebots/tireur/src/main.rs:41:32");
 });
 
@@ -45,6 +46,15 @@ it("connecté, montre ses paramètres et les lui transmet", async () => {
   await user.click(screen.getByRole("switch", { name: "Anticiper" }));
   expect(sent).toHaveBeenLastCalledWith({ do: "setBotParam", with: { id: "anticipate", value: false } });
   expect(screen.getByRole("switch", { name: "Anticiper" })).not.toBeChecked();
+});
+
+it("pendant une épreuve, ses paramètres ne bougent plus", () => {
+  const { say, state } = open();
+  state({ kind: "running" });
+  const bench = { bench: DEFAULTS.crossing, progress: 0, remainingSeconds: 60, step: { kind: "settling" }, done: 0, succeeded: 0 } as const;
+  act(() => say({ ...GAME, playing: true, bot: BOT, bench }));
+  expect(screen.getByRole("switch", { name: "Anticiper" })).toBeDisabled();
+  expect(screen.getByRole("switch", { name: "Armé le temps de l’épreuve" })).toBeDisabled();
 });
 
 it("un réglage refusé revient en arrière et dit pourquoi, à côté de lui", async () => {

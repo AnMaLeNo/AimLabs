@@ -19,7 +19,7 @@ import type {
 import { DEFAULTS } from "../src/domain/bench.ts";
 import { type Author, AUTHORS, evaluate, pastModels, pastRuns, pastSessions, record, REFERENCE_MEASURES, RULES, summarize } from "./archive.ts";
 import { agents, weapons } from "./catalogue.ts";
-import { buildLines, connectedLines, defaults, type FakeProgram, PROGRAMS, startLines } from "./programs.ts";
+import { buildLines, connectedLines, defaults, type FakeProgram, fromLab, launchLines, PROGRAMS } from "./programs.ts";
 import { Random } from "./random.ts";
 import { play, type Played } from "./trials.ts";
 import { VERTICAL_FOV } from "./vision.ts";
@@ -81,7 +81,7 @@ export class FakeLab {
   #commands = 0;
   #recording: number | null = null;
   #log: LogLine[] = [];
-  #bench: { bench: BenchConfig; author: Author; played: Played; done: number; clock: number } | null = null;
+  #bench: { bench: BenchConfig; author: Author; played: Played; done: number; clock: number; fromInterface: boolean } | null = null;
   #runs: Run[] = [];
   #sessions: BehaviorReport[] = [];
   #models: ModelInfo[] = [];
@@ -163,7 +163,7 @@ export class FakeLab {
       agents,
       weapons,
       dataDir: "/home/antoine/.local/share/aimlabs",
-      remoteUrls: this.#settings.network.remoteLab ? ["http://192.168.1.10:4646/?code=7F3K"] : [],
+      remoteUrls: this.#settings.network.remoteLab ? ["http://192.168.1.10:4646/?code=k3m9x2c7tq4z"] : [],
     };
   }
 
@@ -223,6 +223,8 @@ export class FakeLab {
       if (this.#bench) throw new Refused("Une épreuve est en cours : arrête-la d’abord.");
       this.#settings = { ...this.#settings, ...change };
     };
+    const frozen = ["reset", "arm", "startBench"].includes(command.do) || (this.#bench?.author !== AUTHORS.human && ["pause", "setBotParam", "resetBotParams"].includes(command.do));
+    if (this.#bench && frozen) throw new Refused("Une épreuve est en cours : arrête-la d’abord.");
     switch (command.do) {
       case "resume":
         this.#playing = true;
@@ -253,7 +255,6 @@ export class FakeLab {
         if (!command.with) this.#recording = null;
         return set({ recording: command.with });
       case "reset":
-        if (this.#bench) throw new Refused("Une épreuve est en cours : arrête-la d’abord.");
         this.#stats = { shots: 0, hits: 0, headshots: 0, kills: 0 };
         break;
       case "arm":
@@ -267,10 +268,10 @@ export class FakeLab {
         this.#values = defaults(this.#running?.params ?? []);
         break;
       case "startBench": {
-        if (this.#bench) throw new Refused("Une épreuve est déjà en cours.");
         const { bench, oracle } = command.with;
         const author = this.#author(bench, oracle);
-        this.#bench = { bench, author, played: play(bench, author.skill, this.#random), done: 0, clock: 0 };
+        this.#bench = { bench, author, played: play(bench, author.skill, this.#random), done: 0, clock: 0, fromInterface: !this.#playing };
+        this.#playing = true;
         break;
       }
       case "stopBench":
@@ -317,8 +318,9 @@ export class FakeLab {
 
   #finishBench(interrupted: boolean): void {
     if (!this.#bench) return;
-    const { bench, author } = this.#bench;
+    const { bench, author, fromInterface } = this.#bench;
     this.#bench = null;
+    this.#playing = !fromInterface;
     const run = record(author, bench, Math.round(Date.now() / 1000), 60, this.#random, { interrupted, rules: this.#settings.rules });
     this.#runs = [run, ...this.#runs];
     this.#send({ kind: "runSaved", run: summarize(run) });
@@ -336,16 +338,18 @@ export class FakeLab {
     const found = PROGRAMS.find(({ program }) => program.id === id);
     if (!found) throw new Refused("Ce programme n’existe plus.", 404);
     this.#running = found;
-    this.#write(startLines(id), true);
+    this.#write(launchLines("build", id), true);
     this.#state(id, { kind: "building" });
     if (wait === null) return this.#write(buildLines(id, false).slice(0, 2));
     this.#later(wait, () => {
       this.#write(buildLines(id, found.broken ?? false));
       if (found.broken) {
+        this.#write([fromLab(`${found.program.name} ne se compile pas (code 101).`)]);
         this.#running = null;
         this.#state(id, { kind: "failed", code: 101 });
         return;
       }
+      this.#write(launchLines("run", id));
       this.#state(id, { kind: "running" });
       this.#values = { ...defaults(found.params) };
       this.#armed = true;
@@ -357,7 +361,10 @@ export class FakeLab {
   }
 
   stop(): void {
-    if (this.#running) this.#state(this.#running.program.id, { kind: "stopped" });
+    if (this.#running) {
+      this.#write([fromLab(`${this.#running.program.name} est arrêté.`)]);
+      this.#state(this.#running.program.id, { kind: "stopped" });
+    }
     this.#running = null;
     this.#connected = false;
   }
@@ -429,7 +436,7 @@ export class FakeLab {
 
   train(request: TrainingRequest): void {
     if (this.#training && this.#training.failure === null) throw new Refused("Un entraînement est déjà en cours.");
-    if (this.#models.some(({ id }) => id === request.name)) throw new Refused(`Il y a déjà un modèle « ${request.name} ».`);
+    if (this.#models.some(({ id }) => id === request.name)) throw new Refused(`Un modèle s’appelle déjà « ${request.name} ».`);
     this.#training = { request, step: 0, stepsPerSecond: 21.4, loss: [], evaluation: [], failure: null };
     this.#announce();
   }

@@ -24,7 +24,7 @@ export const RULES: Rules = { look: true, fire: true, vision: "native", truth: f
 
 const DAY = 86_400;
 
-export const LATENCY = (think: number, transport: number): Latency => {
+const LATENCY = (think: number, transport: number): Latency => {
   const capture = 2.1;
   const total = capture + transport + think;
   return { capture, think, transport, total, totalP90: total * 1.24 };

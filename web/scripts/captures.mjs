@@ -106,7 +106,7 @@ try {
       page.on("pageerror", (error) => problems.push(error.message));
       page.on("console", (message) => message.type() === "error" && !/Failed to load resource|WebSocket connection/.test(message.text()) && problems.push(message.text()));
       const embedded = capture.embedded && !size.phone;
-      await page.goto(`${base}${capture.path}${embedded ? `${capture.path.includes("?") ? "&" : "?"}dans-le-jeu` : ""}`);
+      await page.goto(`${base}${embedded ? "/?embedded" : capture.path}`);
       if (embedded) await page.addStyleTag({ content: SCENE });
       await page.waitForTimeout(capture.wait ?? 900);
       try {

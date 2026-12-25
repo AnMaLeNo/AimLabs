@@ -23,7 +23,7 @@ export function CrossingView({ result, bench }: { result: CrossingResult; bench:
 }
 
 /** Une ligne par hauteur du réticule : leurs points se relient d'une distance à l'autre. */
-export function limitSeries(result: CrossingResult): LimitSeries[] {
+function limitSeries(result: CrossingResult): LimitSeries[] {
   const heights = [...new Set(result.series.map(({ height }) => height))];
   return heights.map((height, index) => ({
     key: height,
@@ -38,6 +38,7 @@ function Limits({ result, speeds }: { result: CrossingResult; speeds: CrossingSp
   const series = limitSeries(result);
   return (
     <Figure
+      level={2}
       title="Vitesse limite selon la distance"
       note="La vitesse à laquelle un passage sur deux réussit, en m/s. La barre contient la vraie valeur neuf fois sur dix."
       readout={text ?? "Pointe une distance pour lire son intervalle."}
@@ -53,7 +54,7 @@ function Limits({ result, speeds }: { result: CrossingResult; speeds: CrossingSp
 
 function Shares({ result, speed }: { result: CrossingResult; speed: number }) {
   return (
-    <Figure title={`Passages réussis à ${withUnit(plain(speed), "m/s")}`}>
+    <Figure level={2} title={`Passages réussis à ${withUnit(plain(speed), "m/s")}`}>
       <ul className="space-y-1.5">
         {result.series.map(({ height, distance, passes }) => {
           const done = passes.filter(({ success }) => success).length;

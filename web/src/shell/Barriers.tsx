@@ -1,6 +1,6 @@
 import { type FormEvent, useId, useState } from "react";
 
-import { accessUrl } from "../api/proposals";
+import { accessUrl } from "../api/http";
 import { Button } from "../ui/Button";
 import { CopyText } from "../ui/CopyText";
 import { Empty } from "../ui/Notice";
@@ -18,7 +18,7 @@ export function Unreachable() {
   );
 }
 
-/** L'interface ouverte d'une autre machine, sans le code que le jeu affiche. */
+/** Le code a changé pendant que la page était ouverte sur une autre machine. */
 export function Locked({ reason }: { reason: string }) {
   const id = useId();
   const [code, setCode] = useState("");
@@ -40,7 +40,7 @@ export function Locked({ reason }: { reason: string }) {
           onChange={(event) => setCode(event.target.value)}
           autoFocus
           autoComplete="off"
-          autoCapitalize="characters"
+          autoCapitalize="none"
           spellCheck={false}
           className="tabular h-[2.3rem] min-w-0 flex-1 rounded-sm border border-line-strong bg-page px-3 text-lg font-[600] tracking-[0.12em] focus:border-focus focus:outline-none max-sm:h-11"
         />

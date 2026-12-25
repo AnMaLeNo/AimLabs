@@ -261,7 +261,7 @@ export function RangeFacts() {
           À {metres(range.distance)}, {bot} voit {withUnit(fixed(wide, 1), "m")} de large{escapes && " : la cible en sort"}.{" "}
         </>
       )}
-      {moves && total !== null && `Pendant une décision, la cible avance de ${travelText((range.speed * total) / 1000)}.`}
+      {moves && total !== null && `${escapes ? "Elle" : "La cible"} avance de ${travelText((range.speed * total) / 1000)} par décision.`}
     </p>
   );
 }

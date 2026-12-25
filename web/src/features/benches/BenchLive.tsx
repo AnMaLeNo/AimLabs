@@ -218,7 +218,7 @@ interface TrialRow {
 
 function TrialRows({ rows }: { rows: readonly TrialRow[] }) {
   return (
-    <ul className="border-t border-line">
+    <ul className="max-w-[58rem] border-t border-line">
       {rows.map(({ key, name, count, trail, current }) => {
         const places = Math.max(count, trail.length + (current ? 1 : 0));
         return (

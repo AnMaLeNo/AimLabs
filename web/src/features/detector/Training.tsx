@@ -13,6 +13,8 @@ import { Picker } from "../../ui/Picker";
 import { Drawing, pointIn, rem, useSize } from "../../ui/Drawing";
 
 const SCRATCH = "";
+/** Ce que le labo accepte : le nom devient celui d'un fichier. */
+const NAME = /^[A-Za-z0-9][\w-]{0,63}$/;
 
 /** Apprendre un nouveau modèle, d'ici. */
 export function TrainingForm({ models }: { models: readonly ModelInfo[] }) {
@@ -21,11 +23,17 @@ export function TrainingForm({ models }: { models: readonly ModelInfo[] }) {
   const [name, setName] = useState("");
   const [steps, setSteps] = useState(20_000);
   const [from, setFrom] = useState(models[0]?.id ?? SCRATCH);
-  const taken = models.some((model) => model.id === name.trim());
+  const wanted = name.trim();
+  const problem = !NAME.test(wanted)
+    ? "Des lettres sans accent, des chiffres, des tirets et des soulignés seulement."
+    : // Deux fichiers qui ne diffèrent que par la casse n'en font qu'un sur un Mac ou sous Windows.
+      models.some(({ id }) => id.toLowerCase() === wanted.toLowerCase())
+      ? "Il y a déjà un modèle de ce nom."
+      : null;
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    start.mutate({ name: name.trim(), steps, from: from === SCRATCH ? null : from });
+    start.mutate({ name: wanted, steps, from: from === SCRATCH ? null : from });
   }
 
   return (
@@ -42,10 +50,10 @@ export function TrainingForm({ models }: { models: readonly ModelInfo[] }) {
           autoComplete="off"
           spellCheck={false}
           placeholder="loin-v3"
-          aria-invalid={taken}
+          aria-invalid={wanted !== "" && problem !== null}
           className="h-[1.95rem] w-full rounded-sm border border-line-strong bg-page px-2.5 font-[540] placeholder:text-ink-3 focus:border-focus focus:outline-none max-sm:h-11"
         />
-        {taken && <p className="mt-1 text-sm text-kill-ink">Il y a déjà un modèle de ce nom.</p>}
+        {wanted !== "" && problem && <p className="mt-1 text-sm text-kill-ink">{problem}</p>}
       </div>
       <Picker
         label="Partir de"
@@ -56,7 +64,7 @@ export function TrainingForm({ models }: { models: readonly ModelInfo[] }) {
       />
       <NumberField label="Pas d’entraînement" value={steps} min={1000} max={1_000_000} step={1000} onChange={setSteps} />
       <p className="text-sm text-ink-3">Partir d’un modèle existant demande bien moins de pas que partir de zéro.</p>
-      <Button type="submit" look="action" icon="play" className="w-full" disabled={name.trim() === "" || taken || start.isPending}>
+      <Button type="submit" look="action" icon="play" className="w-full" disabled={problem !== null || start.isPending}>
         Lancer l’entraînement
       </Button>
       {start.error && <Notice error>{start.error.message}</Notice>}
@@ -91,13 +99,24 @@ export function TrainingLive({ training }: { training: TrainingStatus }) {
           </ConfirmButton>
         )}
       </div>
-      {failure && <Notice error className="mt-2">{failure}</Notice>}
+      {failure && <Failure text={failure} />}
       {stop.error && <Notice error className="mt-2">{stop.error.message}</Notice>}
       <div role="progressbar" aria-label="Avancement de l’entraînement" aria-valuenow={Math.round((step / request.steps) * 100)} aria-valuemin={0} aria-valuemax={100} aria-valuetext={percent(step / request.steps)} className="my-3 h-1.5 bg-press">
         <div className="h-full origin-left bg-horizon transition-transform duration-300" style={{ transform: `scaleX(${step / request.steps})` }} />
       </div>
       {loss.length > 1 && <LossCurve loss={loss} steps={request.steps} />}
     </section>
+  );
+}
+
+/** Une phrase, puis les dernières lignes que l'entraînement a écrites. */
+function Failure({ text }: { text: string }) {
+  const [sentence, ...lines] = text.split("\n");
+  return (
+    <Notice error className="mt-2">
+      {sentence}
+      {lines.length > 0 && <pre className="mt-1 max-h-40 overflow-auto font-mono text-xs whitespace-pre-wrap text-ink-2">{lines.join("\n")}</pre>}
+    </Notice>
   );
 }
 

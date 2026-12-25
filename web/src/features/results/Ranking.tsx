@@ -63,7 +63,7 @@ function Group({ group }: { group: BenchGroup }) {
  * Le classement d'une épreuve : une ligne par bot et par version, un point par résultat, tous sur la même échelle. Le
  * rang vient de la médiane : passer l'épreuve dix fois ne fait pas monter.
  */
-export function Standings({ group }: { group: BenchGroup }) {
+function Standings({ group }: { group: BenchGroup }) {
   const { standings, ceiling } = group;
   const all = [...standings, ...(ceiling ? [ceiling] : [])].flatMap(({ runs }) => runs.map(({ headline }) => headline));
   const unit = all[0]?.unit;

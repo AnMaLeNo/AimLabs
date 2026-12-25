@@ -97,7 +97,7 @@ function Status({ active }: { active: BotProgram | null }) {
     case "running":
       return <p className="text-sm text-ink-2">Il tourne, mais ne s’est pas encore connecté au jeu.</p>;
     case "failed":
-      return <p className="text-sm text-kill-ink">Il s’est arrêté tout seul{active.state.code === null ? "" : ` (code ${active.state.code})`}.</p>;
+      return <p className="text-sm text-kill-ink">Arrêté sur une erreur{active.state.code === null ? "" : ` (code ${active.state.code})`}.</p>;
     default:
       return <p className="text-sm text-ink-2">Choisis-en un, ou lance le tien.</p>;
   }
@@ -164,7 +164,7 @@ function YourOwn({ alone }: { alone: boolean }) {
     <div className={cx("space-y-2.5 text-sm", !alone && "border-t border-line pt-3")}>
       <h3 className="text-base">Lancer le tien</h3>
       <p className="text-ink-2">
-        Un programme rangé dans <code className="font-mono text-xs text-ink">bots/</code> apparaît dans cette liste. Lancé dans un terminal de cette machine, il se connecte au jeu tout seul.
+        Un dossier dans <code className="font-mono text-xs text-ink">bots/</code> avec un <code className="font-mono text-xs text-ink">bot.toml</code> apparaît dans cette liste. Lancé dans un terminal de cette machine, il se connecte au jeu tout seul.
       </p>
       <CopyText name="la commande" text="cargo run --release -p mon-bot" />
       {addresses && addresses.length > 0 ? (

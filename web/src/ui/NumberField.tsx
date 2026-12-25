@@ -4,7 +4,7 @@ import { plain } from "../domain/format";
 import { clamp, snap } from "../domain/stats";
 import { cx } from "./classes";
 
-export interface NumberFieldProps {
+interface NumberFieldProps {
   label: string;
   value: number;
   onChange(value: number): void;

@@ -17,7 +17,8 @@ interface LimitChartProps {
   height?: number;
 }
 
-const MARGIN = { top: 14, bottom: 26, left: 34 };
+/** En haut, de quoi écrire la valeur d'un point posé sur la dernière ligne. */
+const MARGIN = { top: 24, bottom: 26, left: 34 };
 
 /** La vitesse limite selon la distance : un point par distance, et la barre qui contient la vraie valeur neuf fois sur dix. */
 export function LimitChart({ series, onRead, height = 210 }: LimitChartProps) {

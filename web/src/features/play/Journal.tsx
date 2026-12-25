@@ -17,7 +17,8 @@ export function Journal({ failed }: { failed: boolean }) {
   useEffect(() => {
     const element = box.current;
     if (!element) return;
-    if (fault) element.querySelector(`[data-line="${fault.index}"]`)?.scrollIntoView({ block: "start" });
+    const line = fault && element.querySelector(`[data-line="${fault.index}"]`);
+    if (line) element.scrollTop += line.getBoundingClientRect().top - element.getBoundingClientRect().top;
     else if (following) element.scrollTop = element.scrollHeight;
   }, [lines, following, fault]);
 

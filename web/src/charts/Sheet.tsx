@@ -151,7 +151,7 @@ function Limit({ limit, top, labelWidth, right }: { limit: NonNullable<SheetProp
 const SWATCHES = {
   body: { text: "la cible est sous le réticule", drawing: <rect x="0" y="3" width="24" height="10" fill="#4a515b" /> },
   seen: {
-    text: "le bot l’a signalée",
+    text: "signalée à raison",
     drawing: (
       <>
         <rect x="0" y="3" width="24" height="10" fill="#4a515b" />

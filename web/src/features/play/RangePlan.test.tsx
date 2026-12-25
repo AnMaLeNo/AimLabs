@@ -2,6 +2,7 @@ import { act, fireEvent, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 
+import { DEFAULTS } from "../../domain/bench";
 import { fitFrame, rangeExtent } from "../../domain/plan";
 import { fakeLive, GAME, serve, show } from "../../test/world";
 import { RangePlan } from "./RangePlan";
@@ -33,6 +34,24 @@ it("tirer la cible change sa distance, à l'échelle du plan", () => {
   fireEvent.pointerUp(target);
   fireEvent.pointerMove(target, { clientX: 260, clientY: 0 });
   expect(target).toHaveAttribute("aria-valuenow", "7");
+});
+
+it("ne mène jamais la cible hors de ce que le stand propose", () => {
+  const { target } = open();
+  fireEvent.pointerDown(target, { button: 0, clientX: 240, clientY: 200 });
+  fireEvent.pointerMove(target, { clientX: 240, clientY: 5000 });
+  expect(target).toHaveAttribute("aria-valuenow", "2");
+  fireEvent.pointerMove(target, { clientX: 240, clientY: -50_000 });
+  expect(target).toHaveAttribute("aria-valuenow", "60");
+});
+
+it("pendant une épreuve, montre le passage qu'elle joue et ne se laisse plus tirer", () => {
+  const { say, sent, target } = open();
+  const step = { kind: "crossing", height: "chest", distance: 20, speed: 12 } as const;
+  act(() => say({ ...GAME, bench: { bench: DEFAULTS.crossing, progress: 0, remainingSeconds: 60, step, done: 0, succeeded: 0 } }));
+  expect(target).toHaveAttribute("aria-valuenow", "20");
+  expect(target).toHaveAttribute("aria-disabled", "true");
+  expect(sent).not.toHaveBeenCalled();
 });
 
 it("se règle aussi au clavier", async () => {

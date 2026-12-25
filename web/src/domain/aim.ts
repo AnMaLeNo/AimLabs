@@ -37,7 +37,7 @@ export function acquisitionDomain(results: readonly AimResult[]): [number, numbe
 }
 
 /** Une cible qu'on ne touche pas reste deux secondes (`EXPOSURE` dans `core`). */
-export const EXPOSURE_MS = 2000;
+const EXPOSURE_MS = 2000;
 
 export interface AimSummary {
   reach: number | null;

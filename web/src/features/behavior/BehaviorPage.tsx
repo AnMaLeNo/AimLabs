@@ -188,7 +188,7 @@ function Verdict({ report: { session } }: { report: BehaviorReport }) {
   const { id, startedAt, seconds, stage, weapon, shots, hits, score } = session;
   return (
     <header className="border-b border-line pt-5 pb-5">
-      <Link to="/comportement" className="mb-1 inline-flex items-center gap-1 text-sm text-ink-2 hover:text-ink md:hidden">
+      <Link to="/comportement" className="mb-1 inline-flex items-center gap-1 text-sm text-ink-2 hover:text-ink max-sm:min-h-11 md:hidden">
         <Icon name="left" /> Toutes les parties
       </Link>
       <div className="flex items-start gap-x-5 gap-y-2 max-sm:flex-wrap">

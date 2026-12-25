@@ -4,7 +4,7 @@ import { Link, useSearchParams } from "react-router";
 
 import { runQuery, useLive } from "../../api/hooks";
 import type { Run } from "../../api/types";
-import { BENCH_TEXTS, benchDifferences, benchFields, canonical, type Field, headlineName, headlineText, lineUp, playerName } from "../../domain/bench";
+import { BENCH_TEXTS, benchDifferences, benchFields, canonical, type Field, headlineBound, headlineName, headlineText, lineUp, playerName } from "../../domain/bench";
 import { list, when } from "../../domain/format";
 import { MOST_COMPARED } from "../../domain/ranking";
 import { known } from "../../domain/stats";
@@ -43,7 +43,7 @@ export function ComparePage() {
   return (
     <article className="px-5 pb-10 max-sm:px-4">
       <header className="pt-4">
-        <Link to={`/resultats?vue=date&choix=${ids.join(",")}`} className="inline-flex items-center gap-1 text-sm text-ink-2 hover:text-ink">
+        <Link to={`/resultats?vue=date&choix=${ids.join(",")}`} className="inline-flex items-center gap-1 text-sm text-ink-2 hover:text-ink max-sm:min-h-11">
           <Icon name="left" /> Changer les résultats comparés
         </Link>
         <h1 className="sr-only">Comparer {contenders.length} résultats</h1>
@@ -81,7 +81,7 @@ function Contenders({ contenders, onRemove }: { contenders: readonly Contender[]
             </span>
             <span className="figure mt-2 block text-2xl">{headlineText(run.headline)}</span>
             <span className="block text-xs text-ink-2">
-              {headlineName(run).toLowerCase()}, {when(run.startedAt)}
+              {[headlineName(run).toLowerCase(), headlineBound(run), when(run.startedAt)].filter(Boolean).join(", ")}
             </span>
           </Link>
           {onRemove && <Button look="quiet" small icon="cross" aria-label={`Retirer ${letter}`} onClick={() => onRemove(run.id)} className="absolute top-2 right-1" />}
