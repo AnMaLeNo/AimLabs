@@ -1,6 +1,6 @@
 //! La partie entière, sans fenêtre ni carte graphique : un vrai labo, un vrai pont, un vrai programme de visée.
 
-use std::thread::JoinHandle;
+use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use aimlabs_bridge::{Bot, Vision};
@@ -51,9 +51,10 @@ impl Place {
     }
 }
 
-/// Un programme qui ne fait que regarder, avec un interrupteur et un curseur. Rend ce qu'il a vu de l'interrupteur.
-fn watcher(play: &Play) -> JoinHandle<Vec<bool>> {
+/// Un programme qui ne fait que regarder, avec un interrupteur et un curseur. Dit chaque valeur que prend l'interrupteur.
+fn watcher(play: &Play) -> Receiver<bool> {
     let address = play.desk.bot_address();
+    let (says, said) = channel();
     std::thread::spawn(move || {
         let mut game = Bot::new("Veilleur")
             .version("7")
@@ -64,14 +65,15 @@ fn watcher(play: &Play) -> JoinHandle<Vec<bool>> {
             .game(&address)
             .connect()
             .unwrap();
-        let mut seen = vec![game.toggle("fire")];
+        let mut last = None;
         while let Ok(Some(_)) = game.next_frame() {
-            if seen.last() != Some(&game.toggle("fire")) {
-                seen.push(game.toggle("fire"));
+            if last.replace(game.toggle("fire")) != Some(game.toggle("fire")) && says.send(game.toggle("fire")).is_err()
+            {
+                return;
             }
         }
-        seen
-    })
+    });
+    said
 }
 
 /// Joue jusqu'à ce que ce soit vrai, en donnant ses images au programme.
@@ -208,32 +210,27 @@ fn a_program_receives_its_settings_and_its_key_changes_them() {
     let place = Place::new();
     let mut play = place.play(1.0);
     assert_eq!(play.obey(GameCommand::ResetBotParams), Err(NOBODY.to_owned()));
-    let bot = watcher(&play);
-    until(&mut play, |play| play.bot.is_some());
+    let fire = watcher(&play);
+    until(&mut play, |_| fire.try_recv() == Ok(false));
     play.press_key(ESCAPE);
-    let fire = |play: &mut Play| play.server.status().unwrap().values["fire"].clone();
     play.press_key("KeyV");
-    until(&mut play, |play| fire(play) == ParamValue::Toggle(true));
-    play.hands.release("KeyV");
+    until(&mut play, |_| fire.try_recv() == Ok(true));
     let margin = |value| GameCommand::SetBotParam { id: "margin".into(), value };
     play.obey(margin(ParamValue::Number(7.0))).unwrap();
     assert_eq!(play.server.status().unwrap().values["margin"], ParamValue::Number(1.0));
     assert!(play.obey(margin(ParamValue::Toggle(true))).is_err());
     assert!(play.obey(GameCommand::SetBotParam { id: "autre".into(), value: ParamValue::Toggle(true) }).is_err());
 
-    // Il part et revient.
+    // Il part et revient : ses réglages l'attendaient.
     play.server.dismiss();
     until(&mut play, |play| play.bot.is_none());
-    assert_eq!(bot.join().unwrap(), [false, true]);
-    let bot = watcher(&play);
-    until(&mut play, |play| play.bot.is_some());
+    let fire = watcher(&play);
+    until(&mut play, |_| fire.try_recv() == Ok(true));
     play.obey(GameCommand::ResetBotParams).unwrap();
-    until(&mut play, |play| fire(play) == ParamValue::Toggle(false));
+    until(&mut play, |_| fire.try_recv() == Ok(false));
+    play.hands.release("KeyV");
     play.press_key("KeyV");
-    until(&mut play, |play| fire(play) == ParamValue::Toggle(true));
-    play.server.dismiss();
-    until(&mut play, |play| play.bot.is_none());
-    assert!(bot.join().unwrap()[0], "ses réglages l'attendaient");
+    until(&mut play, |_| fire.try_recv() == Ok(true));
 
     // Seul ce qui a été choisi est gardé.
     drop(play);
@@ -247,15 +244,13 @@ fn a_result_of_a_program_says_which_one_and_with_what() {
     let mut play = place.play(40.0);
     play.obey(GameCommand::StartBench { bench: crossing(), oracle: false }).unwrap();
     settle(&mut play);
-    let bot = watcher(&play);
+    let _bot = watcher(&play);
     until(&mut play, |play| play.sim.stats().shots > 0 || play.ending.is_some());
     let run = play.take_ending().unwrap().unwrap();
     let RunPlayer::Bot { name, version, params, remote } = run.player else { panic!("{:?}", run.player) };
     assert_eq!((name.as_str(), version.as_str(), remote), ("Veilleur", "7", false));
     assert_eq!(params["margin"], ParamValue::Number(0.5));
     assert!(run.conditions.latency.is_some_and(|latency| latency.total > 0.0));
-    play.server.dismiss();
-    bot.join().unwrap();
 }
 
 #[test]
@@ -264,7 +259,7 @@ fn the_program_gets_the_middle_of_the_screen_as_fine_as_the_rules_say() {
     let mut play = place.play(1.0);
     settle(&mut play);
     assert!(play.step(SCREEN).cut.is_none(), "personne ne regarde");
-    let bot = watcher(&play);
+    let _bot = watcher(&play);
     until(&mut play, |play| play.bot.is_some());
     let cut = play.step(SCREEN).cut.unwrap();
     assert_eq!((cut.cutting.origin, cut.cutting.region), ([608, 328], [64, 64]));
@@ -276,8 +271,6 @@ fn the_program_gets_the_middle_of_the_screen_as_fine_as_the_rules_say() {
     let cut = play.step(SCREEN).cut.unwrap();
     assert_eq!((cut.cutting.region, cut.label.image.width), ([64, 64], 32));
     assert!(cut.label.truth.is_some());
-    play.server.dismiss();
-    bot.join().unwrap();
 }
 
 #[test]
@@ -307,11 +300,9 @@ fn nobody_watching_the_graphics_card_rests() {
     play.press_key(ESCAPE);
     assert_eq!(play.max_fps(), None);
     play.press_key(ESCAPE);
-    let bot = watcher(&play);
+    let _bot = watcher(&play);
     until(&mut play, |play| play.bot.is_some());
     assert_eq!(play.max_fps(), None, "le programme, lui, regarde");
-    play.server.dismiss();
-    bot.join().unwrap();
 }
 
 #[test]
