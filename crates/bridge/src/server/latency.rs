@@ -120,6 +120,7 @@ mod tests {
             yaw: 0.0,
             pitch: 0.0,
             armed: true,
+            ready: true,
             truth: None,
         }
     }

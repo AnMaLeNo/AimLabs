@@ -45,7 +45,7 @@ struct Place {
 enum Command {
     /// Ouvre le jeu (c'est aussi ce que fait aimlabs tout court)
     Play(play::PlayArgs),
-    /// Passe une épreuve et dit ce qu'elle a mesuré
+    /// Passe une épreuve et dit ce qu'elle a mesuré ; Ctrl+C l'arrête et garde ce qui est fait
     Bench(Box<bench::BenchArgs>),
     /// Ouvre l'interface sans le jeu : relire des résultats, entraîner le détecteur
     Lab(lab::LabArgs),

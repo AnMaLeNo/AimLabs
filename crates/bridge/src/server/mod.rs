@@ -22,7 +22,6 @@ use aimlabs_core::settings::Rules;
 
 use crate::buffers::{Buffer, Buffers, lock};
 use crate::view::View;
-use crate::wire::Goodbye;
 use client::Client;
 use door::Door;
 
@@ -55,6 +54,7 @@ const WATCH_TIME: Duration = Duration::from_secs(1);
 ///         yaw: 0.0,
 ///         pitch: 0.0,
 ///         armed: true,
+///         ready: true,
 ///         truth: None,
 ///     };
 ///     server.show(picture, |pixels| {
@@ -84,6 +84,8 @@ pub struct Picture {
     pub yaw: f32,
     pub pitch: f32,
     pub armed: bool,
+    /// L'arme est prête à tirer.
+    pub ready: bool,
     /// Où sont les cibles, en pixels de cette image. Le programme ne l'apprend que si les règles le permettent.
     pub truth: Option<Truth>,
 }
@@ -226,11 +228,6 @@ impl Server {
         lock(&self.shared.state).client.is_some()
     }
 
-    /// Le nom du programme connecté. À demander à chaque image plutôt que [`status`](Self::status), qui fait des calculs.
-    pub fn bot_name(&self) -> Option<Arc<str>> {
-        lock(&self.shared.state).client.as_ref().map(|client| Arc::clone(&client.name))
-    }
-
     /// Les commandes reçues depuis le dernier appel, avec leur instant d'arrivée, dans l'ordre.
     pub fn take_commands(&self) -> Vec<TimedCommand> {
         std::mem::take(&mut lock(&self.shared.state).commands).into()
@@ -319,14 +316,6 @@ impl Server {
     /// Ce que le programme a écrit dans le journal depuis le dernier appel, et pourquoi le pont l'a coupé s'il l'a fait.
     pub fn take_log(&self) -> Vec<String> {
         std::mem::take(&mut lock(&self.shared.state).log).into()
-    }
-
-    /// Demande au programme de s'arrêter.
-    pub fn dismiss(&self) {
-        if let Some(client) = &mut lock(&self.shared.state).client {
-            client.goodbye = Some(Goodbye::Stop);
-            self.shared.to_send.notify_all();
-        }
     }
 }
 

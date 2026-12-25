@@ -100,7 +100,8 @@ let mut game = Bot::new("Tireur").version(env!("CARGO_PKG_VERSION"))
     .sees(Vision::square(384))
     .connect()?;                                      // AIMLABS_GAME, ou --game hôte:port, ou cette machine
 
-while let Some(frame) = game.next_frame()? {          // la plus récente ; celles qu'on n'a pas eu le temps de voir sont sautées
+loop {
+    let frame = game.next_frame()?;                   // la plus récente ; celles qu'on n'a pas eu le temps de voir sont sautées
     if frame.on_target() { game.fire()?; }
 }
 ```
@@ -110,6 +111,8 @@ Côté jeu, `Server` tient un client à la fois, reçoit les commandes avec leur
 ## `game` : le jeu
 
 Une image, dans l'ordre : entrées et commandes → `Sim::step` → rendu dans une texture à la taille de l'écran → **découpe pour le bot sur le GPU** → HUD → affichage. Un fil dédié attend la fin du GPU et donne les octets au pont sans attendre l'image suivante ; un autre attend l'écran, que le jeu n'attend jamais. La même chaîne tourne **sans fenêtre** (`aimlabs bench --view 1920x1080`) : mêmes pixels, même code.
+
+Le jeu ne dessine pas plus d'images que quelqu'un n'en regarde. Un bot dont le réseau occupe la même carte graphique dit combien il en regarde (`Vision::max_rate`) : sur une RTX 3080, la latence y gagne la moitié.
 
 L'image de la partie n'a que huit bits par couleur, et pas de grain : elle se compresse mieux pour un bot distant. Les bandes qui se verraient dans ses dégradés s'effacent à l'affichage, pour le joueur seul. Une épreuve ne commence qu'avec son bot et tous les modèles qu'elle montre ; s'il en manque un, elle s'arrête et dit pourquoi, plutôt que de mesurer un mannequin.
 

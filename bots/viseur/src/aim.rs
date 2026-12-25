@@ -9,8 +9,6 @@ use aimlabs_tracking::{Part, People, Person, Sighting};
 const PATIENCE: f64 = 0.030;
 /// On ne vise que ce que le détecteur reconnaît à ce point.
 const SURE: f32 = 0.5;
-/// Images qu'il faut pour tourner la vue vers quelqu'un : le détecteur se trompe parfois, rarement plusieurs fois de suite.
-const CONFIRMED: u32 = 3;
 /// On tire à moins de cette part du chemin qui va du milieu de la zone à son bord.
 const SAFE: f32 = 0.7;
 /// Le retard supposé tant qu'on ne l'a pas mesuré, en secondes.
@@ -60,6 +58,9 @@ impl Aimer {
         on_it: bool,
         tuning: Tuning,
     ) -> Decision {
+        if time < self.seen_at {
+            *self = Self::default(); // le jeu a été relancé : son horloge est repartie de zéro
+        }
         let period = (time - std::mem::replace(&mut self.seen_at, time)).clamp(0.0, 0.02);
         self.people.see(time, view, sightings);
         self.learn_latency(time, view.aim);
@@ -105,7 +106,8 @@ impl Aimer {
             let [right, up] = heading.turn_to(person.body(time).top);
             right.hypot(up)
         };
-        let confirmed = sure().filter(|person| person.images >= CONFIRMED);
+        // Une image ne suffit pas pour tourner la vue : le détecteur se trompe parfois, rarement deux fois de suite.
+        let confirmed = sure().filter(|person| person.speed().is_some());
         confirmed.map(|person| (far(person), person)).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, person)| person)
     }
 
@@ -125,7 +127,9 @@ impl Aimer {
             let latency = self.latency.get_or_insert(measured);
             *latency += LEARNING * (measured - *latency);
         }
-        self.asked.retain(|(decided_at, _)| time - decided_at < 0.1);
+        while self.asked.len() > 4 && time - self.asked[0].0 > 0.1 {
+            self.asked.pop_front();
+        }
     }
 }
 

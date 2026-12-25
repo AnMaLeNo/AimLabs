@@ -37,6 +37,14 @@ copie l'exemple `bots/debutant` sous ce nom : une centaine de lignes commentées
 
 Les deux derniers se servent du détecteur, le réseau de neurones du jeu. Sous Linux et Windows, il lui faut une carte NVIDIA pour aller vite, et sa première compilation prend une dizaine de minutes ; sur un Mac, il tourne sur le Neural Engine.
 
+À quelle vitesse `tireur` touche encore, d'une seule balle, une cible qui traverse l'écran (RTX 3080 et MacBook Air M5, 1440p) :
+
+| | de l'image à la commande | vitesse limite |
+|---|---|---|
+| Jeu sur le PC, bot sur le Mac, câble | 1,7 ms | 748 m/s |
+| Tout sur le Mac | 1,5 ms | 663 m/s |
+| Tout sur le PC | 1,5 ms | 506 m/s |
+
 ## Le mesurer
 
 Trois épreuves, à lancer depuis l'interface ou du terminal, sans fenêtre :

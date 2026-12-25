@@ -25,7 +25,7 @@ use crate::clock::Clock;
 use crate::display::Display;
 use crate::engine::{Engine, Graphics};
 use crate::pace::Pace;
-use crate::play::{Opening, Play, button_name, key_name};
+use crate::play::{Ending, Opening, Play, button_name, key_name};
 use crate::{GameError, GameOptions, Watch, next_image};
 use keyboard::Keyboard;
 use page::Page;
@@ -153,11 +153,11 @@ impl Shell<'_> {
     }
 
     fn leave(&mut self, events: &ActiveEventLoop, ending: Result<Option<Run>, GameError>) {
-        if let Some(table) = self.table.take() {
+        let last = self.table.take().and_then(|table| {
             table.window.set_visible(false);
-            table.close(ending.as_ref().err());
-        }
-        self.ending = ending;
+            table.close(ending.as_ref().err())
+        });
+        self.ending = Ending::at_closing(ending, last);
         events.exit();
     }
 }
@@ -215,13 +215,14 @@ impl<'lab> Table<'lab> {
         })
     }
 
-    /// Se ferme, parce qu'on le lui demande ou que le jeu ne peut pas continuer.
-    fn close(mut self, failure: Option<&GameError>) {
+    /// Se ferme, parce qu'on le lui demande ou que le jeu ne peut pas continuer. Rend l'épreuve demandée au lancement, si elle
+    /// n'était pas finie.
+    fn close(mut self, failure: Option<&GameError>) -> Option<Ending> {
         // Une épreuve demandée au lancement a ses propres réglages, que rien ne doit faire garder.
         if let Some(place) = self.place.filter(|_| !self.sitting) {
             self.play.keep_window(place);
         }
-        self.play.close(failure);
+        self.play.close(failure).filter(|_| self.sitting)
     }
 
     fn window_event(&mut self, event: WindowEvent) {

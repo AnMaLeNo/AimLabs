@@ -290,6 +290,7 @@ impl<'lab> Play<'lab> {
             yaw: view.yaw.to_degrees(),
             pitch: view.pitch.to_degrees(),
             armed: self.sim.armed(),
+            ready: self.sim.weapon_is_ready(),
             truth,
         };
         Some(Cut { cutting, label })
@@ -651,8 +652,8 @@ impl<'lab> Play<'lab> {
     }
 
     /// Ce qu'en regardent le bot, s'il a dit combien, et l'écran. Un réseau de neurones attend derrière chaque image que dessine
-    /// sa carte graphique. Mesuré sur une RTX 3080 : 2,9 ms de latence quand le jeu en dessine 2 060, 1,5 quand il s'en tient aux
-    /// 800 que regarde le bot.
+    /// sa carte graphique. Mesuré sur une RTX 3080 : 3,0 ms de latence quand le jeu en dessine 2 100 par seconde, 1,5 quand il
+    /// s'en tient aux 700 que le bot regarde.
     fn looked_at(&self, shown: u32) -> Option<u32> {
         let rate = self.bot.as_ref()?.max_rate?;
         Some((rate.ceil() as u32).max(shown).max(IDLE_FPS))
@@ -683,8 +684,8 @@ impl<'lab> Play<'lab> {
     }
 
     /// Le jeu se ferme, parce qu'on le lui demande ou qu'il ne peut pas continuer. Une épreuve en cours s'arrête là, et tout
-    /// ce qui se garde est confié au labo.
-    pub fn close(mut self, failure: Option<&GameError>) {
+    /// ce qui se garde est confié au labo. Rend l'épreuve qui vient de finir ainsi.
+    pub fn close(mut self, failure: Option<&GameError>) -> Option<Ending> {
         if self.sitting.is_some() {
             let failed = |error: &GameError| Interruption::GameFailed { why: error.to_string() };
             self.sim.stop_bench(failure.map_or(Interruption::Stopped, failed));
@@ -693,6 +694,7 @@ impl<'lab> Play<'lab> {
         self.hand_over(false);
         self.record();
         self.lab.detach_game();
+        self.take_ending()
     }
 
     /// Le pont, pour qui a des images à lui remettre.

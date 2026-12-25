@@ -69,8 +69,8 @@ impl Game {
     }
 
     /// Attend l'image suivante : la plus récente, celles que le programme n'a pas eu le temps de voir sont sautées. Si le
-    /// jeu n'est plus là, attend qu'il revienne. `None` : la personne qui joue a demandé au programme de s'arrêter.
-    pub fn next_frame(&mut self) -> Result<Option<Frame>> {
+    /// jeu n'est plus là, attend qu'il revienne.
+    pub fn next_frame(&mut self) -> Result<Frame> {
         if let Some(Thinking { frame, since, decided }) = self.thinking.take() {
             let think_us = decided.unwrap_or_else(|| since.elapsed()).as_micros() as u32;
             self.link.send(Kind::Thought, &Thought { frame, think_us }.to_bytes());
@@ -88,11 +88,10 @@ impl Game {
                     self.link.send(Kind::Looking, &frame.id().to_le_bytes());
                 }
                 self.thinking = Some(Thinking { frame: frame.id(), since, decided: None });
-                return Ok(Some(frame));
+                return Ok(frame);
             }
             match news.end {
                 None => {}
-                Some(Goodbye::Stop) => return Ok(None),
                 Some(Goodbye::Refused { reason }) => return Err(Error::Refused(reason)),
                 Some(Goodbye::Closing) => {
                     eprintln!("Le jeu n'est plus là.");

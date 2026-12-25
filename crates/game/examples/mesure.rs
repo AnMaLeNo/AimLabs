@@ -185,7 +185,8 @@ fn echo(port: u16, side: u32, shots: Option<Moments>) -> aimlabs_bridge::Result<
     let mut game =
         Bot::new("Écho").version("1").sees(Vision::square(side)).game(&format!("127.0.0.1:{port}")).connect()?;
     let mut next_shot = 0.0;
-    while let Some(frame) = game.next_frame()? {
+    loop {
+        let frame = game.next_frame()?;
         game.mark(&frame)?;
         if let Some(shots) = &shots
             && frame.armed()
@@ -196,7 +197,6 @@ fn echo(port: u16, side: u32, shots: Option<Moments>) -> aimlabs_bridge::Result<
             game.fire()?;
         }
     }
-    Ok(())
 }
 
 /// Demande quelque chose au jeu, comme le ferait l'interface.

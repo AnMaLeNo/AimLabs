@@ -56,6 +56,9 @@ fn a_late_program_aims_ahead() {
     // Vingt millisecondes de retard : à 5 m/s, la cible a parcouru dix centimètres, plus que la moitié d'une tête.
     let result = aim(Conditions { latency: 0.020, ..SHARED_CARD }, HEAD);
     assert!(result.tracking.iter().all(|target| target.mean_error < 0.12 && target.on_target > 0.85), "{result:?}");
+    // Un réseau sur le processeur : quinze images par seconde, soixante-dix millisecondes chacune.
+    let result = aim(Conditions { period: 1.0 / 15.0, latency: 0.070, ..SHARED_CARD }, BODY);
+    assert!(result.tracking.iter().all(|target| target.on_target > 0.6), "{result:?}");
 }
 
 #[test]
@@ -66,12 +69,22 @@ fn it_does_not_fire_without_permission() {
 
 /// Un jeu réduit à une vue qui obéit avec un retard, et à des gens qui ne bougent pas, à tant de degrés vers la droite.
 fn play(tuning: Tuning, images: u32, people: impl Fn(u32) -> Vec<f32>) -> Vec<(Angles, Decision)> {
-    let mut aimer = Aimer::default();
+    play_again(&mut Aimer::default(), 0.002, tuning, images, people)
+}
+
+/// La même chose, à une autre cadence, pour un programme qui a déjà joué.
+fn play_again(
+    aimer: &mut Aimer,
+    period: f64,
+    tuning: Tuning,
+    images: u32,
+    people: impl Fn(u32) -> Vec<f32>,
+) -> Vec<(Angles, Decision)> {
     let mut view = Viewpoint { image: SHARED_CARD.image, aim: Angles { yaw: 0.0, pitch: 0.0 } };
     let mut seen = Vec::new();
     for image in 0..images {
         let sightings: Vec<Sighting> = people(image).into_iter().filter_map(|right| someone(&view, right)).collect();
-        let decision = aimer.look(f64::from(image) * 0.002, &view, &sightings, true, tuning);
+        let decision = aimer.look(f64::from(image) * period, &view, &sightings, true, tuning);
         seen.push((view.aim, decision));
         // Deux images de retard.
         if let Some(aim) = seen.len().checked_sub(2).and_then(|index| seen[index].1.aim) {
@@ -103,6 +116,24 @@ fn it_goes_to_the_nearest_and_does_not_change_its_mind() {
     let seen = play(HEAD, 40, people);
     for (aim, _) in &seen[4..] {
         assert!(aim.turn_to(Angles { yaw: -9.0, pitch: 0.0 })[0].abs() < 0.05, "{aim:?}");
+    }
+}
+
+#[test]
+fn a_slow_network_is_enough_for_someone_who_stands_there() {
+    for images_per_second in [30.0, 15.0, 5.0] {
+        let seen = play_again(&mut Aimer::default(), 1.0 / images_per_second, HEAD, 20, |_| vec![10.0]);
+        let aims = seen.iter().filter(|(_, decision)| decision.aim.is_some()).count();
+        assert_eq!(aims, 19, "à {images_per_second} images par seconde : toutes sauf la première");
+    }
+}
+
+#[test]
+fn a_game_that_starts_again_is_a_new_game() {
+    let mut aimer = Aimer::default();
+    for _ in 0..2 {
+        let seen = play_again(&mut aimer, 0.002, HEAD, 1000, |_| vec![10.0]);
+        assert!(seen[1].1.aim.is_some(), "dès la deuxième image");
     }
 }
 

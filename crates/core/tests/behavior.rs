@@ -104,8 +104,7 @@ fn benches_leave_no_empty_file() {
             now += 0.01;
             sim.step(step(now));
         }
-        // L'épreuve finit au milieu d'un pas : une partie est ouverte depuis une fraction de milliseconde.
-        assert!(sim.recording_seconds().is_some_and(|seconds| seconds < 0.01));
+        assert_eq!(sim.recording_seconds(), None);
         sim.set_playing(false);
         now += 5.0;
         sim.step(step(now));
@@ -114,7 +113,9 @@ fn benches_leave_no_empty_file() {
     // Dès que la main bouge, tout est gardé, depuis le début.
     sim.set_playing(true);
     sim.step(step(now + 1.0));
+    assert_eq!(sim.recording_seconds(), None);
     sim.step(Step { mouse: Vec2::new(3.0, 0.0), ..step(now + 2.0) });
+    assert!(sim.recording_seconds().is_some_and(|seconds| (seconds - 2.0).abs() < 1e-3));
     sim.set_playing(false);
     let file: Vec<u8> = sim.take_recording().into_iter().flat_map(|chunk| chunk.bytes).collect();
     assert!((read(&file).session.seconds - 2.0).abs() < 1e-3);

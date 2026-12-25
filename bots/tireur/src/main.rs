@@ -17,12 +17,8 @@ const SIDE: u32 = 384;
 const ROUND_TRIP: f64 = 0.001;
 
 fn main() -> anyhow::Result<()> {
-    let models = Eye::models();
-    let mut eye = Eye::open(&models[0], SIDE)?;
     let vision = Vision { image: [SIDE; 2], ..Vision::square(REGION) };
-    let choices: Vec<(&str, &str)> = models.iter().map(|model| (model.as_str(), model.as_str())).collect();
-
-    let mut game = Bot::new("Tireur")
+    let bot = Bot::new("Tireur")
         .version(env!("CARGO_PKG_VERSION"))
         .choice("zone", "Zone", "Ce qu'il faut toucher.", &[("body", "Corps"), ("head", "Tête")], "body")
         .toggle(
@@ -33,17 +29,16 @@ fn main() -> anyhow::Result<()> {
         )
         .slider("confidence", "Confiance", "Ne tire que s'il est sûr à ce point.", 0.05..=0.95, 0.05, "", 0.5)
         .toggle("single", "Une balle à la fois", "Une seule balle tant que le réticule reste sur quelqu'un.", true)
-        .choice("model", "Modèle", "Le réseau qui reconnaît les gens.", &choices, &models[0])
-        .sees(vision)
-        .connect()?;
-    game.sees(eye.paced(vision, &game))?;
+        .sees(vision);
+    let bot = Eye::offer(bot).read_command_line()?;
+    let mut eye = Eye::open(vision)?;
+    let mut game = bot.connect()?;
 
     let mut trigger = Trigger::new();
-    while let Some(frame) = game.next_frame()? {
+    loop {
+        let frame = game.next_frame()?;
         let received = Instant::now();
-        if game.choice("model") != eye.model() {
-            eye = Eye::open(game.choice("model"), SIDE)?;
-            game.sees(eye.paced(vision, &game))?;
+        if eye.follow(&mut game, vision)? {
             continue;
         }
         let part = if game.choice("zone") == "head" { Part::Head } else { Part::Body };
@@ -59,6 +54,8 @@ fn main() -> anyhow::Result<()> {
             view: frame.viewpoint(),
             people: &seen.people,
             center: seen.center(part),
+            armed: frame.armed(),
+            ready: frame.ready(),
             latency: received.elapsed().as_secs_f64() + ROUND_TRIP,
         };
         match trigger.look(&look, tuning) {
@@ -71,5 +68,4 @@ fn main() -> anyhow::Result<()> {
         }
         game.draw(&frame, seen.outlines())?;
     }
-    Ok(())
 }

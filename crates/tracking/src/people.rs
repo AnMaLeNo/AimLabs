@@ -13,7 +13,8 @@ const BLUR: (f32, f32) = (0.6, 0.12);
 /// pas la même personne : c'en est une autre, plus loin ou plus près.
 const FASTEST: f64 = 6000.0;
 const SAME_SIZE: Range<f32> = 0.75..1.33;
-/// Secondes pendant lesquelles on se souvient de quelqu'un qu'on ne voit plus.
+/// Secondes pendant lesquelles on se souvient de quelqu'un qu'on ne voit plus. À peu d'images par seconde, on s'en souvient au
+/// moins jusqu'à la deuxième qui ne le montre pas.
 const MEMORY: f64 = 0.05;
 /// Ce qui est à moins de tant de pixels du bord de l'image est coupé par lui.
 const BORDER: f32 = 1.5;
@@ -81,7 +82,8 @@ pub struct Zone {
 pub struct People {
     known: Vec<Person>,
     count: u32,
-    now: f64,
+    /// Les instants de la dernière image et de la précédente.
+    images: [f64; 2],
 }
 
 /// Quelqu'un qu'on suit.
@@ -89,8 +91,6 @@ pub struct People {
 pub struct Person {
     /// Le sien tant qu'on ne le perd pas de vue.
     pub id: u32,
-    /// Combien d'images l'ont montré.
-    pub images: u32,
     seen_at: f64,
     last: Outline,
     /// Comment bougent ses repères.
@@ -116,8 +116,9 @@ const EDGES: Range<usize> = 1..3;
 impl People {
     /// Ce que montre une image de plus.
     pub fn see(&mut self, time: f64, view: &Viewpoint, sightings: &[Sighting]) {
-        self.now = time;
-        self.known.retain(|person| time - person.seen_at < MEMORY);
+        let [last, before] = self.images;
+        self.known.retain(|person| time - person.seen_at < MEMORY || person.seen_at >= before);
+        self.images = [time, last];
         let standing = sightings.iter().filter(|sighting| sighting.is_standing(view));
         let outlines: Vec<Outline> = standing.map(|sighting| sighting.outline(view)).collect();
 
@@ -149,7 +150,12 @@ impl People {
 
     /// Ceux que montre la dernière image.
     pub fn seen(&self) -> impl Iterator<Item = &Person> {
-        self.known.iter().filter(|person| person.seen_at == self.now)
+        self.known.iter().filter(|person| person.seen_at == self.images[0])
+    }
+
+    /// Ceux dont on se souvient, que la dernière image les montre ou non.
+    pub fn known(&self) -> impl Iterator<Item = &Person> {
+        self.known.iter()
     }
 }
 
@@ -184,7 +190,7 @@ impl Sighting {
 
 impl Person {
     fn new(id: u32, outline: Outline) -> Self {
-        Self { id, images: 0, seen_at: f64::MIN, last: outline, paths: [Law::Steady; 3].map(Path::new) }
+        Self { id, seen_at: f64::MIN, last: outline, paths: [Law::Steady; 3].map(Path::new) }
     }
 
     fn see(&mut self, time: f64, outline: Outline, degrees_per_pixel: f32) {
@@ -197,7 +203,6 @@ impl Person {
         }
         self.last = outline;
         self.seen_at = time;
-        self.images += 1;
     }
 
     /// De combien ces repères sont loin de là où on attendait les siens. À l'infini si ce ne peut pas être lui.
