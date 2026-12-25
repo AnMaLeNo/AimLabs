@@ -60,7 +60,7 @@ AimLabs est un FPS dont le vrai jeu est d'écrire sa propre aide à la visée. L
 Repère : mètres, Y vers le haut, départ face à −Z. Lacet positif à gauche, tangage positif vers le haut, en radians dans le code, en degrés aux frontières. Temps en secondes (`f64`) depuis le lancement.
 
 ```rust
-let mut sim = Sim::new(shapes, settings);              // shapes : la forme de chaque personnage (voir assets)
+let mut sim = Sim::new(roster, settings);              // roster : la forme des personnages et les armes (voir assets)
 let report = sim.step(Step { now, mouse, held, pressed, commands: &commands });
 sim.view(); sim.targets(); sim.walls();                // ce que le jeu dessine
 report.events                                          // tirs, touches, fin d'épreuve… ce qui fait du bruit ou se compte
