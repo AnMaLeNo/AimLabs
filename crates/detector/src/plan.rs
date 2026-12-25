@@ -60,25 +60,20 @@ pub(crate) trait Machine {
 impl Plan {
     pub fn new(size: Size) -> Self {
         match size {
-            Size::Small => Self::build([16, 24, 48, 96, 128], [1, 2, 2, 1], 24),
-            Size::Large => Self::build([24, 40, 80, 160, 224], [1, 2, 2, 1], 40),
+            Size::Small => Self::build([16, 32, 64, 96, 128], [1, 1, 1, 0], 48),
+            Size::Large => Self::build([32, 64, 96, 128, 192], [1, 1, 1, 0], 64),
         }
     }
 
     /// `channels` : les canaux à chaque étage de l'encodeur ; `depth` : ses convolutions en plus de celle qui réduit ;
     /// `last` : les canaux avant la réponse.
-    pub fn build(channels: [usize; 5], depth: [usize; 4], last: usize) -> Self {
+    fn build(channels: [usize; 5], depth: [usize; 4], last: usize) -> Self {
         let mut plan = Self::default();
-        let patch = channels[0] == 0;
-        let mut value = if patch { 0 } else { plan.convolve(0, 3, channels[0], 3, 2) };
+        let mut value = plan.convolve(0, 3, channels[0], 3, 2);
         let mut details = Vec::new();
         for (stage, extra) in depth.into_iter().enumerate() {
             let (before, width) = (channels[stage], channels[stage + 1]);
-            value = if patch && stage == 0 {
-                plan.convolve(0, 3, width, 6, 4)
-            } else {
-                plan.convolve(value, before, width, 3, 2)
-            };
+            value = plan.convolve(value, before, width, 3, 2);
             for _ in 0..extra {
                 value = plan.convolve(value, width, width, 3, 1);
             }
@@ -121,14 +116,7 @@ impl Plan {
     }
 
     fn convolve(&mut self, from: usize, inputs: usize, outputs: usize, kernel: usize, stride: usize) -> usize {
-        self.layers.push(Layer {
-            inputs,
-            outputs,
-            kernel,
-            stride,
-            border: (kernel - 1) / 2 - usize::from(kernel == 6),
-            activated: true,
-        });
+        self.layers.push(Layer { inputs, outputs, kernel, stride, border: kernel / 2, activated: true });
         self.push(Step::Convolve { from })
     }
 

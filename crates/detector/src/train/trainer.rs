@@ -140,8 +140,8 @@ pub struct Trainer {
     recipe: Recipe,
     learner: Learner,
     device: Device,
-    /// Les lots qu'avait déjà vus le modèle dont on est parti.
-    seen_before: u32,
+    /// Le modèle dont on est parti.
+    from: Option<Card>,
     /// Les écarts que la carte a calculés, ou calculera, depuis la dernière fois qu'on les a lus.
     losses: Vec<Tensor<1>>,
     evaluation: Vec<EvaluationRow>,
@@ -153,7 +153,7 @@ pub struct Trainer {
 struct Saved {
     recipe: Recipe,
     step: u32,
-    seen_before: u32,
+    from: Option<Card>,
 }
 
 const SAVED: &str = "aimlabs-training";
@@ -170,18 +170,17 @@ impl Trainer {
         let device = engine.device()?;
         let plan = Plan::new(recipe.size);
         let learner = Learner::new(plan, from.map(Model::weights), recipe.seed, &device);
-        let seen_before = from.map_or(0, |model| model.card().steps);
-        Ok(Self { recipe, learner, device, seen_before, losses: Vec::new(), evaluation: Vec::new() })
-    }
-
-    pub fn experiment(recipe: Recipe, channels: [usize; 5], depth: [usize; 4], last: usize) -> Self {
-        let device = Engine::Cuda.device().unwrap();
-        let learner = Learner::new(Plan::build(channels, depth, last), None, recipe.seed, &device);
-        Self { recipe, learner, device, seen_before: 0, losses: Vec::new(), evaluation: Vec::new() }
+        let from = from.map(|model| model.card().clone());
+        Ok(Self { recipe, learner, device, from, losses: Vec::new(), evaluation: Vec::new() })
     }
 
     pub fn recipe(&self) -> &Recipe {
         &self.recipe
+    }
+
+    /// Le modèle dont cet apprentissage est parti.
+    pub fn from(&self) -> Option<&Card> {
+        self.from.as_ref()
     }
 
     /// Le numéro du prochain lot, ou rien si la recette est finie.
@@ -202,23 +201,13 @@ impl Trainer {
         if self.losses.is_empty() {
             return f32::NAN;
         }
-        let count = self.losses.len();
-        let all = Tensor::cat(std::mem::take(&mut self.losses), 0).into_data().try_into_vec::<f32>().unwrap();
-        let parts: Vec<f32> = (0..7).map(|part| all.iter().skip(part).step_by(7).sum::<f32>() / count as f32).collect();
-        println!(
-            "        corps {:.4} tête {:.4} repère {:.4} vue {:.4} place {:.3} axes {:.3} vote {:.3}",
-            parts[0], parts[1], parts[2], parts[3], parts[4], parts[5], parts[6]
-        );
-        parts.iter().sum()
+        let losses = Tensor::cat(std::mem::take(&mut self.losses), 0);
+        losses.mean().into_scalar()
     }
 
-    /// Juge le modèle sur le milieu de ces images, qu'il ne doit jamais avoir apprises.
+    /// Juge le modèle sur le milieu de ces images, qu'il ne doit jamais avoir apprises. Sa carte le dira.
     pub fn evaluate(&mut self, samples: &[Sample]) -> &[EvaluationRow] {
-        self.evaluation = self.score(samples, self.recipe.side as usize).rows();
-        &self.evaluation
-    }
-
-    pub fn score(&self, samples: &[Sample], side: usize) -> Score {
+        let side = self.recipe.side as usize;
         let folded: Vec<Weights> = self.learner.weights().iter().map(Weights::folded).collect();
         let net = Net::new(&self.learner.plan, &folded, &self.device);
         let grid = side / CELL;
@@ -234,7 +223,8 @@ impl Trainer {
                 score.add(sample, &decoder.decode(Maps::packed(answers, grid)));
             }
         }
-        score
+        self.evaluation = score.rows();
+        &self.evaluation
     }
 
     /// Le modèle tel qu'il est à présent.
@@ -243,7 +233,7 @@ impl Trainer {
             name: self.recipe.name.clone(),
             size: self.recipe.size,
             side: self.recipe.side,
-            steps: self.seen_before + self.learner.state.step,
+            steps: self.from.as_ref().map_or(0, |from| from.steps) + self.learner.state.step,
             created_at: SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs()),
             evaluation: self.evaluation.clone(),
         };
@@ -263,7 +253,7 @@ impl Trainer {
             ("second", second),
         ];
         let tensors = tensors.map(|(name, numbers)| (name, Packed::floats(&values(numbers))));
-        let saved = Saved { recipe: self.recipe.clone(), step: *step, seen_before: self.seen_before };
+        let saved = Saved { recipe: self.recipe.clone(), step: *step, from: self.from.clone() };
         let header = serde_json::to_string(&saved).expect("une recette s'écrit en JSON");
         let header = HashMap::from([(SAVED.to_owned(), header)]);
         let bytes = safetensors::serialize(tensors.iter().map(|(name, numbers)| (name, numbers)), Some(header));
@@ -283,7 +273,7 @@ impl Trainer {
         let (_, header) = SafeTensors::read_metadata(bytes).map_err(|error| error.to_string())?;
         let header = header.metadata().as_ref().and_then(|metadata| metadata.get(SAVED));
         let header = header.ok_or("ce n'est pas un apprentissage")?;
-        let Saved { recipe, step, seen_before } = serde_json::from_str(header).map_err(|error| error.to_string())?;
+        let Saved { recipe, step, from } = serde_json::from_str(header).map_err(|error| error.to_string())?;
         let tensors = SafeTensors::deserialize(bytes).map_err(|error| error.to_string())?;
         let read = |name: &str| -> Result<Tensor<1>, String> {
             let numbers = floats(&tensors.tensor(name).map_err(|error| error.to_string())?)?;
@@ -298,7 +288,7 @@ impl Trainer {
             second: read("second")?,
         };
         let learner = Learner::resume(Plan::new(recipe.size), state, &device);
-        Ok(Self { recipe, learner, device, seen_before, losses: Vec::new(), evaluation: Vec::new() })
+        Ok(Self { recipe, learner, device, from, losses: Vec::new(), evaluation: Vec::new() })
     }
 }
 

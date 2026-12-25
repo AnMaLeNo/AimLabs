@@ -1,0 +1,183 @@
+//! Regarde travailler un modèle dans les conditions du jeu : sa justesse à chaque distance, et une planche de ce qu'il voit
+//! d'ordinaire et de ce qu'il voit le plus mal.
+//!
+//! ```sh
+//! cargo run --release -p aimlabs-training --example review -- petit [planche.png] [--engine cuda] [--side 256] [--count 200]
+//! ```
+//!
+//! Sur la planche, une ligne par distance, à découvert puis derrière un mur : à gauche des images ordinaires, à droite les
+//! pires. Chacune est montrée telle quelle, puis avec la vraie tête en jaune, celle qu'a vue le modèle en rouge, et le corps
+//! qu'il a vu en vert.
+
+use std::error::Error;
+
+use aimlabs_detector::train::{RANGES, Sample, Score};
+use aimlabs_detector::{Detector, Engine, EvaluationRow, Model, Seen, Span};
+use aimlabs_training::{Place, Workshop};
+use image::{Rgb, RgbImage};
+
+const ASSETS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/ka");
+/// Images ordinaires, puis pires images, sur chaque ligne de la planche ; et le côté de chacune.
+const ORDINARY: usize = 3;
+const WORST: usize = 4;
+const TILE: u32 = 200;
+
+const TRUTH: Rgb<u8> = Rgb([255, 230, 0]);
+const HEAD: Rgb<u8> = Rgb([255, 60, 40]);
+const BODY: Rgb<u8> = Rgb([60, 230, 110]);
+const RETICLE: Rgb<u8> = Rgb([255, 255, 255]);
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let value = |name: &str| arguments.iter().position(|a| a == name).and_then(|at| arguments.get(at + 1));
+    let name = arguments.first().ok_or("Quel modèle ?")?;
+    let model = if name.contains('.') { Model::open(name)? } else { Model::named(name)? };
+    let engine: Engine = value("--engine").map_or(Ok(Engine::Auto), |name| name.parse())?;
+    let side: u32 = value("--side").map_or(Ok(model.card().side), |side| side.parse())?;
+    let count: usize = value("--count").map_or(Ok(200), |count| count.parse())?;
+    let sheet = arguments.get(1).filter(|argument| !argument.starts_with("--"));
+
+    let mut workshop = Workshop::open(ASSETS, side)?;
+    let mut detector = Detector::open(model, engine)?;
+    println!("« {} » sur {}, carré de {side}", detector.card().name, detector.engine());
+    let mut rows = Vec::new();
+    for (place, title) in [(Place::Range, "À découvert"), (Place::Arena, "Derrière un mur")] {
+        let samples = workshop.exam(place, count)?;
+        let mut whole = Score::default();
+        let mut marked = Vec::new();
+        for (index, sample) in samples.iter().enumerate() {
+            let seen = detector.look(sample.rgb(), side)?;
+            whole.add(sample, &seen);
+            let mut alone = Score::default();
+            alone.add(sample, &seen);
+            marked.extend(alone.rows().first().map(|row| (badness(row), index)));
+        }
+        print(title, &whole.rows());
+        for range in 0..RANGES.len() {
+            let mut here: Vec<_> = marked.iter().filter(|(_, index)| index % RANGES.len() == range).copied().collect();
+            here.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let ordinary = here[here.len() / 2..].iter().take(ORDINARY);
+            let worst = here.iter().rev().take(WORST);
+            rows.push(ordinary.chain(worst).map(|(_, index)| samples[*index].clone()).collect::<Vec<Sample>>());
+        }
+    }
+
+    let empty = [workshop.deserted(Place::Range, count)?, workshop.deserted(Place::Arena, count)?].concat();
+    let (mut someone, mut person, mut head) = (Vec::new(), 0, 0);
+    for sample in &empty {
+        let seen = detector.look(sample.rgb(), side)?;
+        if seen.people.iter().any(|person| person.confidence > 0.5) {
+            someone.push(sample.clone());
+        }
+        person += usize::from(seen.center().person > 0.5);
+        head += usize::from(seen.center().head > 0.5);
+    }
+    let count = empty.len();
+    println!(
+        "Sans personne ({count} images) : il en voit {} fois, sous le réticule {person} fois, une tête {head} fois",
+        someone.len()
+    );
+    rows.push(someone.into_iter().take(ORDINARY + WORST).collect());
+
+    if let Some(path) = sheet {
+        let across = (ORDINARY + WORST) as u32;
+        let mut board = RgbImage::from_pixel(across * (2 * TILE + 12), rows.len() as u32 * (TILE + 8), Rgb([30; 3]));
+        for (row, samples) in (0..).zip(&rows) {
+            for (column, sample) in (0..).zip(samples) {
+                let seen = detector.look(sample.rgb(), side)?;
+                let tile = Tile { sample, seen, left: column * (2 * TILE + 12), top: row * (TILE + 8) };
+                tile.draw(&mut board);
+            }
+        }
+        board.save(path)?;
+    }
+    Ok(())
+}
+
+/// À quel point une image a été mal vue.
+fn badness(row: &EvaluationRow) -> f32 {
+    10.0 * (1.0 - row.found) + row.head_error.min(8.0) + 5.0 * row.head_false + 1.0 - row.head_recall
+}
+
+fn print(title: &str, rows: &[EvaluationRow]) {
+    println!(
+        "{title} : trouvés, écart sur le milieu de la tête, réticule sur la tête vu et cru à tort, puis sur le corps"
+    );
+    for row in rows {
+        println!(
+            "  {:3} à {:2} m  {:5.1} %  {:5.2} px   {:5.1} % {:4.1} %   {:5.1} % {:4.1} %",
+            row.from_metres,
+            row.to_metres,
+            100.0 * row.found,
+            row.head_error,
+            100.0 * row.head_recall,
+            100.0 * row.head_false,
+            100.0 * row.body_recall,
+            100.0 * row.body_false
+        );
+    }
+}
+
+struct Tile<'a> {
+    sample: &'a Sample,
+    seen: Seen<'a>,
+    left: u32,
+    top: u32,
+}
+
+impl Tile<'_> {
+    /// Les abords de la cible, agrandis : l'image, puis ce que le modèle y a vu.
+    fn draw(&self, board: &mut RgbImage) {
+        let side = self.sample.side();
+        let shown = |x: usize, y: usize| self.sample.mark(x, y).person().is_some();
+        let cells = || (0..side * side).map(|index| (index % side, index / side)).filter(|(x, y)| shown(*x, *y));
+        // Autour du réticule, qui est près de la tête, assez large pour montrer la cible jusqu'à la taille.
+        let height = cells().map(|(_, y)| y).max().unwrap_or(side) - cells().map(|(_, y)| y).min().unwrap_or(0);
+        let half = (0.6 * height as f32).clamp(12.0, side as f32 / 2.0);
+        let corner = side as f32 / 2.0 - half;
+        let zoom = TILE as f32 / (2.0 * half);
+        for (x, y) in (0..TILE * TILE).map(|index| (index % TILE, index / TILE)) {
+            let [from_x, from_y] = [x, y].map(|at| corner + (at as f32 + 0.5) / zoom);
+            let pixel = 3 * (from_y as usize * side + from_x as usize);
+            let color = Rgb([0, 1, 2].map(|channel| self.sample.rgb()[pixel + channel]));
+            board.put_pixel(self.left + x, self.top + y, color);
+            board.put_pixel(self.left + TILE + 2 + x, self.top + y, color);
+        }
+        let mut dot = |x: f32, y: f32, color| {
+            let [x, y] = [x, y].map(|at| ((at - corner) * zoom).round());
+            if (0.0..TILE as f32).contains(&x) && (0.0..TILE as f32).contains(&y) {
+                board.put_pixel(self.left + TILE + 2 + x as u32, self.top + y as u32, color);
+            }
+        };
+        // Le bord de la vraie tête, connu à un demi-pixel près : là où deux points voisins ne disent pas la même chose.
+        let head = |x: usize, y: usize| self.sample.mark(x, y).is_head();
+        for (x, y) in (0..side * side).map(|index| (index % side, index / side)).filter(|(x, y)| *x > 0 && *y > 0) {
+            let steps = (0..=zoom as u32).map(|step| step as f32 / zoom - 0.5);
+            if head(x, y) != head(x - 1, y) {
+                steps.clone().for_each(|step| dot(x as f32 - 0.5, y as f32 + step, TRUTH));
+            }
+            if head(x, y) != head(x, y - 1) {
+                steps.for_each(|step| dot(x as f32 + step, y as f32 - 0.5, TRUTH));
+            }
+        }
+        for person in self.seen.people.iter().filter(|person| person.confidence > 0.5) {
+            let lines = (0..=(person.body.height * zoom) as u32).map(|line| person.body.y + line as f32 / zoom);
+            for y in lines {
+                if let Some(Span { left, right }) = self.seen.row(person, y) {
+                    dot(left, y, BODY);
+                    dot(right, y, BODY);
+                }
+            }
+            if let Some(head) = person.head {
+                for angle in (0..360).map(|degree| (degree as f32).to_radians()) {
+                    dot(head.x + head.half_width * angle.cos(), head.y + head.half_height * angle.sin(), HEAD);
+                }
+            }
+        }
+        let middle = side as f32 / 2.0;
+        for step in [-3.0, -2.0, 2.0, 3.0].map(|pixels: f32| pixels * 2.0 / zoom) {
+            dot(middle + step, middle, RETICLE);
+            dot(middle, middle + step, RETICLE);
+        }
+    }
+}

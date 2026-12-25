@@ -162,15 +162,11 @@ dependencies = [
 name = "aimlabs-detector"
 version = "0.1.0"
 dependencies = [
- "aimlabs-assets",
- "aimlabs-core",
  "block2",
  "burn-cubecl",
  "burn-dispatch",
  "burn-tensor",
  "bytemuck",
- "glam",
- "gltf",
  "half",
  "image",
  "jpeg-encoder",
@@ -234,6 +230,25 @@ dependencies = [
  "rayon",
  "thiserror 2.0.24",
  "wgpu",
+]
+
+[[package]]
+name = "aimlabs-training"
+version = "0.1.0"
+dependencies = [
+ "aimlabs-assets",
+ "aimlabs-core",
+ "aimlabs-detector",
+ "aimlabs-lab",
+ "aimlabs-scene",
+ "glam",
+ "image",
+ "rand 0.10.5",
+ "rand_pcg 0.10.3",
+ "rayon",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.24",
 ]
 
 [[package]]
@@ -7020,11 +7035,6 @@ checksum = "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
 [[package]]
 name = "simsimd"
 version = "6.5.16"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f4fb3bc3cdce07a7d7d4caa4c54f8aa967f6be41690482b54b24100a2253fa70"
-dependencies = [
- "cc",
-]
 
 [[package]]
 name = "siphasher"

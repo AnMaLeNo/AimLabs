@@ -7,7 +7,7 @@ use crate::model::Model;
 /// Pourquoi le détecteur n'a pas pu servir. Chaque message se montre tel quel.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("aucun modèle livré ne s'appelle « {name} » : il y a {}", Model::BUILTIN.join(", "))]
+    #[error("aucun modèle ne s'appelle « {name} » ; il y a toujours {}", Model::BUILTIN.join(" et "))]
     NoSuchModel { name: String },
     #[error("{} : {source}", path.display())]
     File { path: PathBuf, source: io::Error },

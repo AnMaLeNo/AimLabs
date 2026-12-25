@@ -7,7 +7,7 @@ use aimlabs_detector::{Detector, Engine, Error, Model};
 use pictures::picture;
 
 fn open() -> Detector {
-    Detector::open(Model::builtin("petit").unwrap(), Engine::Cpu).unwrap()
+    Detector::open(Model::builtin("petit").expect("un modèle livré"), Engine::Cpu).expect("le processeur suffit")
 }
 
 #[test]

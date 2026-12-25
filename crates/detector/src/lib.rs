@@ -3,7 +3,7 @@
 //! ```no_run
 //! use aimlabs_detector::{Detector, Engine, Model};
 //!
-//! let mut detector = Detector::open(Model::builtin("petit")?, Engine::Auto)?;
+//! let mut detector = Detector::open(Model::named("petit")?, Engine::Auto)?;
 //! # let (rgb, side) = (vec![0; 3 * 256 * 256], 256);
 //! let seen = detector.look(&rgb, side)?;
 //! if seen.center().head > 0.8 {
@@ -36,7 +36,8 @@
 //!
 //! # Apprendre
 //!
-//! Avec l'option de compilation `train`, le module [`train`] apprend un modèle à partir d'images dont on sait tout.
+//! Avec l'option de compilation `train`, le module [`train`] apprend un modèle à partir d'images dont on sait tout. C'est
+//! `aimlabs-training` qui les lui donne ; [`Model::named`] trouve les modèles qui en sortent.
 #![cfg_attr(not(feature = "train"), doc = "")]
 #![cfg_attr(not(feature = "train"), doc = "[`train`]: https://doc.rust-lang.org/cargo/reference/features.html")]
 

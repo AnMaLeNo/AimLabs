@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "bots/*"]
+members = ["crates/*", "crates/detector/simsimd", "bots/*"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,6 +12,7 @@ publish = false
 aimlabs-assets = { path = "crates/assets" }
 aimlabs-core = { path = "crates/core" }
 aimlabs-bridge = { path = "crates/bridge" }
+aimlabs-detector = { path = "crates/detector" }
 aimlabs-lab = { path = "crates/lab" }
 aimlabs-scene = { path = "crates/scene" }
 
@@ -22,6 +23,10 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
 ts-rs = { version = "12", features = ["no-serde-warnings"] }
+
+# Sans C : voir ce crate.
+[patch.crates-io]
+simsimd = { path = "crates/detector/simsimd" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "warn"

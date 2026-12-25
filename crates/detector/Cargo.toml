@@ -42,30 +42,11 @@ objc2-core-video = "0.3"
 objc2-foundation = "0.3"
 
 [dev-dependencies]
-aimlabs-assets.workspace = true
-aimlabs-core.workspace = true
-glam.workspace = true
-gltf = { version = "1.4", default-features = false, features = ["names", "utils"] }
-image = { version = "0.25", default-features = false, features = ["png", "webp"] }
-rand.workspace = true
-rand_pcg.workspace = true
-rayon = "1.11"
+image = { version = "0.25", default-features = false, features = ["png"] }
 tempfile = "3"
 
 [[test]]
 name = "training"
-required-features = ["train"]
-
-[[example]]
-name = "sheet"
-required-features = ["train"]
-
-[[example]]
-name = "train"
-required-features = ["train"]
-
-[[example]]
-name = "train_toy"
 required-features = ["train"]
 
 [lints]

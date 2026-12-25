@@ -4,13 +4,15 @@
 mod pictures;
 
 use aimlabs_detector::{Detector, Engine, Model};
-use pictures::{PICTURES, picture};
+use pictures::picture;
+
+const PICTURES: [&str; 4] = ["pres", "loin", "cache", "deux"];
 
 /// Le moteur rapide de cette machine.
 const FAST: Engine = if cfg!(target_os = "macos") { Engine::NeuralEngine } else { Engine::Cuda };
 
 fn open(model: &str, engine: Engine) -> Detector {
-    Detector::open(Model::builtin(model).unwrap(), engine).unwrap()
+    Detector::open(Model::builtin(model).expect("un modèle livré"), engine).expect("le moteur marche ici")
 }
 
 fn assert_close(found: f32, expected: f32, within: f32, what: &str) {

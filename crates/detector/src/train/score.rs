@@ -36,33 +36,6 @@ struct Tally {
 struct Answers {
     right: Mean,
     wrong: Mean,
-    // ESSAI : répartition des réponses, dessus et à côté.
-    curve: Curve,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct Curve([[f64; 2]; 400]);
-
-impl Default for Curve {
-    fn default() -> Self {
-        Self([[0.0; 2]; 400])
-    }
-}
-
-impl Curve {
-    fn recall_at(&self, false_share: f64) -> f64 {
-        let total = self.0.iter().fold([0.0, 0.0], |sum, bin| [sum[0] + bin[0], sum[1] + bin[1]]);
-        let (mut on, mut off) = (0.0, 0.0);
-        for bin in self.0.iter().rev() {
-            if (off + bin[1]) / total[1] > false_share {
-                let room = (false_share * total[1] - off) / bin[1];
-                return (on + room * bin[0]) / total[0];
-            }
-            on += bin[0];
-            off += bin[1];
-        }
-        1.0
-    }
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -98,24 +71,6 @@ impl Score {
                 self.ranges[range].add(view, &masks, person, seen);
             }
         }
-    }
-
-    /// ESSAI : têtes et corps, part des « oui » justes quand 1 % des « non » sont faux.
-    pub fn at_one_percent(&self) -> Vec<[f64; 4]> {
-        self.ranges
-            .iter()
-            .map(|tally| {
-                let mut errors = tally.head_errors.clone();
-                errors.sort_unstable_by(f32::total_cmp);
-                let p90 = errors.get(errors.len() * 9 / 10).copied().unwrap_or(0.0);
-                [
-                    tally.head.curve.recall_at(0.01),
-                    tally.body.curve.recall_at(0.01),
-                    tally.body.curve.recall_at(0.03),
-                    p90.into(),
-                ]
-            })
-            .collect()
     }
 
     pub fn rows(&self) -> Vec<EvaluationRow> {
@@ -181,7 +136,6 @@ impl Answers {
         let last = grid * POINTS;
         let [left, top, right, bottom] = around.map(|edge| (edge / PITCH as f32).clamp(0.0, last as f32));
         let (mut on, mut off, mut right_yes, mut wrong_yes) = (0.0, 0.0, 0.0, 0.0);
-        let mut curve = Curve::default();
         for y in top.ceil() as usize..bottom as usize {
             for x in left.ceil() as usize..right as usize {
                 if !kept([(x * PITCH) as f32, (y * PITCH) as f32]) {
@@ -191,19 +145,10 @@ impl Answers {
                 let share = f64::from(masks[(plane * grid + y / POINTS) * grid + x / POINTS]);
                 on += share;
                 off += 1.0 - share;
-                let bin = ((seen.maps.point(mask, x, y) + 10.0) * 20.0).clamp(0.0, 399.0) as usize;
-                curve.0[bin][0] += share;
-                curve.0[bin][1] += 1.0 - share;
                 if seen.maps.point(mask, x, y) > YES {
                     right_yes += share;
                     wrong_yes += 1.0 - share;
                 }
-            }
-        }
-        if on > 0.0 && off > 0.0 {
-            for (sum, bin) in self.curve.0.iter_mut().zip(curve.0) {
-                sum[0] += bin[0] / on;
-                sum[1] += bin[1] / off;
             }
         }
         self.right.add(right_yes, on);

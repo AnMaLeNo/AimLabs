@@ -8,7 +8,8 @@ use crate::maps::Maps;
 /// Tout ce qui a été vu sur une image. Vaut jusqu'à la suivante.
 #[derive(Debug, Clone, Copy)]
 pub struct Seen<'a> {
-    /// Les personnes, de la plus proche du réticule à la plus lointaine.
+    /// Les personnes, de la plus proche du réticule à la plus lointaine. Une cible abattue n'en est plus une : dès qu'elle
+    /// tombe, une balle ne la touche plus.
     pub people: &'a [Person],
     pub(crate) maps: Maps<'a>,
     /// Pour chaque case de l'image, le numéro de la personne qui l'occupe.

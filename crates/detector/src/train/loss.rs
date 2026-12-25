@@ -67,8 +67,8 @@ impl Questions {
     }
 
     fn total(self, images: usize) -> Loss {
-        let sum = |parts: Vec<Tensor<1>>| Tensor::cat(parts, 0).sum().div_scalar(images as f64);
-        Loss { slope: sum(self.slopes), value: Tensor::cat(self.values, 0).div_scalar(images as f64) }
+        let mean = |parts: Vec<Tensor<1>>| Tensor::cat(parts, 0).sum().div_scalar(images as f64);
+        Loss { slope: mean(self.slopes), value: mean(self.values) }
     }
 }
 

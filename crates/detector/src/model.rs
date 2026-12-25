@@ -43,6 +43,8 @@ pub struct Card {
 const CARD: &str = "aimlabs-detector";
 /// Un en-tête plus long que cela n'est pas le nôtre.
 const LONGEST_HEADER: u64 = 1 << 20;
+/// La variable qui dit où le labo range les modèles.
+const FOLDER: &str = "AIMLABS_MODELS";
 
 impl Model {
     /// Les modèles livrés avec le programme.
@@ -56,6 +58,21 @@ impl Model {
             _ => return Err(Error::NoSuchModel { name: name.into() }),
         };
         Self::parse(bytes).map_err(|reason| Error::BadModel { path: name.into(), reason })
+    }
+
+    /// Le modèle de ce nom : livré avec le programme, ou entraîné dans le labo. Celui-ci dit où il les range aux programmes
+    /// de visée qu'il lance, par la variable `AIMLABS_MODELS`.
+    pub fn named(name: &str) -> Result<Self, Error> {
+        match std::env::var_os(FOLDER) {
+            Some(folder) => Self::find(name, folder),
+            None => Self::builtin(name),
+        }
+    }
+
+    /// Le modèle de ce nom : livré avec le programme, ou rangé dans ce dossier.
+    pub fn find(name: &str, folder: impl AsRef<Path>) -> Result<Self, Error> {
+        let path = folder.as_ref().join(format!("{name}.safetensors"));
+        if Self::BUILTIN.contains(&name) || !path.is_file() { Self::builtin(name) } else { Self::open(path) }
     }
 
     /// Lit un modèle dans un fichier.

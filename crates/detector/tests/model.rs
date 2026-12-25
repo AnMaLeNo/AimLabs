@@ -32,6 +32,16 @@ fn a_file_that_is_not_a_model_is_refused() {
 }
 
 #[test]
+fn a_model_is_found_by_its_name_among_those_trained_here() {
+    let folder = tempfile::tempdir().unwrap();
+    let mine = Model::builtin("petit").unwrap();
+    mine.save(folder.path().join("mien.safetensors")).unwrap();
+    assert_eq!(Model::find("mien", folder.path()).unwrap(), mine);
+    assert_eq!(Model::find("grand", folder.path()).unwrap().card().name, "grand");
+    assert!(matches!(Model::find("autre", folder.path()), Err(Error::NoSuchModel { .. })));
+}
+
+#[test]
 fn an_unknown_name_is_answered_with_the_known_ones() {
     let error = Model::builtin("moyen").unwrap_err().to_string();
     assert!(Model::BUILTIN.iter().all(|name| error.contains(name)), "{error}");
