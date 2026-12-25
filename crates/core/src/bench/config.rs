@@ -13,6 +13,67 @@ pub enum BenchConfig {
     Aim(AimConfig),
 }
 
+impl BenchConfig {
+    /// Le personnage qui sert de cible.
+    pub fn target(&self) -> &str {
+        match self {
+            Self::Crossing(config) => &config.target,
+            Self::Situations(config) => &config.target,
+            Self::Aim(config) => &config.target,
+        }
+    }
+
+    /// L'arme que l'épreuve met en main.
+    pub fn weapon(&self) -> &str {
+        match self {
+            Self::Crossing(config) => &config.weapon,
+            Self::Situations(config) => &config.weapon,
+            Self::Aim(config) => &config.weapon,
+        }
+    }
+
+    /// Pourquoi ces réglages ne peuvent pas se jouer, en une phrase.
+    pub fn check(&self) -> Result<(), String> {
+        let positive = |values: &[f32]| values.iter().all(|value| value.is_finite() && *value > 0.0);
+        let problem = match self {
+            Self::Crossing(config) => {
+                let playable = match config.speeds {
+                    CrossingSpeeds::Limit { passes, slowest, fastest } => {
+                        passes > 0 && positive(&[slowest, fastest]) && slowest < fastest
+                    }
+                    CrossingSpeeds::Fixed { passes, speed } => passes > 0 && positive(&[speed]),
+                };
+                if config.distances.is_empty() || config.heights.is_empty() {
+                    "Choisis au moins une distance et une hauteur de visée."
+                } else if !positive(&config.distances) {
+                    "Une distance est un nombre de mètres plus grand que zéro."
+                } else if !playable {
+                    "Il faut au moins un passage, des vitesses plus grandes que zéro, et la plus lente avant la plus rapide."
+                } else {
+                    return Ok(());
+                }
+            }
+            Self::Situations(config) if config.cases.is_empty() || config.trials == 0 => {
+                "Choisis au moins une situation et un essai."
+            }
+            Self::Situations(_) => return Ok(()),
+            Self::Aim(config) => {
+                let tracking = !config.tracking_speeds.is_empty();
+                if config.acquisitions == 0 && !tracking {
+                    "Choisis au moins une apparition, ou une vitesse de suivi."
+                } else if config.distances.is_empty() || !positive(&config.distances) {
+                    "Choisis au moins une distance, en mètres, plus grande que zéro."
+                } else if tracking && !(positive(&config.tracking_speeds) && positive(&[config.tracking_seconds])) {
+                    "Un suivi dure plus de zéro seconde, à une vitesse plus grande que zéro."
+                } else {
+                    return Ok(());
+                }
+            }
+        };
+        Err(problem.to_owned())
+    }
+}
+
 /// « Traversée » : la vue est fixe, la cible passe sous le réticule. Pour un programme qui tire sans viser.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", default)]

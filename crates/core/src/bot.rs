@@ -1,5 +1,6 @@
 //! Ce qu'un programme de visée dit au jeu, et ce que le jeu peut lui apprendre.
 
+use glam::{Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -38,6 +39,19 @@ pub struct ImageGeometry {
     pub height: u32,
     /// Focale en pixels de cette image : un point à `x` pixels du centre est à `atan(x / focal)` de l'axe.
     pub focal: f32,
+}
+
+impl ImageGeometry {
+    /// La direction dans laquelle l'œil voit ce point de l'image, en pixels depuis son coin supérieur gauche ; dans le
+    /// repère de la caméra (X à droite, Y en haut, −Z devant).
+    pub fn direction(&self, x: f32, y: f32) -> Vec3 {
+        Vec3::new(x - self.width as f32 / 2.0, self.height as f32 / 2.0 - y, -self.focal)
+    }
+
+    /// Où tombe un point placé devant la caméra, dans son repère.
+    pub fn project(&self, point: Vec3) -> Vec2 {
+        Vec2::new(self.width as f32, self.height as f32) / 2.0 + Vec2::new(point.x, -point.y) * self.focal / -point.z
+    }
 }
 
 /// La vérité sur une image. Le jeu ne la donne que si les règles le permettent.

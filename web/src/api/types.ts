@@ -71,7 +71,7 @@ export type AxisCrossing = {
  */
 speed: number, 
 /**
- * Temps que met le réticule à parcourir la demi-largeur du corps : une balle écartée de plus est à côté.
+ * Temps que met le réticule à parcourir la demi-largeur du torse : une balle écartée de plus est à côté.
  */
 halfWidthMs: number, 
 /**
@@ -111,7 +111,15 @@ progress: number, remainingSeconds: number | null, step: BenchStep, done: number
 /**
  * Où en est l'épreuve.
  */
-export type BenchStep = { "kind": "waitingForBot" } | { "kind": "settling" } | { "kind": "crossing", height: AimHeight, distance: number, speed: number, } | { "kind": "situation", case: Case, trial: number, } | { "kind": "acquisition", trial: number, } | { "kind": "tracking", speed: number, distance: number, };
+export type BenchStep = { "kind": "waitingForBot" } | { "kind": "settling" } | { "kind": "crossing", height: AimHeight, distance: number, speed: number, } | { "kind": "situation", case: Case, 
+/**
+ * À partir de 1.
+ */
+trial: number, } | { "kind": "acquisition", 
+/**
+ * À partir de 1.
+ */
+trial: number, } | { "kind": "tracking", speed: number, distance: number, };
 
 /**
  * Les touches de chaque action. Une touche porte son nom du web (`KeyW`, `Space`, `CapsLock`…, sa place sur le
@@ -183,7 +191,8 @@ export type CrossingPass = { speed: number,
  */
 rightwards: boolean, success: boolean, 
 /**
- * Où était la cible quand le réticule était sur elle : positions de début et de fin sur le trajet.
+ * Où était la cible quand le réticule était sur elle : un morceau par partie du corps qui passe dessous (un bras, le
+ * torse, l'autre bras), de gauche à droite.
  */
 onTarget: Array<Span>, 
 /**
@@ -207,11 +216,13 @@ series: Array<CrossingSeries>, };
 
 export type CrossingSeries = { height: AimHeight, distance: number, 
 /**
- * Vitesse à laquelle un passage sur deux réussit (absente à vitesse fixe).
+ * Vitesse à laquelle un passage sur deux réussit (absente à vitesse fixe). Elle ne sort pas des vitesses essayées :
+ * égale à la plus lente ou à la plus rapide, elle peut être au-delà.
  */
 limit: Estimate | null, 
 /**
- * Demi-longueur du trajet : la cible va de `-reach` à `+reach`, le réticule est à 0.
+ * Demi-longueur du trajet : la cible va de `-reach` à `+reach`, ou l'inverse. Toutes les positions sont vues du
+ * joueur, dans quelque sens qu'elle aille : négatives à gauche du réticule, positives à droite.
  */
 reach: number, passes: Array<CrossingPass>, };
 
@@ -287,7 +298,15 @@ export type GameCommand = { "do": "resume" } | { "do": "pause" } | { "do": "quit
 /**
  * L'état du jeu, envoyé à l'interface plusieurs fois par seconde.
  */
-export type GameSnapshot = { settings: Settings, playing: boolean, view: [number, number], gpu: string, fps: number, stats: Stats, bot: BotSnapshot | null, bench: BenchSnapshot | null, 
+export type GameSnapshot = { settings: Settings, playing: boolean, 
+/**
+ * Taille de l'image du joueur, en pixels.
+ */
+view: [number, number], 
+/**
+ * Champ vertical de la vue, en degrés : [`crate::view::VERTICAL_FOV_DEGREES`].
+ */
+verticalFov: number, gpu: string, fps: number, stats: Stats, bot: BotSnapshot | null, bench: BenchSnapshot | null, 
 /**
  * Durée de la partie en cours d'enregistrement, en secondes.
  */
@@ -432,7 +451,7 @@ distance: number, };
  */
 export type Reactions = { appearances: number, hit: number, 
 /**
- * Touchées par un bouton déjà enfoncé avant l'apparition : ce n'est pas une réaction.
+ * Touchées par un appui, ou une rafale d'appuis, qui avait commencé avant l'apparition : ce n'est pas une réaction.
  */
 prefired: number, 
 /**
@@ -516,7 +535,7 @@ export type RunPlayer = { "kind": "human" } | { "kind": "bot", name: string, ver
 /**
  * Une ligne de la liste des résultats.
  */
-export type RunSummary = { id: string, startedAt: number, player: RunPlayer, rules: Rules, bench: BenchConfig, headline: Headline, interrupted: boolean, };
+export type RunSummary = { id: string, startedAt: number, seconds: number, player: RunPlayer, rules: Rules, bench: BenchConfig, headline: Headline, interrupted: boolean, };
 
 /**
  * Une ligne de la liste des parties enregistrées.
@@ -543,7 +562,11 @@ botParams: { [key in string]: { [key in string]: ParamValue } }, };
 
 export type SituationTrial = { case: Case, variant: Variant, 
 /**
- * La balle qui a touché la cible de l'essai.
+ * La première balle tirée a touché la cible de l'essai : arroser jusqu'à toucher n'est pas réussir.
+ */
+success: boolean, 
+/**
+ * Ce qu'a touché la première balle à atteindre la cible de l'essai.
  */
 hit: Zone | null, 
 /**
@@ -597,7 +620,7 @@ export type Tracking = { speed: number, distance: number,
  */
 onTarget: number, 
 /**
- * Écart moyen entre le réticule et le milieu du corps.
+ * Écart horizontal moyen entre le réticule et l'axe du corps.
  */
 meanError: number, };
 

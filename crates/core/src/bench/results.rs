@@ -3,8 +3,30 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use super::config::{AimHeight, Case};
+use super::config::{AimHeight, BenchConfig, Case};
 use crate::hit::Zone;
+
+/// Une épreuve terminée. Le jeu y ajoute qui jouait exactement, quand et sur quelle machine, pour en faire un
+/// [`Run`](crate::run::Run).
+#[derive(Debug, Clone, PartialEq)]
+pub struct BenchOutcome {
+    pub bench: BenchConfig,
+    pub player: BenchPlayer,
+    pub seconds: f32,
+    pub result: BenchResult,
+    pub headline: Headline,
+    /// Arrêtée avant la fin : ce qui a été mesuré est partiel.
+    pub interrupted: bool,
+}
+
+/// Qui passe une épreuve.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BenchPlayer {
+    Human,
+    Bot,
+    /// Le jeu lui-même, qui connaît la vérité.
+    Oracle,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -50,9 +72,11 @@ pub struct CrossingResult {
 pub struct CrossingSeries {
     pub height: AimHeight,
     pub distance: f32,
-    /// Vitesse à laquelle un passage sur deux réussit (absente à vitesse fixe).
+    /// Vitesse à laquelle un passage sur deux réussit (absente à vitesse fixe). Elle ne sort pas des vitesses essayées :
+    /// égale à la plus lente ou à la plus rapide, elle peut être au-delà.
     pub limit: Option<Estimate>,
-    /// Demi-longueur du trajet : la cible va de `-reach` à `+reach`, le réticule est à 0.
+    /// Demi-longueur du trajet : la cible va de `-reach` à `+reach`, ou l'inverse. Toutes les positions sont vues du
+    /// joueur, dans quelque sens qu'elle aille : négatives à gauche du réticule, positives à droite.
     pub reach: f32,
     pub passes: Vec<CrossingPass>,
 }
@@ -75,7 +99,8 @@ pub struct CrossingPass {
     /// La cible va de gauche à droite, vue du joueur.
     pub rightwards: bool,
     pub success: bool,
-    /// Où était la cible quand le réticule était sur elle : positions de début et de fin sur le trajet.
+    /// Où était la cible quand le réticule était sur elle : un morceau par partie du corps qui passe dessous (un bras, le
+    /// torse, l'autre bras), de gauche à droite.
     pub on_target: Vec<Span>,
     /// Où elle était sur les images que le programme a signalées à raison.
     pub seen: Vec<Span>,
@@ -120,7 +145,9 @@ pub struct SituationsResult {
 pub struct SituationTrial {
     pub case: Case,
     pub variant: Variant,
-    /// La balle qui a touché la cible de l'essai.
+    /// La première balle tirée a touché la cible de l'essai : arroser jusqu'à toucher n'est pas réussir.
+    pub success: bool,
+    /// Ce qu'a touché la première balle à atteindre la cible de l'essai.
     pub hit: Option<Zone>,
     /// De l'instant où la cible devient visible à cette balle.
     pub seen_to_hit_ms: Option<f32>,
@@ -156,7 +183,7 @@ pub enum Variant {
 pub struct AxisCrossing {
     /// Vitesse de la vue à cet instant, en °/s.
     pub speed: f32,
-    /// Temps que met le réticule à parcourir la demi-largeur du corps : une balle écartée de plus est à côté.
+    /// Temps que met le réticule à parcourir la demi-largeur du torse : une balle écartée de plus est à côté.
     pub half_width_ms: f32,
     /// Écart de la balle la plus proche. Positif : elle est partie après.
     pub shot_error_ms: Option<f32>,
@@ -195,6 +222,6 @@ pub struct Tracking {
     pub distance: f32,
     /// Part du temps où le réticule était sur la cible.
     pub on_target: f32,
-    /// Écart moyen entre le réticule et le milieu du corps.
+    /// Écart horizontal moyen entre le réticule et l'axe du corps.
     pub mean_error: f32,
 }
