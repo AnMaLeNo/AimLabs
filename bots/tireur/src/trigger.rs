@@ -105,7 +105,7 @@ impl Trigger {
         if let (Some(last), Some(expected)) = (self.hand.last(), self.hand.at(time)) {
             let surprise = expected.turn_to(aim).into_iter().fold(0.0, f32::hypot);
             let reach = 0.5 + 0.002 * speed + 0.5 * HAND_STRENGTH * (time - last).powi(2);
-            if self.hand.len() > 1 && f64::from(surprise) > reach {
+            if self.hand.count() > 1 && f64::from(surprise) > reach {
                 self.hand = Path::new(Law::Accelerating); // la vue a été posée ailleurs
             }
         }

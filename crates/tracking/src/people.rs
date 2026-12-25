@@ -199,7 +199,7 @@ impl Person {
 
     /// Vers la droite et vers le haut, en degrés par seconde. Rien tant qu'on ne l'a pas vu sur deux images.
     pub fn speed(&self) -> Option<[f64; 2]> {
-        let known = |path: &&Path| path.last() == Some(self.seen_at) && path.len() > 1;
+        let known = |path: &&Path| path.last() == Some(self.seen_at) && path.count() > 1;
         if let Some(head) = self.paths[HEAD].iter().find(known) {
             return Some(head.speed());
         }

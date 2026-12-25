@@ -63,8 +63,7 @@ impl Path {
     }
 
     /// Nombre de relevés qui comptent.
-    #[allow(clippy::len_without_is_empty)]
-    pub fn len(&self) -> usize {
+    pub fn count(&self) -> usize {
         self.samples.len()
     }
 
@@ -198,7 +197,7 @@ mod tests {
         let places =
             every_millisecond(0, 35).zip(noise.iter().cycle()).map(|(time, noise)| (time, 10.0 * time + noise));
         let path = path(Law::Steady, places);
-        assert_eq!(path.len(), 35);
+        assert_eq!(path.count(), 35);
         assert_right(&path, 0.037, 0.37, 0.02);
     }
 
