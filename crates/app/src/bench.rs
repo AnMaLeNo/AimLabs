@@ -4,6 +4,8 @@ use std::cell::Cell;
 use std::ops::ControlFlow;
 use std::rc::Rc;
 use std::str::FromStr;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use aimlabs_assets::Catalog;
@@ -142,8 +144,20 @@ pub fn run(home: &Home, args: BenchArgs) -> anyhow::Result<()> {
     if bot.is_none() && !ceiling {
         eprintln!("L'épreuve commencera quand un bot se connectera.");
     }
+    let stopped = Arc::new(AtomicBool::new(false));
+    let asked = stopped.clone();
+    ctrlc::set_handler(move || {
+        // La première fois, l'épreuve se conclut avec ce qu'elle a mesuré. La seconde, on n'attend plus rien.
+        if asked.swap(true, Ordering::Relaxed) {
+            std::process::exit(1);
+        }
+    })?;
     let lost = Rc::new(Cell::new(false));
-    let watch = bot.as_ref().map(|bot| stop_without(lab.watch_bot(bot), lost.clone()));
+    let mut abandoned = bot.as_ref().map(|bot| without(lab.watch_bot(bot), lost.clone()));
+    let watch: Watch = Box::new(move |_| {
+        let over = stopped.load(Ordering::Relaxed) || abandoned.as_mut().is_some_and(|abandoned| abandoned());
+        if over { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }
+    });
     let run = aimlabs_game::run(
         &lab,
         GameOptions {
@@ -158,7 +172,7 @@ pub fn run(home: &Home, args: BenchArgs) -> anyhow::Result<()> {
                 player: if ceiling { BenchPlayer::Oracle } else { BenchPlayer::Bot },
                 params: param.into_iter().map(|Param { id, value }| (id, value)).collect(),
             }),
-            watch,
+            watch: Some(watch),
         },
     )?;
     if lost.get() {
@@ -178,28 +192,19 @@ pub fn run(home: &Home, args: BenchArgs) -> anyhow::Result<()> {
     }
 }
 
-/// Ferme le jeu quand le bot s'est arrêté sans se connecter : l'épreuve l'attendrait sans fin. S'il s'arrête plus tard, elle
-/// finit d'elle-même, bien avant qu'on ait regardé deux fois.
-fn stop_without(bot: BotWatch, lost: Rc<Cell<bool>>) -> Watch {
-    let (mut started, mut gone) = (false, false);
+/// Vrai quand le bot, lancé avec le jeu, s'est arrêté sans se connecter : l'épreuve l'attendrait sans fin. S'il s'arrête plus
+/// tard, elle finit d'elle-même, bien avant qu'on ait regardé deux fois.
+fn without(bot: BotWatch, lost: Rc<Cell<bool>>) -> impl FnMut() -> bool {
+    let mut gone = false;
     let mut looked = Instant::now();
-    Box::new(move |_| {
-        if looked.elapsed() < Duration::from_millis(200) {
-            return ControlFlow::Continue(());
+    move || {
+        if looked.elapsed() >= Duration::from_millis(200) {
+            looked = Instant::now();
+            let over = matches!(bot.state(), BotProgramState::Failed { .. } | BotProgramState::Stopped);
+            lost.set(std::mem::replace(&mut gone, over) && over);
         }
-        looked = Instant::now();
-        let was_gone = gone;
-        gone = match bot.state() {
-            BotProgramState::Building | BotProgramState::Running => {
-                started = true;
-                false
-            }
-            BotProgramState::Failed { .. } => true,
-            BotProgramState::Stopped => started,
-        };
-        lost.set(gone && was_gone);
-        if lost.get() { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }
-    })
+        lost.get()
+    }
 }
 
 /// L'épreuve par défaut, avec ce que la ligne de commande y change.

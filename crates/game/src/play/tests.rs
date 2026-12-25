@@ -4,7 +4,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use aimlabs_bridge::{Bot, Game as Watching, Vision};
-use aimlabs_core::bench::{AimConfig, CrossingConfig, CrossingSpeeds, HeadlineUnit};
+use aimlabs_core::bench::{AimConfig, BenchResult, CrossingConfig, CrossingSpeeds, HeadlineUnit};
 use aimlabs_core::run::{Run, RunPlayer};
 use aimlabs_core::settings::{Network, RangeSettings, Rules, VisionLimit};
 use aimlabs_lab::{Game, LabOptions, Trainer};
@@ -455,6 +455,23 @@ fn what_the_interface_changes_is_applied_and_kept() {
     play.close(None);
     let kept = home.close();
     assert_eq!((kept.range, kept.network.remote_bots, kept.window), (range, true, Some(window)));
+}
+
+#[test]
+fn closing_the_game_gives_back_what_the_bench_has_measured() {
+    let home = Home::new();
+    let mut play = home.play(40.0);
+    launch(&mut play, crossing(), BenchPlayer::Oracle);
+    until(&mut play, |play| play.sim.bench().is_some_and(|bench| bench.done > 0));
+    let run = Ending::at_closing(Ok(None), play.close(None)).unwrap().unwrap();
+    assert_eq!(run.interrupted, Some(Interruption::Stopped));
+    assert!(matches!(run.result, BenchResult::Crossing(result) if !result.series[0].passes.is_empty()));
+
+    // Ce qui l'a fait se fermer l'emporte.
+    let mut play = home.play(40.0);
+    launch(&mut play, crossing(), BenchPlayer::Oracle);
+    let last = play.close(Some(&GameError::GraphicsLost));
+    assert!(matches!(Ending::at_closing(Err(GameError::GraphicsLost), last), Err(GameError::GraphicsLost)));
 }
 
 #[test]

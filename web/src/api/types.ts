@@ -360,7 +360,8 @@ resting: boolean, stats: Stats, bot: BotSnapshot | null, bench: BenchSnapshot | 
  */
 stopped: StoppedBench | null, 
 /**
- * Durée de la partie en cours d'enregistrement, en secondes.
+ * Durée de la partie en cours d'enregistrement, en secondes. Rien tant que personne n'a tiré ni bougé la souris : une
+ * telle partie ne se garde pas.
  */
 recording: number | null, 
 /**

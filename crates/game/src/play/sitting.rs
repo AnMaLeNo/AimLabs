@@ -58,6 +58,14 @@ impl Ending {
             Self::Refused(why) => Err(GameError::Trial(why)),
         }
     }
+
+    /// Ce que rend le jeu en se fermant : ce qui l'a fait se fermer, ou sinon `last`, l'épreuve que sa fermeture a arrêtée.
+    pub fn at_closing(ending: Result<Option<Run>, GameError>, last: Option<Self>) -> Result<Option<Run>, GameError> {
+        match (ending, last) {
+            (Ok(None), Some(last)) => last.into_result(),
+            (ending, _) => ending,
+        }
+    }
 }
 
 impl Sitting {
