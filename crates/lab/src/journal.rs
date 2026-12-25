@@ -42,7 +42,9 @@ impl Journal {
         Arc::new(Self { lines: Mutex::default(), changed: watch::Sender::new(()) })
     }
 
+    /// Va aussi dans le terminal, pour qui a lancé une épreuve sans ouvrir l'interface.
     pub fn write(&self, from: LogSource, text: &str) {
+        tracing::info!(target: "bot", "{text}");
         self.push(from, text, false);
     }
 

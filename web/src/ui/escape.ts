@@ -22,6 +22,8 @@ export function useEscapeListener(otherwise: () => void): void {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
       event.preventDefault();
+      // Tenue, la touche fermerait tout d'un coup, puis rendrait la main au jeu, qui rouvrirait la page.
+      if (event.repeat) return;
       const handler = handlers.at(-1);
       if (handler) handler();
       else run();

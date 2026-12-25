@@ -52,7 +52,7 @@ fn main() -> ExitCode {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "warn,aimlabs=info,aimlabs_lab=info".into()),
+                .unwrap_or_else(|_| "warn,aimlabs=info,aimlabs_lab=info,bot=info".into()),
         )
         .without_time()
         .with_target(false)

@@ -43,6 +43,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 pub use axum::body::Bytes;
 
+pub use bots::BotWatch;
 pub use detector::{ModelHeader, TrainingProgress};
 pub use game::{Game, Reply, VisionFrame};
 pub use lab::{Catalog, DEFAULT_PORT, Lab, LabError, LabOptions, Served};
