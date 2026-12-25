@@ -35,7 +35,7 @@ export function BehaviorPage() {
     <div className="grid gap-px bg-line md:min-h-full md:grid-cols-[22rem_minmax(0,1fr)]">
       <h1 className="sr-only">Comportement</h1>
       <div className={cx("bg-panel", id && "max-md:hidden")}>
-        <Sessions sessions={sessions} shown={shown} />
+        <Sessions sessions={sessions} shown={shown} chosen={id !== undefined} />
       </div>
       <div className={cx("min-w-0 bg-page", !id && "max-md:hidden")}>{shown && <Report key={shown} id={shown} />}</div>
     </div>
@@ -69,7 +69,7 @@ function NoSessions() {
 
 const STAGES: Record<Stage, string> = { showcase: "vitrine", range: "stand", arena: "arène" };
 
-function Sessions({ sessions, shown }: { sessions: readonly SessionSummary[]; shown: string | undefined }) {
+function Sessions({ sessions, shown, chosen: open }: { sessions: readonly SessionSummary[]; shown: string | undefined; chosen: boolean }) {
   const { data: reference } = useReference();
   const choose = useChooseReference();
   const names = useBenchNames();
@@ -93,7 +93,7 @@ function Sessions({ sessions, shown }: { sessions: readonly SessionSummary[]; sh
       </div>
       <ul>
         {sessions.map(({ id, startedAt, seconds, stage, weapon, bot, score, inReference: chosen }) => (
-          <li key={id} className={cx("grid grid-cols-[minmax(0,1fr)_auto] items-center border-b border-line", id === shown ? "bg-sky" : "hover:bg-press")}>
+          <li key={id} className={cx("grid grid-cols-[minmax(0,1fr)_auto] items-center border-b border-line", id === shown ? (open ? "bg-sky" : "md:bg-sky") : "hover:bg-press")}>
             <Link to={`/comportement/${id}`} aria-current={id === shown ? "true" : undefined} className="grid min-w-0 grid-cols-[2.9rem_minmax(0,1fr)] items-center gap-3 py-2 pl-4 focus-visible:outline-offset-[-2px]">
               <span className="figure text-right text-xl">{score === null ? <span className="text-ink-3">–</span> : fixed(score, 0)}</span>
               <span className="min-w-0">
@@ -204,12 +204,12 @@ function Verdict({ report: { session } }: { report: BehaviorReport }) {
             {sessionPlayer(session)}, {when(startedAt)}, {duration(seconds)}, {STAGES[stage]}, {names.weapon(weapon)}. {plural(shots, "tir")}, {plural(hits, "touche")}.
           </p>
           {score !== null && (
-            <div aria-hidden="true" className="mt-2.5 grid max-w-[40rem] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 text-sm text-ink-2">
+            <div aria-hidden="true" className="mt-3 grid max-w-[40rem] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 text-sm text-ink-2 max-sm:grid-cols-2">
               <span>un programme</span>
-              <div className="relative h-1 bg-line-strong">
+              <div className="relative h-1 bg-line-strong max-sm:order-first max-sm:col-span-2">
                 <span className="absolute top-1/2 h-4 w-1.5 -translate-1/2 bg-ink" style={{ left: `${score}%` }} />
               </div>
-              <span>une personne</span>
+              <span className="text-right">une personne</span>
             </div>
           )}
         </div>

@@ -22,7 +22,7 @@ export function SettingsPage() {
     <div className="px-5 pt-4 pb-12 max-sm:px-4">
       <h1 className="sr-only">Réglages</h1>
       {game ? (
-        <div className="grid items-start gap-x-14 gap-y-9 lg:grid-cols-2">
+        <div className="grid grid-cols-1 items-start gap-x-14 gap-y-9 lg:grid-cols-2">
           <div className="space-y-8">
             <MouseSection />
             <CrosshairSection />

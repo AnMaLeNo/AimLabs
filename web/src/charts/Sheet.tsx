@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 import type { Span, Zone } from "../api/types";
 import { Drawing, pointIn, rem, useSize } from "../ui/Drawing";
-import { linear, type Scale } from "./scale";
+import { legible, linear, type Mark, type Scale } from "./scale";
 import { useActive } from "./useActive";
 
 export type SheetMark =
@@ -37,7 +37,7 @@ interface SheetProps {
   label: string;
   rows: readonly SheetRow[];
   domain: readonly [number, number];
-  marks: readonly { at: number; text: string }[];
+  marks: readonly Mark[];
   /** Ce que disent la colonne de gauche et celle de droite. */
   heads: readonly [string, string];
   /** Le réticule est à zéro. Sinon, zéro est un instant : l'apparition de la cible, son arrivée. */
@@ -96,7 +96,7 @@ export function Sheet({ label, rows, domain, marks, heads, reticle = false, limi
             </text>
           </g>
           {reticle && <path d={`M${x(0) - 7.5} 9.5h5M${x(0) + 3.5} 9.5h5M${x(0) + 0.5} 1.5v5M${x(0) + 0.5} 12.5v5`} stroke="var(--color-reticle)" strokeWidth="1.25" />}
-          {marks.map(({ at, text }) => (
+          {legible(marks, x).map(({ at, text }) => (
             <text key={at} x={x(at)} y={height - 4} textAnchor="middle" className="fill-ink-3">
               {text}
             </text>

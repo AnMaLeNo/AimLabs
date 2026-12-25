@@ -149,7 +149,7 @@ function LossCurve({ loss, steps }: { loss: readonly [number, number][]; steps: 
                 </text>
               </g>
             ))}
-            {ticks(0, steps, 6).map((mark) => (
+            {ticks(0, steps, Math.min(6, width / 70)).map((mark) => (
               <text key={mark} x={x(mark)} y={HEIGHT - 5} textAnchor={mark === steps ? "end" : "middle"} className="fill-ink-3">
                 {plain(mark, 0)}
               </text>

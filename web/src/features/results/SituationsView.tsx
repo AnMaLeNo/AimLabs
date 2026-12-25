@@ -89,7 +89,7 @@ function DelayTable({ cases }: { cases: readonly CaseSummary[] }) {
               <span className="sr-only">Délai de chaque balle</span>
               {width > 0 && (
                 <Drawing width={width} height={18} aria-hidden="true" className="text-xs">
-                  {ticks(domain[0], domain[1], 5).map((at) => (
+                  {ticks(domain[0], domain[1], Math.min(5, width / 48)).map((at) => (
                     <text key={at} x={x(at)} y="11" textAnchor={at === 0 ? "start" : "middle"} className="fill-ink-3">
                       {at === 0 ? "0 ms" : plain(at)}
                     </text>

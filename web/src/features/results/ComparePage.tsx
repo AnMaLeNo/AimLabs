@@ -70,7 +70,7 @@ function Contenders({ contenders, onRemove }: { contenders: readonly Contender[]
   return (
     <ul className="mt-3 grid gap-px border-y border-line bg-line max-md:grid-cols-2 md:auto-cols-fr md:grid-flow-col">
       {contenders.map(({ run, letter, color }) => (
-        <li key={run.id} className="relative bg-page py-3 pr-4 pl-0 md:not-first:pl-4 max-md:px-3">
+        <li key={run.id} className="relative bg-page py-3 pr-4 pl-0 max-md:px-3 max-md:last:odd:col-span-2 md:not-first:pl-4">
           <Link to={`/resultats/${run.id}`} className="block">
             <span className="flex items-center gap-2 pr-6">
               <Letter letter={letter} color={color} />
@@ -147,7 +147,7 @@ function Changes({ contenders }: { contenders: readonly Contender[] }) {
                 <tbody key={title}>
                   {rows.map(({ label, values }) => (
                     <tr key={label} className="border-b border-line">
-                      <th scope="row" className="w-[12rem] py-1 pr-4 text-left font-[440] text-ink-2">
+                      <th scope="row" className="w-[12rem] py-1 pr-4 text-left font-[440] text-ink-2 max-sm:w-[8rem]">
                         {label}
                       </th>
                       {values.map((value, index) => (

@@ -161,7 +161,7 @@ function CaseRows({ title, note, contenders, passing }: { title: string; note: s
         <div ref={ref}>
           {width > 0 && (
             <Drawing width={width} height={14} aria-hidden="true" className="tabular text-xs">
-              {ticks(domain[0], domain[1], 6).map((at) => (
+              {ticks(domain[0], domain[1], Math.min(6, width / 58)).map((at) => (
                 <text key={at} x={x(at)} y="11" textAnchor={x(at) < 20 ? "start" : x(at) > width - 20 ? "end" : "middle"} className="fill-ink-3">
                   {plain(at)} ms
                 </text>

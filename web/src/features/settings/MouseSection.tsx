@@ -35,7 +35,7 @@ export function MouseSection() {
         Souris
       </h2>
       <p className="text-sm text-ink-2">La même échelle que dans Valorant : reprends ta valeur telle quelle.</p>
-      <div className="mt-3 grid grid-cols-3 gap-2.5">
+      <div className="mt-3 grid grid-cols-3 gap-2.5 max-sm:grid-cols-2">
         <NumberField label="Sensibilité" value={sensitivity} min={0.01} max={10} step={0.01} precision={0.001} onChange={(next) => set({ ...controls, sensitivity: next })} />
         <NumberField label="DPI de ta souris" value={dpi} min={100} max={32_000} step={50} onChange={setDpi} />
         <NumberField label="Pour un tour complet" value={Number(turn.toFixed(1))} min={1} max={1000} step={0.5} precision={0.1} unit="cm" onChange={(cm) => set({ ...controls, sensitivity: Number(sensitivityFor(cm, dpi).toFixed(3)) })} />

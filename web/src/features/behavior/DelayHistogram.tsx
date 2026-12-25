@@ -67,7 +67,7 @@ export function DelayHistogram({ reactions }: { reactions: Reactions }) {
               </g>
             ))}
             <path d={`M0 ${BASE + 0.5}H${width}`} stroke="var(--color-line-strong)" />
-            {ticks(0, end, 8).map((mark) => (
+            {ticks(0, end, Math.min(8, width / 64)).map((mark) => (
               <text key={mark} x={x(mark)} y={HEIGHT - 6} textAnchor={mark === 0 ? "start" : mark === end ? "end" : "middle"} className="fill-ink-3">
                 {plain(mark)} ms
               </text>

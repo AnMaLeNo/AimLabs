@@ -27,3 +27,20 @@ export function niceTop(value: number, count = 4): number {
   const step = niceStep(value, count);
   return Math.max(step, Math.ceil(value / step - 1e-9) * step);
 }
+
+export interface Mark {
+  at: number;
+  text: string;
+}
+
+/** La largeur d'un texte d'axe, à peu près, en pixels de base. */
+const textWidth = (text: string) => text.length * 5.9;
+
+/** Les graduations dont le texte tient sans toucher les autres. Zéro passe d'abord : il dit d'où l'on compte. */
+export function legible(marks: readonly Mark[], x: Scale): Mark[] {
+  const kept: Mark[] = [];
+  for (const mark of [...marks].sort((a, b) => Math.abs(a.at) - Math.abs(b.at))) {
+    if (kept.every((other) => Math.abs(x(mark.at) - x(other.at)) >= (textWidth(mark.text) + textWidth(other.text)) / 2 + 7)) kept.push(mark);
+  }
+  return kept;
+}
