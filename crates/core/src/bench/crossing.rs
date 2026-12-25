@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use glam::Vec3;
 
-use super::limit::{Judged, LimitSearch, Track};
+use super::limit::{Judged, LimitSearch, Outcome, Track};
 use super::runner::{Program, Tally};
 use super::trial::{Look, Mark, Observation, Route, Trial};
 use super::{
@@ -159,6 +159,11 @@ impl Program for Crossing {
         };
         // Il l'a touchée, puis a tiré encore : elle est restée trop longtemps sous le réticule. Plus vite, il n'aurait pas pu.
         let lingered = !success && hits > 0;
+        let outcome = match success {
+            true => Outcome::Success,
+            false if shots.is_empty() => Outcome::Silence,
+            false => Outcome::Miss,
+        };
         let Some(series) = self.series.last_mut() else { return };
         series.passes.push(CrossingPass {
             speed,
@@ -176,7 +181,7 @@ impl Program for Crossing {
             if lingered {
                 search.too_slow()
             } else {
-                search.learn(success, walked)
+                search.learn(outcome, walked)
             }
             // Sans aucune réussite, il n'y a pas de limite à donner : elle serait celle du calcul, pas la sienne.
             series.limit = series.passes.iter().any(|pass| pass.success).then(|| search.estimate());
