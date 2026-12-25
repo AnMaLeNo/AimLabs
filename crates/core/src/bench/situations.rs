@@ -12,7 +12,7 @@ use super::{
     AimHeight, AxisCrossing, BenchResult, Case, Headline, HeadlineUnit, SituationTrial, SituationsConfig,
     SituationsResult, Variant,
 };
-use crate::arena::{Arena, Edge};
+use crate::arena::Arena;
 use crate::chance::Chance;
 use crate::control::BenchStep;
 use crate::pilot::{Order, Pace, Pilot, smooth_step};
@@ -130,119 +130,174 @@ impl Program for Situations {
     }
 }
 
-/// Tire au sort un essai de cette situation. Ce qui varie d'un essai à l'autre suit une liste : chaque valeur revient à
-/// son tour.
+/// Tire au sort un essai de cette situation.
 fn plan(case: Case, number: u32, shape: &Shape, chance: &mut Chance) -> Planned {
     let arena = Arena { distance: if matches!(case, Case::PeekFar | Case::FlickFar) { FAR } else { NEAR } };
     let chest = shape.aim_point(AimHeight::Chest).y;
-    let open = -(arena.distance - IN_FRONT);
-    let looking = |point: Vec3, hand: Order| {
-        let (yaw, pitch) = angles_of(point - Vec3::Y * EYE_HEIGHT);
-        Look::Toward { yaw: f64::from(yaw), pitch: f64::from(pitch), hand }
-    };
-    let holding = |x: f32, y: f32, z: f32| looking(Vec3::new(x, y, z), Order::Hold(Vec3::new(x, y, z)));
-    let walk = |from: Vec3, to: Vec3, speed: f64| {
-        let seconds = f64::from(from.distance(to)) / speed;
-        (Route::Places(vec![(0.0, from), (seconds, to)]), seconds)
-    };
-    let step = BenchStep::Situation { case, trial: number + 1 };
-    let trial = Trial { arena: Some(arena), rest: BETWEEN, ..Trial::new(step) };
-
+    let trial =
+        Trial { arena: Some(arena), rest: BETWEEN, ..Trial::new(BenchStep::Situation { case, trial: number + 1 }) };
+    let mut ground = Ground { arena, chest, chance };
     let (variant, trial) = match case {
-        Case::FlickSide | Case::FlickFar => {
-            let degrees = chance.side() * chance.between(14.0, 30.0);
-            let place = Vec3::new(degrees.to_radians().tan() as f32 * -open, 0.0, open);
-            let trial = Trial {
-                look: holding(0.0, RESTING_EYES, -arena.distance),
-                wait: chance.between(0.8, 1.6),
-                route: Route::Places(vec![(0.0, place)]),
-                gesture: Some((Pilot::reaction(chance), Order::Flick)),
-                watch: 1.3,
-                ..trial
-            };
-            (Variant::Angle { degrees: degrees as f32 }, trial)
-        }
-        Case::PeekHeld | Case::PeekFar | Case::PeekOtherFar | Case::PeekOtherNear => {
-            let edge: Edge = chance.pick(&arena.edges());
-            let on_lane = |x: f32| Vec3::new(x, 0.0, arena.lane());
-            let (hidden, stop) = (on_lane(edge.hidden()), on_lane(edge.out(0.5)));
-            let speed = chance.between(4.0, 9.0);
-            let (route, seconds) = walk(hidden, stop, speed);
-            let trial = Trial {
-                look: holding(stop.x, chest, stop.z),
-                before: Some(hidden),
-                bystander: match case {
-                    // À découvert, loin du réticule mais encore à l'écran, du côté du milieu.
-                    Case::PeekOtherFar => {
-                        let angle = (stop.x / -stop.z).atan() - stop.x.signum() * FAR_APART.to_radians();
-                        Some(Vec3::new(angle.tan() * -open, 0.0, open))
-                    }
-                    // Un mètre plus loin que l'endroit où la cible s'arrête, et un peu derrière.
-                    Case::PeekOtherNear => Some(Vec3::new(edge.out(1.5), 0.0, arena.lane() - 0.7)),
-                    _ => None,
-                },
-                wait: chance.between(0.9, 1.6),
-                route,
-                watch: seconds + 1.0,
-                ..trial
-            };
-            (Variant::TargetSpeed { speed: speed as f32 }, trial)
-        }
-        Case::CrossHeld => {
-            let [mut from, mut to] = chance.pick(&arena.gaps());
-            if chance.side() < 0.0 {
-                (from, to) = (to, from);
-            }
-            let on_lane = |x: f32| Vec3::new(x, 0.0, arena.lane());
-            let speed = chance.between(4.0, 8.0);
-            let (route, seconds) = walk(on_lane(from.hidden()), on_lane(to.hidden()), speed);
-            let trial = Trial {
-                look: holding(from.out(0.5), chest, arena.lane()),
-                before: Some(on_lane(from.hidden())),
-                wait: chance.between(0.9, 1.6),
-                route,
-                watch: seconds + AFTERWARDS,
-                ..trial
-            };
-            (Variant::TargetSpeed { speed: speed as f32 }, trial)
-        }
-        Case::Sweep | Case::SweepRamp | Case::FlickThrough => {
-            let turn = number as usize;
-            // Le réticule est sur l'axe de la cible après `start` degrés, à l'instant `crossing`.
-            let (variant, degrees, start, crossing, pace) = match case {
-                Case::FlickThrough => {
-                    let (degrees, at) = THROUGH[turn % THROUGH.len()];
-                    let seconds = 0.10 + 0.0045 * degrees;
-                    let variant = Variant::Through { degrees: degrees as f32, at: at as f32 };
-                    (variant, degrees, degrees * smooth_step(at), at * seconds, Pace::Flick { seconds })
-                }
-                _ => {
-                    let steady = SWEEP_SPEEDS[turn % SWEEP_SPEEDS.len()];
-                    let (before, after) =
-                        if case == Case::Sweep { (steady, steady) } else { RAMPS[turn % RAMPS.len()] };
-                    let pace = Pace::Ramp { before, lead: SWEEP_SIDE - RAMP_DEGREES, ramp: RAMP_DEGREES, after };
-                    let variant = Variant::ViewSpeed { before: before as f32, on_target: after as f32 };
-                    (variant, 2.0 * SWEEP_SIDE, SWEEP_SIDE, pace.duration(SWEEP_SIDE), pace)
-                }
-            };
-            let place = Vec3::new(chance.between(-2.0, 2.0) as f32, 0.0, open);
-            let side = chance.side();
-            let (yaw, pitch) = angles_of(place.with_y(chest) - Vec3::Y * EYE_HEIGHT);
-            // Pour croiser la cible en allant à droite, la vue part de sa gauche (lacet plus grand).
-            let yaw = f64::from(yaw) + side * start.to_radians();
-            let trial = Trial {
-                look: Look::Toward { yaw, pitch: f64::from(pitch), hand: Order::Rest },
-                before: Some(place),
-                wait: chance.between(1.0, 1.5),
-                gesture: Some((0.0, Order::Gesture { right: side * degrees, pace })),
-                watch: pace.duration(degrees) + AFTERWARDS,
-                perfect_shot: Some(crossing),
-                ..trial
-            };
-            (variant, trial)
-        }
+        Case::FlickSide | Case::FlickFar => ground.aside(trial),
+        Case::PeekHeld | Case::PeekFar | Case::PeekOtherFar | Case::PeekOtherNear => ground.out_of_a_wall(case, trial),
+        Case::CrossHeld => ground.across_a_gap(trial),
+        Case::Sweep | Case::SweepRamp | Case::FlickThrough => ground.swept(Swing::of(case, number as usize), trial),
     };
-    let depth = f64::from(-open);
-    let half_width = (f64::from(shape.core_half_width(chest)) / depth).atan().to_degrees();
-    Planned { case, variant, trial, half_width }
+    let half_width = shape.core_half_width(chest) / -ground.open();
+    Planned { case, variant, trial, half_width: f64::from(half_width.atan().to_degrees()) }
+}
+
+/// Le terrain des situations : l'arène, et une cible dont la poitrine est à cette hauteur.
+struct Ground<'a> {
+    arena: Arena,
+    chest: f32,
+    chance: &'a mut Chance,
+}
+
+impl Ground<'_> {
+    /// La profondeur (Z) où se tient quelqu'un à découvert, devant les murs.
+    fn open(&self) -> f32 {
+        -(self.arena.distance - IN_FRONT)
+    }
+
+    /// Un endroit de la ligne derrière les murs.
+    fn on_lane(&self, x: f32) -> Vec3 {
+        Vec3::new(x, 0.0, self.arena.lane())
+    }
+
+    /// La cible apparaît sur le côté, à découvert ; le joueur réagit et donne un coup de souris dessus.
+    fn aside(&mut self, trial: Trial) -> (Variant, Trial) {
+        let degrees = self.chance.side() * self.chance.between(14.0, 30.0);
+        let place = Vec3::new(degrees.to_radians().tan() as f32 * -self.open(), 0.0, self.open());
+        let trial = Trial {
+            look: held(Vec3::new(0.0, RESTING_EYES, -self.arena.distance)),
+            wait: self.chance.between(0.8, 1.6),
+            route: Route::Places(vec![(0.0, place)]),
+            gesture: Some((Pilot::reaction(self.chance), Order::Flick)),
+            watch: 1.3,
+            ..trial
+        };
+        (Variant::Angle { degrees: degrees as f32 }, trial)
+    }
+
+    /// Le réticule attend à l'endroit où la cible s'arrêtera en sortant de derrière un mur.
+    fn out_of_a_wall(&mut self, case: Case, trial: Trial) -> (Variant, Trial) {
+        let edge = self.chance.pick(&self.arena.edges());
+        let (hidden, stop) = (self.on_lane(edge.hidden()), self.on_lane(edge.out(0.5)));
+        let bystander = match case {
+            // À découvert, loin du réticule mais encore à l'écran, du côté du milieu.
+            Case::PeekOtherFar => {
+                let angle = (stop.x / -stop.z).atan() - stop.x.signum() * FAR_APART.to_radians();
+                Some(Vec3::new(angle.tan() * -self.open(), 0.0, self.open()))
+            }
+            // Un mètre plus loin que l'endroit où la cible s'arrête, et un peu derrière.
+            Case::PeekOtherNear => Some(self.on_lane(edge.out(1.5)) - Vec3::Z * 0.7),
+            _ => None,
+        };
+        let speed = self.chance.between(4.0, 9.0);
+        let (route, seconds) = walk(hidden, stop, speed);
+        let trial = Trial {
+            look: held(stop.with_y(self.chest)),
+            before: Some(hidden),
+            bystander,
+            wait: self.chance.between(0.9, 1.6),
+            route,
+            watch: seconds + 1.0,
+            ..trial
+        };
+        (Variant::TargetSpeed { speed: speed as f32 }, trial)
+    }
+
+    /// Le réticule attend dans un passage, un demi-mètre après le bord d'où vient la cible.
+    fn across_a_gap(&mut self, trial: Trial) -> (Variant, Trial) {
+        let mut edges = self.chance.pick(&self.arena.gaps());
+        if self.chance.side() < 0.0 {
+            edges.reverse();
+        }
+        let [from, to] = edges.map(|edge| self.on_lane(edge.hidden()));
+        let speed = self.chance.between(4.0, 8.0);
+        let (route, seconds) = walk(from, to, speed);
+        let trial = Trial {
+            look: held(self.on_lane(edges[0].out(0.5)).with_y(self.chest)),
+            before: Some(from),
+            wait: self.chance.between(0.9, 1.6),
+            route,
+            watch: seconds + AFTERWARDS,
+            ..trial
+        };
+        (Variant::TargetSpeed { speed: speed as f32 }, trial)
+    }
+
+    /// La cible est là depuis un moment ; la vue la traverse d'un geste.
+    fn swept(&mut self, swing: Swing, trial: Trial) -> (Variant, Trial) {
+        let place = Vec3::new(self.chance.between(-2.0, 2.0) as f32, 0.0, self.open());
+        let side = self.chance.side();
+        let (yaw, pitch) = angles_to(place.with_y(self.chest));
+        let trial = Trial {
+            // Pour la croiser en allant à droite, la vue part de sa gauche (lacet plus grand).
+            look: Look::Toward { yaw: yaw + side * swing.lead.to_radians(), pitch, hand: Order::Rest },
+            before: Some(place),
+            wait: self.chance.between(1.0, 1.5),
+            gesture: Some((0.0, Order::Gesture { right: side * swing.degrees, pace: swing.pace })),
+            watch: swing.pace.duration(swing.degrees) + AFTERWARDS,
+            perfect_shot: Some(swing.crossing),
+            ..trial
+        };
+        (swing.variant, trial)
+    }
+}
+
+/// Un geste qui traverse la cible. Ceux d'une même situation suivent une liste : chacun revient à son tour.
+struct Swing {
+    variant: Variant,
+    /// Degrés parcourus en tout, et avant d'être sur l'axe de la cible.
+    degrees: f64,
+    lead: f64,
+    /// Secondes pour arriver sur cet axe.
+    crossing: f64,
+    pace: Pace,
+}
+
+impl Swing {
+    fn of(case: Case, turn: usize) -> Self {
+        if case == Case::FlickThrough {
+            let (degrees, at) = THROUGH[turn % THROUGH.len()];
+            let seconds = 0.10 + 0.0045 * degrees;
+            return Self {
+                variant: Variant::Through { degrees: degrees as f32, at: at as f32 },
+                degrees,
+                lead: degrees * smooth_step(at),
+                crossing: at * seconds,
+                pace: Pace::Flick { seconds },
+            };
+        }
+        let steady = SWEEP_SPEEDS[turn % SWEEP_SPEEDS.len()];
+        let (before, after) = if case == Case::Sweep { (steady, steady) } else { RAMPS[turn % RAMPS.len()] };
+        let pace = Pace::Ramp { before, lead: SWEEP_SIDE - RAMP_DEGREES, ramp: RAMP_DEGREES, after };
+        Self {
+            variant: Variant::ViewSpeed { before: before as f32, on_target: after as f32 },
+            degrees: 2.0 * SWEEP_SIDE,
+            lead: SWEEP_SIDE,
+            crossing: pace.duration(SWEEP_SIDE),
+            pace,
+        }
+    }
+}
+
+/// Le joueur a déjà le réticule sur ce point, et l'y garde.
+fn held(point: Vec3) -> Look {
+    let (yaw, pitch) = angles_to(point);
+    Look::Toward { yaw, pitch, hand: Order::Hold(point) }
+}
+
+/// Le lacet et le tangage qui, du départ, mettent le réticule sur ce point.
+fn angles_to(point: Vec3) -> (f64, f64) {
+    let (yaw, pitch) = angles_of(point - Vec3::Y * EYE_HEIGHT);
+    (f64::from(yaw), f64::from(pitch))
+}
+
+/// Un trajet en ligne droite, et sa durée en secondes.
+fn walk(from: Vec3, to: Vec3, speed: f64) -> (Route, f64) {
+    let seconds = f64::from(from.distance(to)) / speed;
+    (Route::Places(vec![(0.0, from), (seconds, to)]), seconds)
 }

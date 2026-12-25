@@ -135,3 +135,10 @@ fn nothing_that_can_be_asked_breaks_the_game() {
         }
     }
 }
+
+/// Le jeu la garde dans une ressource que plusieurs fils consultent.
+#[test]
+fn the_simulation_can_be_shared_between_threads() {
+    fn check<T: Send + Sync>() {}
+    check::<Sim>();
+}

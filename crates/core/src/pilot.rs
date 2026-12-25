@@ -1,7 +1,7 @@
 //! Le joueur simulé : il bouge la vue comme une main sur une souris, en points entiers envoyés mille fois par seconde, et
 //! par le même chemin qu'une vraie. Il ne tire jamais : c'est l'affaire de ce qu'on mesure.
 
-use std::f64::consts::TAU;
+use std::f64::consts::{PI, TAU};
 
 use glam::{DVec2, Vec2, Vec3};
 
@@ -11,6 +11,8 @@ use crate::view::View;
 
 /// Une souris de jeu envoie son mouvement toutes les millisecondes.
 pub(crate) const REPORT: f64 = 0.001;
+
+const DEGREE: f64 = PI / 180.0;
 
 /// Constante de temps, en secondes, avec laquelle la main rejoint le point qu'elle tient.
 const HOLD_LAG: f64 = 0.10;
@@ -204,8 +206,6 @@ impl Pilot {
     }
 }
 
-const DEGREE: f64 = std::f64::consts::PI / 180.0;
-
 /// Part d'un écart comblée d'un envoi au suivant, quand la main le rattrape avec ce retard.
 fn closing(lag: f64) -> f64 {
     1.0 - (-REPORT / lag).exp()
@@ -215,4 +215,76 @@ fn closing(lag: f64) -> f64 {
 pub(crate) fn offset(view: View, point: Vec3) -> DVec2 {
     let (yaw, pitch) = view.angles_to(point);
     DVec2::new(wrapped(f64::from(yaw - view.yaw)), f64::from(pitch - view.pitch))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::player::counts_to_turn;
+
+    const DEGREES_PER_COUNT: f32 = 0.07;
+    /// Un point à dix mètres, vingt degrés à droite.
+    const TARGET: Vec3 = Vec3::new(3.42, 0.0, -9.397);
+
+    /// Fait suivre un ordre pendant `seconds` ; rend le lacet et le tangage en degrés, à chaque envoi.
+    fn follow(hand: Hand, order: Order, seconds: f64, seed: u64) -> Vec<(f64, f64)> {
+        let mut pilot = Pilot::new(hand, Chance::new(seed));
+        let mut view = View::new(Vec3::ZERO, 0.0, 0.0);
+        pilot.obey(order, 0.0, view, TARGET);
+        (1..=(seconds / REPORT) as u32)
+            .map(|number| {
+                let counts = pilot.report(f64::from(number) * REPORT, view, TARGET, DEGREES_PER_COUNT);
+                assert_eq!(counts, counts.round(), "une souris n'envoie que des points entiers");
+                let turn = counts_to_turn(counts, DEGREES_PER_COUNT);
+                view = View::new(view.eye, view.yaw + turn.x as f32, view.pitch + turn.y as f32);
+                (f64::from(view.yaw).to_degrees(), f64::from(view.pitch).to_degrees())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_flick_starts_and_ends_gently_and_lands_near_the_middle() {
+        let landings: Vec<f64> = (0..200)
+            .map(|seed| {
+                let path = follow(Hand::PERSON, Order::Flick, 0.5, seed);
+                let speed = |from: usize| (path[from].0 - path[from + 20].0) / 0.02;
+                assert!(speed(0) < 20.0 && speed(85) > 100.0, "{} puis {} °/s", speed(0), speed(85));
+                path[499].0 + 20.0
+            })
+            .collect();
+        let spread = (landings.iter().map(|error| error * error).sum::<f64>() / 200.0).sqrt();
+        assert!((0.2..0.3).contains(&spread), "un quart de degré d'erreur, pas {spread}");
+        let sure = follow(Hand::FAST, Order::Flick, 0.5, 1);
+        assert!((sure[499].0 + 20.0).abs() < f64::from(DEGREES_PER_COUNT));
+    }
+
+    #[test]
+    fn a_ramp_changes_speed_just_before_the_target() {
+        let pace = Pace::Ramp { before: 100.0, lead: 15.0, ramp: 10.0, after: 300.0 };
+        let path = follow(Hand::PERSON, Order::Gesture { right: 50.0, pace }, pace.duration(50.0) + 0.05, 1);
+        let at = |seconds: f64| -path[(seconds / REPORT) as usize - 1].0;
+        // 15° à 100°/s, puis 10° en accélérant de 100 à 300 (50 ms), puis 25° à 300°/s.
+        for (seconds, degrees) in [(0.1, 10.0), (0.15, 15.0), (0.2, 25.0), (0.25, 40.0), (0.3, 50.0)] {
+            assert!((at(seconds) - degrees).abs() < 0.4, "à {seconds} s : {}", at(seconds));
+        }
+        assert!((path[path.len() - 1].0 + 50.0).abs() < 0.04, "elle s'arrête où il faut");
+    }
+
+    #[test]
+    fn a_held_point_is_kept_with_a_slight_tremor() {
+        let path = follow(Hand::PERSON, Order::Hold(TARGET), 3.0, 1);
+        let kept = &path[1000..];
+        assert!(kept.iter().all(|(yaw, pitch)| (yaw + 20.0).abs() < 0.08 && pitch.abs() < 0.08));
+        assert!(kept.iter().any(|place| *place != kept[0]), "une main n'est jamais tout à fait immobile");
+    }
+
+    #[test]
+    fn reactions_are_those_of_a_person() {
+        let mut chance = Chance::new(1);
+        let mut delays: Vec<f64> = (0..5000).map(|_| Pilot::reaction(&mut chance)).collect();
+        delays.sort_by(f64::total_cmp);
+        assert!((delays[2500] - 0.25).abs() < 0.003);
+        assert!((delays[4207] - delays[793] - 0.08).abs() < 0.006, "deux écarts types de 40 ms");
+        assert!(delays[0] >= 0.17 && delays[4999] <= 0.45);
+    }
 }
