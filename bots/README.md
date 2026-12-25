@@ -49,6 +49,7 @@ Tout le reste est dans la documentation du pont : `cargo doc -p aimlabs-bridge -
 * **`game.fire_at(&frame, 0.0062)`** tire 6,2 ms après l'instant de l'image. Le jeu exécute à cet instant exact : ni le réseau ni le système ne font plus rater un tir bien calculé.
 * **`game.draw(&frame, …)`** montre ce que le programme voit, par-dessus le jeu et dans l'interface ; `game.log(…)` écrit dans son journal.
 * **Une image peut être plus petite que demandé** : écran trop petit, ou finesse limitée par les règles. Lis toujours `width()` et `height()`.
+* **Un réseau de neurones qui tourne sur la carte graphique du jeu** attend derrière chaque image qu'elle dessine. Dis combien d'images tu regardes par seconde, avec le `max_rate` de `Vision` : le jeu n'en dessinera pas davantage. `Eye::paced` le fait pour toi, d'après la durée d'un regard.
 * **Armer n'est pas ton affaire.** Le jeu ignore les commandes tant que l'assistance n'est pas armée ; `frame.armed()` le dit.
 * Pour essayer une détection sans jeu, `Frame::new` fabrique une image à partir de pixels : regarde les tests de `debutant/`.
 

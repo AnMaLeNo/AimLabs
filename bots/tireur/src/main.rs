@@ -18,8 +18,8 @@ const ROUND_TRIP: f64 = 0.001;
 
 fn main() -> anyhow::Result<()> {
     let models = Eye::models();
-    let mut eye = Eye::open(&models[0])?;
-    eye.prepare(SIDE)?;
+    let mut eye = Eye::open(&models[0], SIDE)?;
+    let vision = Vision { image: [SIDE; 2], ..Vision::square(REGION) };
     let choices: Vec<(&str, &str)> = models.iter().map(|model| (model.as_str(), model.as_str())).collect();
 
     let mut game = Bot::new("Tireur")
@@ -34,14 +34,16 @@ fn main() -> anyhow::Result<()> {
         .slider("confidence", "Confiance", "Ne tire que s'il est sûr à ce point.", 0.05..=0.95, 0.05, "", 0.5)
         .toggle("single", "Une balle à la fois", "Une seule balle tant que le réticule reste sur quelqu'un.", true)
         .choice("model", "Modèle", "Le réseau qui reconnaît les gens.", &choices, &models[0])
-        .sees(Vision { image: [SIDE; 2], ..Vision::square(REGION) })
+        .sees(vision)
         .connect()?;
+    game.sees(eye.paced(vision, &game))?;
 
     let mut trigger = Trigger::new();
     while let Some(frame) = game.next_frame()? {
         let received = Instant::now();
         if game.choice("model") != eye.model() {
-            eye = Eye::open(game.choice("model"))?;
+            eye = Eye::open(game.choice("model"), SIDE)?;
+            game.sees(eye.paced(vision, &game))?;
             continue;
         }
         let part = if game.choice("zone") == "head" { Part::Head } else { Part::Body };

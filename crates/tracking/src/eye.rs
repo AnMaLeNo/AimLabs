@@ -1,8 +1,9 @@
 //! L'œil d'un programme de visée : le détecteur, avec le modèle choisi dans l'interface.
 
 use std::borrow::Cow;
+use std::time::Instant;
 
-use aimlabs_bridge::{DrawnShape, Frame, Tone};
+use aimlabs_bridge::{DrawnShape, Frame, Game, Tone, Vision};
 use aimlabs_detector::{Detector, Engine, Error, Model};
 
 use crate::people::{Part, Sighting};
@@ -10,10 +11,17 @@ use crate::people::{Part, Sighting};
 /// Le côté d'une image que le détecteur accepte est un multiple du premier, et ne dépasse pas le second.
 const GRAIN: u32 = 32;
 const LARGEST: u32 = 1024;
+/// La part de son temps qu'une carte graphique donne au réseau quand elle dessine aussi le jeu. Le reste suffit à l'image
+/// suivante, qui est prête quand il a fini celle-ci.
+const SHARE: f64 = 0.6;
+/// Regards donnés à une image vide pour savoir combien de temps il en faut.
+const TRIES: usize = 40;
 
 pub struct Eye {
     detector: Detector,
     model: String,
+    /// Images par seconde qu'il peut regarder sur la carte graphique du jeu. Rien s'il n'en occupe pas une.
+    shared_rate: Option<f64>,
 }
 
 /// Ce que montre une image.
@@ -36,8 +44,15 @@ impl Eye {
         Model::BUILTIN.map(str::to_owned).into_iter().chain(trained).collect()
     }
 
-    pub fn open(model: &str) -> Result<Self, Error> {
-        Ok(Self { detector: Detector::open(Model::named(model)?, Engine::Auto)?, model: model.to_owned() })
+    /// Prêt à regarder des images de `side` pixels de côté : la première n'attendra pas.
+    pub fn open(model: &str, side: u32) -> Result<Self, Error> {
+        let mut detector = Detector::open(Model::named(model)?, Engine::Auto)?;
+        detector.prepare(side)?;
+        let shared_rate = match detector.engine() {
+            Engine::Cuda => Some(SHARE / look_time(&mut detector, side)?),
+            _ => None,
+        };
+        Ok(Self { detector, model: model.to_owned(), shared_rate })
     }
 
     /// Le modèle qui sert.
@@ -45,9 +60,11 @@ impl Eye {
         &self.model
     }
 
-    /// Se prépare à des images de `side` pixels de côté : la première n'attendra pas.
-    pub fn prepare(&mut self, side: u32) -> Result<(), Error> {
-        self.detector.prepare(side)
+    /// La même vision, sans demander plus d'images qu'il n'en regardera si la carte graphique dessine aussi le jeu : le réseau
+    /// attendrait derrière les autres.
+    pub fn paced(&self, vision: Vision, game: &Game) -> Vision {
+        let rate = self.shared_rate.filter(|_| !game.is_remote());
+        Vision { max_rate: rate.map_or(0.0, |rate| rate as f32), ..vision }
     }
 
     /// Regarde le plus grand carré que le détecteur accepte au milieu de l'image : elle en est un, sauf sur un petit écran.
@@ -85,6 +102,19 @@ impl Glance {
         });
         outlines.collect()
     }
+}
+
+/// Secondes que prend un regard quand rien ne le gêne : le quart le plus rapide de plusieurs.
+fn look_time(detector: &mut Detector, side: u32) -> Result<f64, Error> {
+    let blank = vec![0; 3 * side as usize * side as usize];
+    let mut times = Vec::with_capacity(TRIES);
+    for _ in 0..TRIES {
+        let start = Instant::now();
+        detector.look(&blank, side)?;
+        times.push(start.elapsed().as_secs_f64());
+    }
+    times.sort_by(f64::total_cmp);
+    Ok(times[TRIES / 4])
 }
 
 /// Le carré que le détecteur peut regarder au milieu de cette image : ses pixels, son côté, et son coin dans l'image.

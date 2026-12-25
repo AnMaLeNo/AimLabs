@@ -8,12 +8,15 @@ use aim::{Aimer, Tuning};
 use aimlabs_bridge::{Bot, DrawnShape, Tone, Vision};
 use aimlabs_tracking::{Eye, Part};
 
+/// Le carré qu'il regarde au départ : toute la hauteur d'un écran de 1440 lignes.
+const SQUARE: f64 = 1440.0;
 /// Un carré plus grand est réduit à ce côté : le détecteur n'y perd presque rien, et va plus vite.
 const LARGEST: f64 = 480.0;
 
 fn main() -> anyhow::Result<()> {
     let models = Eye::models();
-    let mut eye = Eye::open(&models[0])?;
+    let mut vision = square(SQUARE);
+    let mut eye = Eye::open(&models[0], vision.image[0])?;
     let choices: Vec<(&str, &str)> = models.iter().map(|model| (model.as_str(), model.as_str())).collect();
 
     let mut game = Bot::new("Viseur")
@@ -37,22 +40,20 @@ fn main() -> anyhow::Result<()> {
             256.0..=1440.0,
             32.0,
             "px",
-            1440.0,
+            SQUARE,
         )
         .choice("model", "Modèle", "Le réseau qui reconnaît les gens.", &choices, &models[0])
-        .sees(vision(1440.0))
+        .sees(vision)
         .connect()?;
+    game.sees(eye.paced(vision, &game))?;
 
     let mut aimer = Aimer::default();
-    let mut square = 1440.0;
     while let Some(frame) = game.next_frame()? {
-        if game.choice("model") != eye.model() {
-            eye = Eye::open(game.choice("model"))?;
-            continue;
-        }
-        if game.slider("square") != square {
-            square = game.slider("square");
-            game.sees(vision(square))?;
+        let wanted = square(game.slider("square"));
+        if game.choice("model") != eye.model() || vision != wanted {
+            vision = wanted;
+            eye = Eye::open(game.choice("model"), vision.image[0])?;
+            game.sees(eye.paced(vision, &game))?;
             continue;
         }
         let part = if game.choice("zone") == "head" { Part::Head } else { Part::Body };
@@ -76,6 +77,6 @@ fn main() -> anyhow::Result<()> {
     Ok(())
 }
 
-fn vision(square: f64) -> Vision {
-    Vision { image: [square.min(LARGEST) as u32; 2], ..Vision::square(square as u32) }
+fn square(side: f64) -> Vision {
+    Vision { image: [side.min(LARGEST) as u32; 2], ..Vision::square(side as u32) }
 }
