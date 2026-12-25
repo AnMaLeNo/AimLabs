@@ -1,7 +1,7 @@
 //! Le dossier des données : des fichiers écrits d'un coup, et mis de côté quand ils sont abîmés.
 
 use std::collections::BTreeMap;
-use std::fs::{self, File};
+use std::fs::{self, DirEntry, File, Metadata};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -119,14 +119,33 @@ fn create(path: &Path, private: bool) -> io::Result<File> {
     options.open(path)
 }
 
-/// Les fichiers `*.<extension>` d'un dossier : leur nom sans l'extension, et leur chemin.
-pub fn files(folder: &Path, extension: &str) -> Vec<(String, PathBuf)> {
-    let named = |path: PathBuf| {
-        let name = path.file_name()?.to_str()?;
+/// Un fichier trouvé, et de quoi voir s'il a changé depuis.
+pub struct Found {
+    /// Son nom, sans l'extension.
+    pub name: String,
+    pub path: PathBuf,
+    stamp: Stamp,
+}
+
+type Stamp = (Option<SystemTime>, u64);
+
+impl Found {
+    pub fn new(name: String, path: PathBuf, metadata: &Metadata) -> Self {
+        Self { name, path, stamp: (metadata.modified().ok(), metadata.len()) }
+    }
+}
+
+/// Les fichiers `*.<extension>` d'un dossier.
+pub fn files(folder: &Path, extension: &str) -> Vec<Found> {
+    let found = |entry: DirEntry| {
+        let name = entry.file_name().into_string().ok()?;
         let stem = name.strip_suffix(extension)?.strip_suffix('.')?;
-        (!stem.is_empty() && !stem.starts_with('.')).then(|| (stem.to_owned(), path.clone()))
+        // Un brouillon commence par un point.
+        let named = !stem.is_empty() && !stem.starts_with('.');
+        // Sous Windows, le listage du dossier donne déjà ces informations : les redemander coûterait une ouverture.
+        named.then(|| Some(Found::new(stem.to_owned(), entry.path(), &entry.metadata().ok()?))).flatten()
     };
-    fs::read_dir(folder).into_iter().flatten().flatten().filter_map(|entry| named(entry.path())).collect()
+    fs::read_dir(folder).into_iter().flatten().flatten().filter_map(found).collect()
 }
 
 /// Ce que disent les fichiers d'un dossier. Chacun n'est relu que s'il a changé : regarder mille résultats ne coûte que
@@ -141,8 +160,6 @@ struct Known<T> {
     said: Option<T>,
 }
 
-type Stamp = (Option<SystemTime>, u64);
-
 impl<T> Default for Folder<T> {
     fn default() -> Self {
         Self { known: BTreeMap::new() }
@@ -151,12 +168,10 @@ impl<T> Default for Folder<T> {
 
 impl<T> Folder<T> {
     /// Rend `true` si quelque chose a changé depuis la dernière fois.
-    pub fn refresh(&mut self, files: Vec<(String, PathBuf)>, mut read: impl FnMut(&str, &Path) -> Option<T>) -> bool {
+    pub fn refresh(&mut self, files: Vec<Found>, mut read: impl FnMut(&str, &Path) -> Option<T>) -> bool {
         let mut before = std::mem::take(&mut self.known);
         let mut changed = false;
-        for (name, path) in files {
-            let Ok(metadata) = fs::metadata(&path) else { continue };
-            let stamp = (metadata.modified().ok(), metadata.len());
+        for Found { name, path, stamp } in files {
             let known = before.remove(&name).filter(|known| known.stamp == stamp).unwrap_or_else(|| {
                 changed = true;
                 Known { stamp, said: read(&name, &path) }

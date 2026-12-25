@@ -49,7 +49,8 @@ fn a_senseless_request_is_refused_in_a_sentence() {
     assert!(game("application/json", "{\"do\":\"fly\"}").refusal(422).contains("fly"));
     game("application/json", "{\"do\":").refusal(400);
     game("text/plain", "{\"do\":\"pause\"}").refusal(415);
-    game("application/json", &format!("\"{}\"", "a".repeat(3 << 20))).refusal(413);
+    // Deux mégaoctets, plus un octet.
+    game("application/json", &format!("\"{}\"", "a".repeat((2 << 20) - 1))).refusal(413);
     world.client.get("/api/game").refusal(405);
     world.client.get("/api/live").refusal(400);
     for unknown in ["/api", "/api/", "/api/nothing", "/api/runs/a/b"] {

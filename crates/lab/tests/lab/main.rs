@@ -7,6 +7,8 @@ mod world;
 mod api;
 #[cfg(unix)]
 mod bots;
+#[cfg(windows)]
+mod bots_windows;
 mod entry;
 mod keeping;
 mod live;

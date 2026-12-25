@@ -75,11 +75,18 @@ fn a_damaged_file_is_set_aside_and_told() {
     world.client.get("/api/reference").json::<serde_json::Value>();
 
     let said = world.client.page().text();
-    for damaged in [&*format!("runs/{cut}.json"), "sessions/illisible.recording", "settings.json"] {
+    // Un chemin s'écrit avec le séparateur du système.
+    let said = said.replace('\\', "/");
+    for damaged in [
+        &*format!("runs/{cut}.json"),
+        "sessions/illisible.recording",
+        "models/brisé.json",
+        "settings.json",
+        "reference.json",
+    ] {
         assert!(said.contains(&format!("{damaged} est abîmé")), "{damaged} :\n{said}");
         assert!(world.data("damaged").join(damaged.replace('/', "-")).exists(), "{damaged}");
     }
-    assert!(said.contains("reference.json est abîmé") && said.contains("models/brisé.json est abîmé"), "{said}");
 }
 
 fn copy(from: &std::path::Path, to: &std::path::Path) {

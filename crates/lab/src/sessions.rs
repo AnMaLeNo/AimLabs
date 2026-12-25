@@ -8,7 +8,7 @@ use std::time::UNIX_EPOCH;
 
 use aimlabs_core::behavior::{BehaviorReport, Reference, SessionSummary};
 
-use crate::disk::{Disk, Folder, files};
+use crate::disk::{Disk, Folder, Found, files};
 use crate::error::ApiError;
 use crate::id::Id;
 use crate::lock;
@@ -47,7 +47,7 @@ impl Sessions {
     pub fn new(disk: Arc<Disk>, analysis: Box<dyn Analysis>) -> Self {
         let reference = disk.read_json(&disk.path(Self::REFERENCE)).unwrap_or_default();
         // Le jeu s'est arrêté sans les finir : elles se lisent jusqu'à leur dernier morceau.
-        for (_, path) in files(&disk.path(Disk::SESSIONS), Self::ONGOING) {
+        for Found { path, .. } in files(&disk.path(Disk::SESSIONS), Self::ONGOING) {
             let _ = fs::rename(&path, path.with_extension(Self::RECORDING));
         }
         Self { disk, analysis, reference: Mutex::new(reference), summaries: Mutex::default() }

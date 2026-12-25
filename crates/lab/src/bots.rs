@@ -8,7 +8,7 @@ use serde::Deserialize;
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::api::{BotProgram, BotProgramState, LogSource};
-use crate::disk::Folder;
+use crate::disk::{Folder, Found};
 use crate::error::ApiError;
 use crate::journal::Journal;
 use crate::lock;
@@ -72,7 +72,8 @@ impl Bots {
     pub fn refresh(&self) {
         let manifests = std::fs::read_dir(&self.dir).into_iter().flatten().flatten().filter_map(|entry| {
             let path = entry.path().join("bot.toml");
-            Some((entry.file_name().into_string().ok()?, path)).filter(|(_, path)| path.is_file())
+            let metadata = std::fs::metadata(&path).ok()?;
+            Some(Found::new(entry.file_name().into_string().ok()?, path, &metadata))
         });
         let changed = lock(&self.state).programs.refresh(manifests.collect(), |id, path| {
             read_manifest(path)

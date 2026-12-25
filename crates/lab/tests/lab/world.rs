@@ -62,6 +62,7 @@ impl World {
     }
 
     /// Décrit un programme de visée dont la commande est un script.
+    #[cfg(unix)]
     pub fn bot(&self, id: &str, script: &str) {
         write_bot(self.scratch.path(), id, &["sh", "-c", script]);
     }
