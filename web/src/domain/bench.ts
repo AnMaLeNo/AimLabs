@@ -248,7 +248,7 @@ export const DEFAULTS: { [K in BenchKind]: Config<K> } = {
   crossing: {
     kind: "crossing",
     success: "oneBullet",
-    speeds: { kind: "limit", passes: 24, slowest: 0.5, fastest: 100 },
+    speeds: { kind: "limit", passes: 24, slowest: 0.5, fastest: 400 },
     distances: [5, 10, 20, 30],
     heights: ["chest"],
     target: "jett",

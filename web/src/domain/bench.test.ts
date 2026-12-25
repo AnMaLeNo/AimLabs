@@ -61,13 +61,15 @@ describe("ce qui change d'un résultat à l'autre", () => {
 });
 
 it("une limite trouvée au bout des vitesses essayées n'est qu'une borne", () => {
+  if (crossing.speeds.kind !== "limit") throw new Error("l'épreuve cherche une limite");
+  const { slowest, fastest } = crossing.speeds;
   const found = (...values: number[]) => ({
     bench: crossing,
     result: { kind: "crossing" as const, series: values.map((value) => ({ height: "chest" as const, distance: 10, limit: { value, low: value, high: value }, reach: 1.5, passes: [] })) },
   });
   expect(headlineBound(found(40, 60))).toBeNull();
-  expect(headlineBound(found(40, 100))).toBe("au moins");
-  expect(headlineBound(found(0.5, 12))).toBe("au plus");
+  expect(headlineBound(found(40, fastest))).toBe("au moins");
+  expect(headlineBound(found(slowest, 12))).toBe("au plus");
 });
 
 describe("les réglages prêts", () => {

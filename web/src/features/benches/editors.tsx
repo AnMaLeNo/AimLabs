@@ -88,7 +88,7 @@ export function CrossingEditor({ bench, onChange }: EditorProps<Config<"crossing
                 { value: "limit", label: "Chercher la limite" },
                 { value: "fixed", label: "Vitesse fixe" },
               ]}
-              onChange={(kind) => setSpeeds(kind === "limit" ? { kind, passes: speeds.passes, slowest: 0.5, fastest: 100 } : { kind, passes: speeds.passes, speed: 12 })}
+              onChange={(kind) => setSpeeds(kind === "limit" ? { kind, passes: speeds.passes, slowest: 0.5, fastest: 400 } : { kind, passes: speeds.passes, speed: 12 })}
             />
             <div className="grid max-w-[29rem] grid-cols-3 gap-2.5 max-sm:grid-cols-2">
               <NumberField label="Passages par distance" value={speeds.passes} min={4} max={200} step={1} onChange={(passes) => setSpeeds({ ...speeds, passes })} />
@@ -97,7 +97,7 @@ export function CrossingEditor({ bench, onChange }: EditorProps<Config<"crossing
               ) : (
                 <>
                   <NumberField label="Au plus lent" value={speeds.slowest} min={0.1} max={speeds.fastest} step={0.1} unit="m/s" onChange={(slowest) => setSpeeds({ ...speeds, slowest })} />
-                  <NumberField label="Au plus vite" value={speeds.fastest} min={speeds.slowest} max={200} step={1} unit="m/s" onChange={(fastest) => setSpeeds({ ...speeds, fastest })} />
+                  <NumberField label="Au plus vite" value={speeds.fastest} min={speeds.slowest} max={1000} step={1} unit="m/s" onChange={(fastest) => setSpeeds({ ...speeds, fastest })} />
                 </>
               )}
             </div>
