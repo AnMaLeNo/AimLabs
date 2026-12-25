@@ -252,6 +252,8 @@ impl Files {
 
 #[cfg(test)]
 mod tests {
+    use aimlabs_detector::train::Mark;
+
     use super::*;
 
     #[test]
@@ -268,5 +270,30 @@ mod tests {
         fs::write(folder.path().join("hier.safetensors"), "un modèle qu'on ne sait plus lire").unwrap();
         assert!(matches!(ask("tete"), Some(Error::Taken { .. })));
         assert!(ask("hier").is_none() && ask("tete-v2").is_none());
+    }
+
+    #[test]
+    fn a_training_that_derails_stops_and_says_so() {
+        let folder = tempfile::tempdir().unwrap();
+        let files = Files::new(&Options::new("perdu", folder.path(), "")).unwrap();
+        fs::write(&files.unfinished, "").unwrap();
+        // Un pas aussi grand jette le réseau hors de tous les nombres dès le premier lot.
+        let recipe = Recipe { side: 64, batch: 2, steps: 5, rate: 1e30, ..Recipe::new(Size::Small) };
+        let mut trainer = Trainer::new(recipe, None, Engine::Cpu).unwrap();
+        let blank = Sample::new(64, vec![90; 3 * 64 * 64], &[Mark::NOTHING; 64 * 64], vec![]);
+        let (sender, lessons) = sync_channel(5);
+        for step in 0..5 {
+            sender.send(Ok(trainer.tutor().prepare(step, &[&blank, &blank]))).unwrap();
+        }
+        let mut told = Vec::new();
+        let end = follow(&mut trainer, lessons, std::slice::from_ref(&blank), &files, &mut |progress| {
+            told.push(progress);
+            ControlFlow::Continue(())
+        });
+        assert!(matches!(end, Err(Error::Derailed { step }) if step > 1), "{end:?}");
+        let finite =
+            |progress: &TrainingProgress| !matches!(progress, TrainingProgress::Step { loss, .. } if loss.is_nan());
+        assert!(told.iter().all(finite), "le labo ne sait pas lire autre chose");
+        assert!(!files.unfinished.exists(), "elle mènerait au même endroit");
     }
 }
