@@ -18,7 +18,8 @@ const MEMORY: f64 = 0.05;
 /// Ce qui est à moins de tant de pixels du bord de l'image est coupé par lui.
 const BORDER: f32 = 1.5;
 /// Tout le monde marche sur le même sol que le joueur. Ce qui n'arrive pas à cette hauteur, en degrés, c'est sa propre main
-/// ou son arme, que le détecteur prend parfois pour quelqu'un : la poursuivre ferait tourner la vue sans fin.
+/// ou son arme, que le détecteur prend parfois pour quelqu'un : avec l'Operator et le modèle « petit », une image sur dix.
+/// Elle tourne avec la vue, et la poursuivre ne finirait pas.
 const LOWEST: f32 = -15.0;
 
 // Des proportions, mesurées sur les 29 personnages du jeu. Leur taille est la même à 3 % près ; leur tête, coiffure comprise,
