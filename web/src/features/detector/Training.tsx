@@ -84,7 +84,7 @@ export function TrainingForm({ models }: { models: readonly ModelInfo[] }) {
       />
       <NumberField label="Pas d’entraînement" value={steps} min={1000} max={1_000_000} step={1000} onChange={setSteps} />
       <p className="text-sm text-ink-3">
-        {resumes ? "Le dernier que tu as demandé. À l’identique, il reprend où il en était ; change un réglage et il repart du début." : "Partir d’un modèle existant demande bien moins de pas que partir de zéro."}
+        {resumes ? "Le dernier que tu as demandé n’est pas allé au bout. Relancé tel quel, il reprend où il en était ; change un réglage et il repart du début." : "Partir d’un modèle existant demande bien moins de pas que partir de zéro."}
       </p>
       <Button type="submit" look="action" icon="play" className="w-full" disabled={problem !== null || start.isPending}>
         {resumes ? "Reprendre l’entraînement" : "Lancer l’entraînement"}

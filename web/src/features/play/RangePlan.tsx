@@ -120,7 +120,8 @@ function Sight({ frame, angle, name, until }: { frame: Frame; angle: number; nam
   const { left, top } = toPixel(frame, from);
   const [one, other] = [at(-angle, beyond), at(angle, beyond)];
   const label = at(angle, (until * 0.55) / Math.cos(angle));
-  const upright = Math.abs(from.turn % 360) < 20 && top - label.top > 34 && label.top > 12 && label.left < frame.width * 0.8;
+  /** Tourné de plus de vingt degrés, le nom n'aurait plus sa place le long du trait. */
+  const upright = Math.cos(looking) > 0.94 && top - label.top > 34 && label.top > 12 && label.left < frame.width * 0.8;
   return (
     <g aria-hidden="true">
       {upright && (
