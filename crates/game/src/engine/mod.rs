@@ -28,12 +28,20 @@ pub use capture::{FrameTimes, Sent};
 pub use graphics::Graphics;
 pub use screen::ScreenTexture;
 
-/// Images en route à la fois.
+/// Images en route à la fois. Ce qui compte pour un programme de visée : ce qu'une image met à lui faire commander quelque
+/// chose, et ce qu'il l'attend avant, une demi-période en moyenne. Mesuré au stand à 1440p, avec un programme qui répond sans
+/// réfléchir :
 ///
-/// Mesuré : sur une RTX 3080, le processeur et la carte graphique prennent chacun la moitié du temps d'une image. Préparer
-/// la suivante pendant que la carte finit celle-ci double presque la cadence, et le programme de visée n'attend pas plus.
-/// Sur une puce Apple, c'est la carte graphique qui limite : une image d'avance ne ferait qu'attendre son tour derrière la
-/// précédente, et vieillirait de deux millisecondes.
+/// | | images/s | de l'image à la commande | avec l'attente |
+/// |---|---|---|---|
+/// | RTX 3080, une | 1 811 | 0,61 ms | 0,88 ms |
+/// | RTX 3080, deux | 3 432 | 0,65 ms | **0,80 ms** |
+/// | Apple M5, une | 1 146 | 0,95 ms | **1,39 ms** |
+/// | Apple M5, deux | 1 751 | 1,30 ms | 1,58 ms |
+///
+/// Sur la première, le processeur et la carte graphique prennent chacun la moitié d'une image : la suivante se prépare
+/// pendant que la carte finit celle-ci. Sur une puce Apple, c'est la carte qui limite : une image d'avance ne ferait que
+/// vieillir derrière la précédente.
 const IN_FLIGHT: u64 = if cfg!(target_os = "macos") { 1 } else { 2 };
 
 pub struct Engine {

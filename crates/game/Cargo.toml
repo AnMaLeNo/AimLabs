@@ -16,7 +16,6 @@ aimlabs-scene.workspace = true
 bevy = { workspace = true, features = ["std", "async_executor", "bevy_log", "bevy_render"] }
 bytemuck = { version = "1", features = ["derive"] }
 glam.workspace = true
-if-addrs = "0.16"
 thiserror.workspace = true
 # La même version de wgpu que Bevy, qui n'en réexporte pas tout.
 wgpu = { version = "30.0.2", default-features = false }
