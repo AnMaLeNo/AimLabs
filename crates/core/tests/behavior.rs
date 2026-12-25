@@ -1,6 +1,6 @@
 //! D'une partie jouée à ce qu'on en dit : le jeu enregistre, le fichier se relit, l'analyse retrouve la façon de jouer.
 
-use aimlabs_core::behavior::{BehaviorReport, Recording, Reference, report};
+use aimlabs_core::behavior::{BehaviorReport, Moment, Recording, Reference, report};
 use aimlabs_core::bot::{BotCommand, ImageGeometry, TimedCommand};
 use aimlabs_core::control::GameCommand;
 use aimlabs_core::roster::Roster;
@@ -108,4 +108,28 @@ fn a_shot_by_a_program_is_recorded_as_such() {
     let report = read(&file);
     assert_eq!(report.measures[0].value, Some(0.0), "{:?}", report.measures[0]);
     assert_eq!(report.session.shots, 40);
+}
+
+/// D'une touche, on revient au départ : la vue saute d'un coup, comme aucune main ne le ferait. L'analyse n'enjambe pas les
+/// pauses, et le saut en est une.
+#[test]
+fn going_back_to_the_start_is_not_a_gesture() {
+    let mut sim = Sim::new(Roster::default(), Settings { recording: true, ..Settings::default() });
+    sim.set_playing(true);
+    let step = |now, mouse| Step { now, mouse, held: Held::default(), pressed: Pressed::default(), commands: &[] };
+    sim.step(step(0.0, Vec2::ZERO));
+    sim.step(step(1.0, Vec2::new(1000.0, 0.0)));
+    sim.apply(GameCommand::Reset).unwrap();
+    sim.step(step(2.0, Vec2::ZERO));
+    sim.set_playing(false);
+    let file: Vec<u8> = sim.take_recording().into_iter().flat_map(|chunk| chunk.bytes).collect();
+    let events = Recording::read(&file[..]).unwrap().events;
+    let turned = |yaw: f32| {
+        events.iter().position(|(_, moment)| matches!(moment, Moment::Look { yaw: at, .. } if (at - yaw).abs() < 0.1))
+    };
+    let (away, back) =
+        (turned(-70.0).unwrap(), events.iter().rposition(|(_, moment)| matches!(moment, Moment::Look { .. })).unwrap());
+    assert!(matches!(events[back].1, Moment::Look { yaw: 0.0, .. }), "{events:?}");
+    let between: Vec<Moment> = events[away + 1..back].iter().map(|(_, moment)| *moment).collect();
+    assert!(between.starts_with(&[Moment::Paused, Moment::Playing]), "{between:?}");
 }

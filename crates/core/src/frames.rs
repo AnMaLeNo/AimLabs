@@ -6,8 +6,8 @@ use crate::bot::ImageGeometry;
 use crate::hit::Zone;
 use crate::view::View;
 
-/// Images gardées : une seconde ou plus, bien davantage que le retard d'un programme utile.
-const KEPT: usize = 1024;
+/// Secondes gardées, bien davantage que le retard d'un programme utile : au-delà, ses commandes ne se rapportent plus à rien.
+const KEPT: f64 = 1.0;
 
 /// Ce que le registre garde d'une image.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -31,7 +31,7 @@ impl Frames {
     /// Les numéros se suivent à partir de 1 : zéro n'est aucune image.
     pub fn push(&mut self, at: f64, view: View, on_target: Option<(usize, Zone)>) -> Frame {
         let id = self.kept.back().map_or(1, |last| last.id + 1);
-        if self.kept.len() == KEPT {
+        while self.kept.front().is_some_and(|oldest| at - oldest.at > KEPT) {
             self.kept.pop_front();
         }
         let frame = Frame { id, at, view, on_target, image: None };

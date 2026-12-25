@@ -2,10 +2,10 @@
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use ts_rs::TS;
 
-use crate::bench::{BenchConfig, BenchResult, Headline};
+use crate::bench::{BenchConfig, BenchResult, Headline, Interruption};
 use crate::params::{ParamSpec, ParamValue};
 use crate::settings::Rules;
 
@@ -23,8 +23,24 @@ pub struct Run {
     pub bench: BenchConfig,
     pub result: BenchResult,
     pub headline: Headline,
-    /// L'épreuve a été arrêtée avant la fin : le résultat est partiel et n'entre pas au classement.
-    pub interrupted: bool,
+    /// Pourquoi l'épreuve s'est arrêtée avant la fin, s'il y a lieu : le résultat est alors partiel et n'entre pas au
+    /// classement.
+    #[serde(deserialize_with = "interruption")]
+    pub interrupted: Option<Interruption>,
+}
+
+/// Les premiers résultats ne disaient que oui ou non.
+fn interruption<'de, D: Deserializer<'de>>(source: D) -> Result<Option<Interruption>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Kept {
+        Said(bool),
+        Told(Option<Interruption>),
+    }
+    Ok(match Kept::deserialize(source)? {
+        Kept::Said(interrupted) => interrupted.then_some(Interruption::Stopped),
+        Kept::Told(why) => why,
+    })
 }
 
 /// Qui a passé l'épreuve.
@@ -97,7 +113,7 @@ pub struct RunSummary {
     pub rules: Rules,
     pub bench: BenchConfig,
     pub headline: Headline,
-    pub interrupted: bool,
+    pub interrupted: Option<Interruption>,
 }
 
 /// Qui a passé l'épreuve, en une ligne : ses paramètres sont dans le résultat entier.
@@ -132,7 +148,28 @@ impl From<&Run> for RunSummary {
             rules: run.conditions.rules,
             bench: run.bench.clone(),
             headline: run.headline,
-            interrupted: run.interrupted,
+            interrupted: run.interrupted.clone(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Debug, Deserialize)]
+    struct Kept {
+        #[serde(deserialize_with = "interruption")]
+        interrupted: Option<Interruption>,
+    }
+
+    #[test]
+    fn the_first_results_are_still_read() {
+        let read = |text: &str| serde_json::from_str::<Kept>(text).unwrap().interrupted;
+        assert_eq!(read(r#"{"interrupted":false}"#), None);
+        assert_eq!(read(r#"{"interrupted":true}"#), Some(Interruption::Stopped));
+        assert_eq!(read(r#"{"interrupted":null}"#), None);
+        let left = Interruption::BotLeft { name: "Débutant".into() };
+        assert_eq!(read(r#"{"interrupted":{"kind":"botLeft","name":"Débutant"}}"#), Some(left));
     }
 }

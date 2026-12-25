@@ -5,8 +5,8 @@ use std::collections::VecDeque;
 
 use aimlabs_core::bench::{
     AimConfig, AimHeight, AimResult, BenchConfig, BenchOutcome, BenchPlayer, BenchResult, Case, CrossingConfig,
-    CrossingPass, CrossingResult, CrossingSpeeds, CrossingSuccess, HeadlineUnit, SituationTrial, SituationsConfig,
-    TimeOrigin,
+    CrossingPass, CrossingResult, CrossingSpeeds, CrossingSuccess, HeadlineUnit, Interruption, SituationTrial,
+    SituationsConfig, TimeOrigin,
 };
 use aimlabs_core::bot::{BotCommand, ImageGeometry, TimedCommand};
 use aimlabs_core::control::{BenchStep, GameCommand};
@@ -16,6 +16,7 @@ use aimlabs_core::settings::{Rules, Settings, Stage};
 use aimlabs_core::sim::{Event, Held, Pressed, Refused, Report, Sim, Step};
 use glam::{Vec2, Vec3};
 
+const BOT: BenchPlayer = BenchPlayer::Bot;
 const IMAGE: ImageGeometry = ImageGeometry { width: 384, height: 384, focal: 703.7 };
 
 fn step(now: f64) -> Step<'static> {
@@ -36,12 +37,12 @@ type Decision = (f64, BotCommand);
 fn play(
     rate: f64,
     bench: BenchConfig,
-    oracle: bool,
+    player: BenchPlayer,
     mut decide: impl FnMut(&Sim, &Report) -> Vec<Decision>,
 ) -> BenchOutcome {
     let mut sim = Sim::new(Roster::default(), Settings::default());
     sim.bot_connected(Some("essai"));
-    sim.apply(GameCommand::StartBench { bench, oracle }).expect("une épreuve jouable");
+    sim.apply(GameCommand::StartBench { bench, player }).expect("une épreuve jouable");
     let mut on_the_way: VecDeque<TimedCommand> = VecDeque::new();
     for number in 0..(3600.0 * rate) as u64 {
         let now = number as f64 / rate;
@@ -59,7 +60,7 @@ fn play(
 }
 
 fn by_the_game(rate: f64, bench: BenchConfig) -> BenchOutcome {
-    play(rate, bench, true, |_, _| Vec::new())
+    play(rate, bench, BenchPlayer::Oracle, |_, _| Vec::new())
 }
 
 fn crossing(outcome: &BenchOutcome) -> &CrossingResult {
@@ -129,7 +130,7 @@ fn the_game_reaches_the_ceiling_of_the_crossing() {
     let config = CrossingConfig::default();
     let CrossingSpeeds::Limit { fastest, .. } = config.speeds else { panic!("l'épreuve cherche une limite") };
     let outcome = by_the_game(1000.0, BenchConfig::Crossing(config));
-    assert_eq!((outcome.player, outcome.interrupted), (BenchPlayer::Oracle, false));
+    assert_eq!((outcome.player, &outcome.interrupted), (BenchPlayer::Oracle, &None));
     assert_eq!(outcome.headline.unit, HeadlineUnit::MetresPerSecond);
     assert!((outcome.headline.value / f64::from(fastest) - 1.0).abs() < 1e-5, "{:?}", outcome.headline);
     let series = &crossing(&outcome).series;
@@ -145,7 +146,7 @@ fn the_game_reaches_the_ceiling_of_the_crossing() {
 #[test]
 fn the_limit_speed_is_the_one_the_frame_rate_allows() {
     const RATE: f32 = 50.0;
-    let outcome = play(f64::from(RATE), limit(CrossingSuccess::Seen, AimHeight::Chest, 60), false, mark(0.012));
+    let outcome = play(f64::from(RATE), limit(CrossingSuccess::Seen, AimHeight::Chest, 60), BOT, mark(0.012));
     let series = &crossing(&outcome).series[0];
     let width: f32 = series.passes[0].on_target.iter().map(|span| span.to - span.from).sum();
     let (limit, expected) = (series.limit.unwrap(), 2.0 * width * RATE);
@@ -157,7 +158,7 @@ fn the_limit_speed_is_the_one_the_frame_rate_allows() {
 /// Un tir qui part 20 ms après l'arrivée de la cible la touche encore si elle n'a pas fini de passer.
 #[test]
 fn the_limit_speed_is_the_one_the_latency_allows() {
-    let outcome = play(1000.0, limit(CrossingSuccess::OneBullet, AimHeight::Head, 40), false, trigger(0.020));
+    let outcome = play(1000.0, limit(CrossingSuccess::OneBullet, AimHeight::Head, 40), BOT, trigger(0.020));
     let series = &crossing(&outcome).series[0];
     let head = series.passes[0].on_target[0];
     let limit = series.limit.unwrap();
@@ -172,7 +173,7 @@ fn the_limit_speed_is_the_one_the_latency_allows() {
 #[test]
 fn a_bot_that_plans_its_shot_has_no_latency() {
     let mut before: Option<(f64, f32)> = None;
-    let outcome = play(240.0, limit(CrossingSuccess::OneBullet, AimHeight::Chest, 24), false, |sim, report| {
+    let outcome = play(240.0, limit(CrossingSuccess::OneBullet, AimHeight::Chest, 24), BOT, |sim, report| {
         let now = sim.frame(report.frame).expect("l'image vient d'être faite").at;
         let x = sim.truth(IMAGE).targets.first().map(|target| target.body[0] + target.body[2] / 2.0 - 192.0);
         let last = std::mem::replace(&mut before, x.map(|x| (now, x)));
@@ -194,7 +195,7 @@ fn a_bot_that_plans_its_shot_has_no_latency() {
 /// Un signalement arrive quand la cible est déjà passée : c'est l'image citée qui compte, pas l'heure d'arrivée.
 #[test]
 fn a_late_mark_is_judged_on_the_image_it_names() {
-    let outcome = play(2000.0, fixed(CrossingSuccess::Seen, AimHeight::Chest, 6, 20.0), false, mark(0.15));
+    let outcome = play(2000.0, fixed(CrossingSuccess::Seen, AimHeight::Chest, 6, 20.0), BOT, mark(0.15));
     assert_eq!(outcome.headline.value, 1.0);
     for pass in passes(&outcome) {
         assert!((149.0..152.0).contains(&pass.first_mark_ms.unwrap()), "{pass:?}");
@@ -210,7 +211,7 @@ fn a_late_mark_is_judged_on_the_image_it_names() {
 /// trou là où il a perdu la cible.
 #[test]
 fn a_hole_in_the_marks_is_a_hole_in_what_was_seen() {
-    let outcome = play(1000.0, fixed(CrossingSuccess::Seen, AimHeight::Chest, 2, 1.0), false, |sim, report| {
+    let outcome = play(1000.0, fixed(CrossingSuccess::Seen, AimHeight::Chest, 2, 1.0), BOT, |sim, report| {
         let x = sim.targets()[0].position.x;
         let looks = report.frame.is_multiple_of(5) && !(-0.05..0.03).contains(&x);
         let marks = looks && report.on_target.is_some_and(|(_, zone)| zone == Zone::Body);
@@ -227,7 +228,7 @@ fn a_hole_in_the_marks_is_a_hole_in_what_was_seen() {
 /// Les positions sont celles que voit le joueur, que la cible aille à droite ou à gauche.
 #[test]
 fn places_are_told_as_the_player_sees_them() {
-    let outcome = play(500.0, fixed(CrossingSuccess::Seen, AimHeight::Chest, 4, 4.0), false, |sim, report| {
+    let outcome = play(500.0, fixed(CrossingSuccess::Seen, AimHeight::Chest, 4, 4.0), BOT, |sim, report| {
         // Signale à tort, tant que la cible est loin à gauche du réticule.
         let wrong = sim.targets()[0].position.x < -0.6;
         wrong.then_some((0.0, BotCommand::Mark { frame: report.frame })).into_iter().collect()
@@ -249,7 +250,7 @@ fn places_are_told_as_the_player_sees_them() {
 /// l'autre.
 #[test]
 fn a_late_bullet_is_further_along_the_way() {
-    let outcome = play(1000.0, fixed(CrossingSuccess::Hit, AimHeight::Head, 4, 4.0), false, trigger(0.040));
+    let outcome = play(1000.0, fixed(CrossingSuccess::Hit, AimHeight::Head, 4, 4.0), BOT, trigger(0.040));
     for pass in passes(&outcome) {
         let (head, shot) = (pass.on_target[0], pass.shots[0]);
         let further = if pass.rightwards { shot.at - head.from } else { head.to - shot.at };
@@ -266,8 +267,8 @@ fn spraying_hits_but_is_not_one_bullet() {
         let BenchConfig::Crossing(config) = fixed(success, AimHeight::Chest, 6, 1.0) else { unreachable!() };
         BenchConfig::Crossing(CrossingConfig { weapon: "vandal".into(), ..config })
     };
-    assert_eq!(play(120.0, config(CrossingSuccess::Hit), false, spray).headline.value, 1.0);
-    assert_eq!(play(120.0, config(CrossingSuccess::OneBullet), false, spray).headline.value, 0.0);
+    assert_eq!(play(120.0, config(CrossingSuccess::Hit), BOT, spray).headline.value, 1.0);
+    assert_eq!(play(120.0, config(CrossingSuccess::OneBullet), BOT, spray).headline.value, 0.0);
 }
 
 // ---------------------------------------------------------------------------------------------- situations
@@ -312,7 +313,7 @@ fn a_situation_plays_the_same_at_any_frame_rate() {
 #[test]
 fn the_measures_of_a_situation_tell_the_latency() {
     let config = SituationsConfig { cases: vec![Case::PeekHeld, Case::Sweep], ..SituationsConfig::default() };
-    let outcome = play(1000.0, BenchConfig::Situations(config), false, trigger(0.015));
+    let outcome = play(1000.0, BenchConfig::Situations(config), BOT, trigger(0.015));
     for trial in situations(&outcome) {
         if let Some(delay) = trial.on_to_hit_ms {
             assert!(trial.shots > 1 || (14.9..16.2).contains(&delay), "{trial:?}");
@@ -335,7 +336,7 @@ fn the_measures_of_a_situation_tell_the_latency() {
 #[test]
 fn spraying_is_not_success() {
     let config = SituationsConfig { cases: vec![Case::PeekHeld], ..SituationsConfig::default() };
-    let outcome = play(120.0, BenchConfig::Situations(config), false, |_, _| vec![(0.0, BotCommand::Fire)]);
+    let outcome = play(120.0, BenchConfig::Situations(config), BOT, |_, _| vec![(0.0, BotCommand::Fire)]);
     assert_eq!(outcome.headline.value, 0.0);
     assert!(situations(&outcome).iter().all(|trial| trial.hit.is_some() && trial.missed > 0 && !trial.success));
 }
@@ -344,7 +345,7 @@ fn spraying_is_not_success() {
 #[test]
 fn a_lost_bullet_is_dated_from_the_arrival_on_the_target() {
     let config = SituationsConfig { cases: vec![Case::Sweep], ..SituationsConfig::default() };
-    let outcome = play(1000.0, BenchConfig::Situations(config), false, trigger(0.015));
+    let outcome = play(1000.0, BenchConfig::Situations(config), BOT, trigger(0.015));
     let lost: Vec<_> = situations(&outcome).iter().filter(|trial| trial.missed > 0).collect();
     assert!(lost.len() >= 2, "à 600°/s, la cible est passée en moins de 15 ms");
     for trial in lost {
@@ -354,7 +355,7 @@ fn a_lost_bullet_is_dated_from_the_arrival_on_the_target() {
 
     // Qui tire sans arrêt en perd avant l'arrivée, et encore après, quand la cible s'en va.
     let config = SituationsConfig { cases: vec![Case::PeekHeld], ..SituationsConfig::default() };
-    let outcome = play(120.0, BenchConfig::Situations(config), false, |_, _| vec![(0.0, BotCommand::Fire)]);
+    let outcome = play(120.0, BenchConfig::Situations(config), BOT, |_, _| vec![(0.0, BotCommand::Fire)]);
     for trial in situations(&outcome) {
         let (since, at) = (trial.missed_ms.since, &trial.missed_ms.at);
         assert_eq!((since, at.len()), (TimeOrigin::OnTarget, trial.missed as usize));
@@ -369,7 +370,7 @@ fn a_bullet_shot_with_the_back_turned_says_what_it_is_dated_from() {
     let config =
         SituationsConfig { cases: vec![Case::PeekHeld, Case::Sweep], trials: 2, ..SituationsConfig::default() };
     let mut front = None;
-    let outcome = play(240.0, BenchConfig::Situations(config), false, |sim, _| {
+    let outcome = play(240.0, BenchConfig::Situations(config), BOT, |sim, _| {
         let yaw = sim.view().yaw.to_degrees();
         // Il tourne le dos à ce qu'il regardait en commençant l'épreuve, et tire.
         let ahead = *front.get_or_insert(yaw);
@@ -391,7 +392,7 @@ fn a_bullet_shot_with_the_back_turned_says_what_it_is_dated_from() {
 fn shooting_someone_else_is_counted() {
     let config = SituationsConfig { cases: vec![Case::PeekOtherFar], ..SituationsConfig::default() };
     let wide = ImageGeometry { width: 1920, height: 1080, focal: 703.7 };
-    let outcome = play(240.0, BenchConfig::Situations(config), false, |sim, report| {
+    let outcome = play(240.0, BenchConfig::Situations(config), BOT, |sim, report| {
         let visible = sim.truth(wide).targets.into_iter().find(|target| target.visible > 0.5);
         let Some(target) = visible else { return Vec::new() };
         let [x, y, width, height] = target.body;
@@ -438,7 +439,7 @@ fn a_faster_bot_scores_higher() {
     let config = AimConfig { tracking_speeds: vec![5.0], ..AimConfig::default() };
     let bench = BenchConfig::Aim(config);
     // Tout l'écran : une cible à 35° serait hors d'un petit carré.
-    let scores = [0.010, 0.150].map(|latency| play(240.0, bench.clone(), false, whole_screen(aimer(latency))));
+    let scores = [0.010, 0.150].map(|latency| play(240.0, bench.clone(), BOT, whole_screen(aimer(latency))));
     let [fast, slow] = &scores;
     for outcome in &scores {
         assert_eq!(outcome.player, BenchPlayer::Bot);
@@ -475,7 +476,7 @@ fn a_person_takes_the_test_with_the_mouse() {
     let mut sim = Sim::new(Roster::default(), Settings::default());
     let config =
         AimConfig { acquisitions: 6, tracking_speeds: vec![2.0], tracking_seconds: 3.0, ..AimConfig::default() };
-    sim.apply(GameCommand::StartBench { bench: BenchConfig::Aim(config), oracle: false }).unwrap();
+    sim.apply(GameCommand::StartBench { bench: BenchConfig::Aim(config), player: BenchPlayer::Human }).unwrap();
     for number in 0..600 {
         sim.step(step(f64::from(number) * 0.01));
     }
@@ -509,7 +510,7 @@ fn a_person_takes_the_test_with_the_mouse() {
         }
         assert!(now < 200.0);
     };
-    assert_eq!((outcome.player, outcome.interrupted), (BenchPlayer::Human, false));
+    assert_eq!((outcome.player, &outcome.interrupted), (BenchPlayer::Human, &None));
     let result = aim(&outcome);
     assert_eq!((result.acquisitions.len(), result.tracking.len()), (6, 1));
     assert!(result.acquisitions.iter().all(|trial| (200.0..900.0).contains(&trial.hit_ms.unwrap())), "{result:?}");
@@ -524,7 +525,7 @@ fn a_bench_imposes_its_conditions_and_gives_the_settings_back() {
     sim.step(step(0.0));
     let revision = sim.stage_revision();
     let bench = BenchConfig::Situations(SituationsConfig { target: "sova".into(), ..SituationsConfig::default() });
-    sim.apply(GameCommand::StartBench { bench: bench.clone(), oracle: false }).unwrap();
+    sim.apply(GameCommand::StartBench { bench: bench.clone(), player: BOT }).unwrap();
     assert_eq!(sim.bench().unwrap().step, BenchStep::WaitingForBot);
     sim.bot_connected(Some("essai"));
     sim.step(step(1.0));
@@ -540,7 +541,7 @@ fn a_bench_imposes_its_conditions_and_gives_the_settings_back() {
     // Ce qui changerait l'épreuve attend sa fin ; le reste se règle quand on veut, et pour de bon.
     let refused = [GameCommand::SetStage(Stage::Range), GameCommand::Reset, GameCommand::Arm(false)];
     assert!(refused.into_iter().all(|command| sim.apply(command) == Err(Refused::BenchRunning)));
-    assert_eq!(sim.apply(GameCommand::StartBench { bench, oracle: true }), Err(Refused::BenchRunning));
+    assert_eq!(sim.apply(GameCommand::StartBench { bench, player: BenchPlayer::Oracle }), Err(Refused::BenchRunning));
     sim.apply(GameCommand::SetRecording(true)).unwrap();
 
     sim.apply(GameCommand::StopBench).unwrap();
@@ -548,7 +549,76 @@ fn a_bench_imposes_its_conditions_and_gives_the_settings_back() {
     assert_eq!(sim.settings(), &Settings { recording: true, ..settings });
     assert_eq!(sim.targets().len(), Roster::default().agents.len());
     assert_ne!(sim.stage_revision(), revision);
-    assert_eq!(finished(&sim.step(step(2.0))), None, "rien n'avait été mesuré");
+    assert_eq!(sim.step(step(2.0)).events, [Event::BenchAborted(Interruption::Stopped)], "rien n'avait été mesuré");
+}
+
+/// Viser, une personne le fait aussi bien qu'un bot : c'est la demande qui dit lequel on mesure. Un bot qui n'est pas encore
+/// connecté se fait attendre, au lieu de laisser sa place à une souris que personne ne tient.
+#[test]
+fn a_bench_asked_of_a_bot_waits_for_it() {
+    let mut sim = Sim::new(Roster::default(), Settings::default());
+    sim.set_playing(true);
+    let config = AimConfig { acquisitions: 2, tracking_speeds: vec![], ..AimConfig::default() };
+    let bench = BenchConfig::Aim(config);
+    sim.apply(GameCommand::StartBench { bench: bench.clone(), player: BOT }).unwrap();
+    for number in 0..100 {
+        let spin = Vec2::new(500.0, 0.0);
+        let pressed = Pressed { fire: true, ..Pressed::default() };
+        sim.step(Step { mouse: spin, pressed, ..step(f64::from(number)) });
+        assert_eq!(sim.bench().unwrap().step, BenchStep::WaitingForBot);
+    }
+    assert_eq!((sim.view().yaw, sim.stats().shots), (0.0, 0), "la souris n'y peut rien");
+
+    sim.bot_connected(Some("essai"));
+    let (mut now, mut outcome) = (100.0, None);
+    while outcome.is_none() {
+        now += 0.01;
+        outcome = finished(&sim.step(step(now)));
+    }
+    let outcome = outcome.unwrap();
+    assert_eq!((outcome.player, outcome.interrupted.as_ref()), (BOT, None));
+    assert!(outcome.seconds < 60.0, "l'attente ne compte pas : {} s", outcome.seconds);
+
+    // Tirer sans viser, elle ne le peut pas.
+    for bench in
+        [BenchConfig::Crossing(CrossingConfig::default()), BenchConfig::Situations(SituationsConfig::default())]
+    {
+        let refusal = sim.apply(GameCommand::StartBench { bench, player: BenchPlayer::Human });
+        assert!(matches!(refusal, Err(Refused::Invalid(why)) if why.contains("bot")));
+    }
+}
+
+/// Le temps que ses modèles se chargent, l'épreuve attend : ses personnages sont en place, cachés, pour que la scène les
+/// demande, et rien ne se mesure sur les mannequins qui les remplacent.
+#[test]
+fn a_bench_waits_for_its_models() {
+    let mut sim = Sim::new(Roster::default(), Settings::default());
+    sim.bot_connected(Some("essai"));
+    sim.step(step(0.0));
+    let bench = BenchConfig::Situations(SituationsConfig { target: "sova".into(), ..SituationsConfig::default() });
+    sim.hold_bench(true);
+    sim.apply(GameCommand::StartBench { bench, player: BOT }).unwrap();
+    for number in 1..50 {
+        sim.step(step(f64::from(number)));
+        assert_eq!(sim.bench().unwrap().step, BenchStep::Loading);
+        assert_eq!(sim.targets().iter().map(|target| target.agent.as_str()).collect::<Vec<_>>(), ["sova", "viper"]);
+        assert!(sim.targets().iter().all(|target| !target.shown));
+    }
+    let revision = sim.stage_revision();
+    sim.hold_bench(false);
+    assert_eq!(sim.bench().unwrap().step, BenchStep::Settling);
+    sim.step(step(50.1));
+    assert_eq!(sim.stage_revision(), revision, "le décor est déjà le bon : rien n'est à recharger");
+
+    // Sans son bot, c'est lui qu'on attend, même si les modèles manquent aussi.
+    let mut sim = Sim::new(Roster::default(), Settings::default());
+    sim.hold_bench(true);
+    let bench = fixed(CrossingSuccess::Hit, AimHeight::Chest, 3, 10.0);
+    sim.apply(GameCommand::StartBench { bench, player: BOT }).unwrap();
+    sim.step(step(0.0));
+    assert_eq!(sim.bench().unwrap().step, BenchStep::WaitingForBot);
+    sim.bot_connected(Some("essai"));
+    assert_eq!(sim.bench().unwrap().step, BenchStep::Loading);
 }
 
 #[test]
@@ -557,7 +627,7 @@ fn what_was_measured_before_an_interruption_is_kept() {
         let mut sim = Sim::new(Roster::default(), Settings::default());
         sim.bot_connected(Some("essai"));
         let bench = fixed(CrossingSuccess::Hit, AimHeight::Chest, 20, 10.0);
-        sim.apply(GameCommand::StartBench { bench, oracle: false }).unwrap();
+        sim.apply(GameCommand::StartBench { bench, player: BOT }).unwrap();
         let mut now = 0.0;
         while sim.bench().unwrap().done < 3 {
             now += 0.01;
@@ -573,11 +643,28 @@ fn what_was_measured_before_an_interruption_is_kept() {
     assert!((snapshot.remaining_seconds.unwrap() - expected).abs() < 0.1, "{snapshot:?}");
     sim.apply(GameCommand::StopBench).unwrap();
     let outcome = finished(&sim.step(step(now + 0.1))).expect("trois passages ont été mesurés");
-    assert!(outcome.interrupted && passes(&outcome).len() == 3);
+    assert_eq!((outcome.interrupted.as_ref(), passes(&outcome).len()), (Some(&Interruption::Stopped), 3));
 
+    // Son bot s'en va, ou le jeu a une raison à lui : elle le dit, qu'elle ait mesuré quelque chose ou non.
+    let left = Interruption::BotLeft { name: "essai".into() };
     let (mut sim, now) = start();
     sim.bot_connected(None);
-    assert!(finished(&sim.step(step(now + 0.1))).unwrap().interrupted, "le programme est parti");
+    assert_eq!(finished(&sim.step(step(now + 0.1))).unwrap().interrupted.as_ref(), Some(&left));
+    let missing = Interruption::ModelMissing { why: "jett.glb est illisible".into() };
+    let mut sim = Sim::new(Roster::default(), Settings::default());
+    for (number, why) in [left, missing].into_iter().enumerate() {
+        sim.bot_connected(Some("essai"));
+        let bench = fixed(CrossingSuccess::Hit, AimHeight::Chest, 20, 10.0);
+        sim.apply(GameCommand::StartBench { bench, player: BOT }).unwrap();
+        sim.step(step(number as f64));
+        if let Interruption::BotLeft { .. } = why {
+            sim.bot_connected(None)
+        } else {
+            sim.stop_bench(why.clone())
+        }
+        assert_eq!(sim.step(step(number as f64 + 0.5)).events, [Event::BenchAborted(why)]);
+        assert!(sim.bench().is_none());
+    }
 }
 
 #[test]
@@ -585,7 +672,7 @@ fn a_bench_that_makes_no_sense_is_refused_with_a_reason() {
     let refusal = |bench: BenchConfig, rules: Rules| {
         let mut sim = Sim::new(Roster::default(), Settings { rules, ..Settings::default() });
         sim.bot_connected(Some("essai"));
-        match sim.apply(GameCommand::StartBench { bench, oracle: false }) {
+        match sim.apply(GameCommand::StartBench { bench, player: BOT }) {
             Err(Refused::Invalid(reason)) => reason,
             other => panic!("{other:?}"),
         }
@@ -602,7 +689,7 @@ fn a_bench_that_makes_no_sense_is_refused_with_a_reason() {
     // Signaler sans tirer ne demande pas le droit de tirer.
     let mut sim = Sim::new(Roster::default(), Settings { rules: no_fire, ..Settings::default() });
     let bench = limit(CrossingSuccess::Seen, AimHeight::Chest, 5);
-    assert_eq!(sim.apply(GameCommand::StartBench { bench, oracle: false }), Ok(()));
+    assert_eq!(sim.apply(GameCommand::StartBench { bench, player: BOT }), Ok(()));
 }
 
 /// Pendant une traversée, rien ne bouge la vue : ni la souris, ni le programme, ni le recul.
@@ -612,7 +699,7 @@ fn the_view_is_locked_during_a_crossing() {
     sim.bot_connected(Some("essai"));
     sim.set_playing(true);
     let bench = fixed(CrossingSuccess::Hit, AimHeight::Head, 5, 2.0);
-    sim.apply(GameCommand::StartBench { bench, oracle: false }).unwrap();
+    sim.apply(GameCommand::StartBench { bench, player: BOT }).unwrap();
     sim.step(step(0.0));
     let view = sim.view();
     // La tête du mannequin est à 1,68 m, l'œil à 1,65 : on regarde à peine vers le haut.
@@ -645,16 +732,16 @@ fn the_plan_tells_what_will_be_played() {
         assert!((ratio - 1.0).abs() < margin, "{plan:?}, et {} s jouées", outcome.seconds);
     };
     let crossing = BenchConfig::Crossing(CrossingConfig::default());
-    close(&crossing, play(240.0, crossing.clone(), false, trigger(0.020)), 0.02);
+    close(&crossing, play(240.0, crossing.clone(), BOT, trigger(0.020)), 0.02);
     let steady = fixed(CrossingSuccess::Hit, AimHeight::Chest, 20, 4.0);
-    close(&steady, play(240.0, steady.clone(), false, trigger(0.020)), 0.03);
+    close(&steady, play(240.0, steady.clone(), BOT, trigger(0.020)), 0.03);
     let situations = BenchConfig::Situations(SituationsConfig::default());
-    close(&situations, play(240.0, situations.clone(), false, trigger(0.015)), 0.001);
+    close(&situations, play(240.0, situations.clone(), BOT, trigger(0.015)), 0.001);
     // L'essai suivant attend que l'Operator soit réarmé.
     let slow = BenchConfig::Situations(SituationsConfig { weapon: "operator".into(), ..SituationsConfig::default() });
-    close(&slow, play(240.0, slow.clone(), false, trigger(0.015)), 0.1);
+    close(&slow, play(240.0, slow.clone(), BOT, trigger(0.015)), 0.1);
     let aim = BenchConfig::Aim(AimConfig::default());
-    close(&aim, play(240.0, aim.clone(), false, whole_screen(aimer(0.150))), 0.15);
+    close(&aim, play(240.0, aim.clone(), BOT, whole_screen(aimer(0.150))), 0.15);
 }
 
 /// Les réglages ne disent que le nom de l'arme : qui en connaît la cadence obtient la vraie durée.
@@ -693,7 +780,7 @@ fn what_cannot_be_played_has_no_plan() {
         let Err(Refused::Invalid(message)) = bench.plan() else { panic!("{bench:?} se jouerait") };
         assert!(message.contains(reason), "« {message} » ne parle pas de « {reason} »");
         let mut sim = Sim::new(Roster::default(), Settings::default());
-        let launch = GameCommand::StartBench { bench, oracle: true };
+        let launch = GameCommand::StartBench { bench, player: BenchPlayer::Oracle };
         assert_eq!(sim.apply(launch), Err(Refused::Invalid(message)));
     }
     // Sans suivi, sa durée ne compte pas.

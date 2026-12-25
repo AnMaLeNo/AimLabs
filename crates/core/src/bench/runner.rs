@@ -10,7 +10,7 @@ use std::sync::Arc;
 use glam::Vec3;
 
 use super::trial::{Bullet, Look, Mark, Moment, Observation, Route, Struck, Trial};
-use super::{AimHeight, BenchConfig, BenchOutcome, BenchPlayer, BenchResult, Headline};
+use super::{AimHeight, BenchConfig, BenchOutcome, BenchPlayer, BenchResult, Headline, Interruption};
 use crate::arena::Arena;
 use crate::control::{BenchSnapshot, BenchStep};
 use crate::frames::Frame;
@@ -83,10 +83,18 @@ pub(crate) struct Running {
     axis_ahead: Option<f64>,
 }
 
+/// Ce qu'une épreuve attend pour commencer, ou pour reprendre.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Awaited {
+    /// Le bot n'est pas connecté, ou la personne a ouvert l'interface.
+    Player,
+    /// Ce qu'elle montre n'est pas encore dessiné.
+    Models,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Phase {
-    /// Le programme n'est pas connecté, ou la personne a ouvert l'interface.
-    Paused,
+    Paused(Awaited),
     Waiting,
     Watching,
     Resting,
@@ -100,7 +108,7 @@ impl Running {
             player,
             script,
             started_at: None,
-            phase: Phase::Paused,
+            phase: Phase::Paused(Awaited::Player),
             until: f64::INFINITY,
             settling: true,
             trial,
@@ -121,19 +129,24 @@ impl Running {
         self.script.unarmed
     }
 
-    /// Qui passe l'épreuve est là, ou n'y est plus. L'essai interrompu se rejoue en entier.
-    pub fn attend(&mut self, present: bool, world: &mut World) {
-        if present && self.phase == Phase::Paused {
-            self.started_at.get_or_insert(world.now);
-            self.place(SETTLING, world);
-        } else if !present && self.phase != Phase::Paused {
-            world.scene.targets.iter_mut().for_each(|target| target.shown = false);
-            world.look();
-            self.phase = Phase::Paused;
-            self.until = f64::INFINITY;
-            self.gesture_at = f64::INFINITY;
-            self.next_survey = f64::INFINITY;
-            self.script.pilot.obey(Order::Rest, world.now, world.player.view(), Vec3::ZERO);
+    /// Rien ne manque, ou voilà ce qui manque. L'essai interrompu se rejoue en entier.
+    pub fn attend(&mut self, awaited: Option<Awaited>, world: &mut World) {
+        match (awaited, self.phase) {
+            (None, Phase::Paused(_)) => {
+                self.started_at.get_or_insert(world.now);
+                self.place(SETTLING, world);
+            }
+            (None, _) => {}
+            (Some(awaited), Phase::Paused(_)) => self.phase = Phase::Paused(awaited),
+            (Some(awaited), _) => {
+                world.scene.targets.iter_mut().for_each(|target| target.shown = false);
+                world.look();
+                self.phase = Phase::Paused(awaited);
+                self.until = f64::INFINITY;
+                self.gesture_at = f64::INFINITY;
+                self.next_survey = f64::INFINITY;
+                self.script.pilot.obey(Order::Rest, world.now, world.player.view(), Vec3::ZERO);
+            }
         }
     }
 
@@ -162,7 +175,7 @@ impl Running {
             self.seen.errors.push((now, error));
         } else {
             match self.phase {
-                Phase::Paused => {}
+                Phase::Paused(_) => {}
                 Phase::Waiting => self.signal(world),
                 Phase::Watching => self.stop_watching(world),
                 Phase::Resting if !world.gun.ready(now) => self.until = world.gun.ready_at,
@@ -174,20 +187,25 @@ impl Running {
 
     // ------------------------------------------------------------------------------------------ le déroulé d'un essai
 
+    /// Pose les murs de l'essai et ses personnages, cachés. À appeler dès le début : la scène charge leurs modèles pendant
+    /// que l'épreuve attend.
+    pub fn build_set(&mut self, world: &mut World) {
+        let Some(trial) = self.trial.as_ref().filter(|trial| self.set != Some(trial.arena)) else { return };
+        let targets = self.script.cast.iter().map(|(agent, shape)| Target {
+            shown: false,
+            mortal: false,
+            ..Target::new(agent, shape.clone(), Motion::Still(Vec3::ZERO))
+        });
+        let walls = trial.arena.map(|arena| arena.walls()).unwrap_or_default();
+        world.rebuild(Scene { walls, targets: targets.collect() });
+        self.set = Some(trial.arena);
+    }
+
     /// Met les personnages et la vue en place.
     fn place(&mut self, settling: f64, world: &mut World) {
+        self.build_set(world);
         let Some(trial) = &self.trial else { return };
         let now = world.now;
-        if self.set != Some(trial.arena) {
-            let targets = self.script.cast.iter().map(|(agent, shape)| Target {
-                shown: false,
-                mortal: false,
-                ..Target::new(agent, shape.clone(), Motion::Still(Vec3::ZERO))
-            });
-            let walls = trial.arena.map(|arena| arena.walls()).unwrap_or_default();
-            world.rebuild(Scene { walls, targets: targets.collect() });
-            self.set = Some(trial.arena);
-        }
         for (target, place) in world.scene.targets.iter_mut().zip([trial.before, trial.bystander]) {
             target.shown = place.is_some();
             target.motion = Motion::Still(place.unwrap_or(Vec3::ZERO));
@@ -324,7 +342,7 @@ impl Running {
     }
 
     pub fn shot(&mut self, shot: &Shot, world: &mut World) {
-        if self.phase == Phase::Paused || (self.phase == Phase::Waiting && self.settling) {
+        if matches!(self.phase, Phase::Paused(_)) || (self.phase == Phase::Waiting && self.settling) {
             return;
         }
         let hit = match shot.hit {
@@ -354,7 +372,7 @@ impl Running {
     /// une image d'avant celui-ci ne compte plus.
     pub fn marked(&mut self, frame: &Frame, now: f64) {
         let known = self.seen.marks.iter().any(|mark| mark.shown_at == frame.at);
-        if self.phase != Phase::Paused && frame.at >= self.seen.placed_at && !known {
+        if !matches!(self.phase, Phase::Paused(_)) && frame.at >= self.seen.placed_at && !known {
             let right = matches!(frame.on_target, Some((0, _)));
             self.seen.marks.push(Mark { shown_at: frame.at, right, received_at: now });
         }
@@ -365,8 +383,9 @@ impl Running {
     pub fn snapshot(&self) -> BenchSnapshot {
         let tally = self.script.program.tally();
         let step = match (self.phase, &self.trial) {
-            (Phase::Paused, _) if self.player == BenchPlayer::Bot => BenchStep::WaitingForBot,
-            (Phase::Paused, _) | (_, None) => BenchStep::Settling,
+            (Phase::Paused(Awaited::Models), _) => BenchStep::Loading,
+            (Phase::Paused(_), _) if self.player == BenchPlayer::Bot => BenchStep::WaitingForBot,
+            (Phase::Paused(_), _) | (_, None) => BenchStep::Settling,
             (Phase::Waiting, _) if self.settling => BenchStep::Settling,
             (_, Some(trial)) => trial.step.clone(),
         };
@@ -381,7 +400,7 @@ impl Running {
     }
 
     /// Ce que l'épreuve a mesuré. Rien si elle est arrêtée avant son premier essai.
-    pub fn outcome(&self, now: f64, interrupted: bool) -> Option<BenchOutcome> {
+    pub fn outcome(&self, now: f64, interrupted: Option<Interruption>) -> Option<BenchOutcome> {
         let (result, headline) = self.script.program.result();
         (self.script.program.tally().done > 0).then(|| BenchOutcome {
             bench: self.bench.clone(),

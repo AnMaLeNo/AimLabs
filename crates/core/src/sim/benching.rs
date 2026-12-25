@@ -1,20 +1,31 @@
 //! Le début et la fin d'une épreuve : elle impose ses conditions, et rend celles d'avant.
 
 use super::{Event, Refused, Sim};
-use crate::bench::{BenchConfig, BenchPlayer, CrossingSuccess, Running};
+use crate::bench::{Awaited, BenchConfig, BenchPlayer, CrossingSuccess, Interruption, Running};
 use crate::control::Stats;
 use crate::player::Stance;
 use crate::settings::Stage;
 
 impl Sim {
-    pub(super) fn start_bench(&mut self, bench: BenchConfig, oracle: bool) -> Result<(), Refused> {
+    /// Retient l'épreuve qui commence, ou la laisse aller : tant que les modèles qu'elle montre ne sont pas tous dessinés,
+    /// elle ne mesurerait que des mannequins.
+    pub fn hold_bench(&mut self, held: bool) {
+        self.held = held;
+        self.call_roll();
+    }
+
+    /// Arrête l'épreuve en cours, avec la raison. Ce qu'elle a mesuré jusque-là se garde.
+    pub fn stop_bench(&mut self, why: Interruption) {
+        self.end_bench(Some(why));
+        self.follow_recording();
+    }
+
+    pub(super) fn start_bench(&mut self, bench: BenchConfig, player: BenchPlayer) -> Result<(), Refused> {
         bench.check()?;
-        // Tirer sans viser est l'affaire d'un programme : on l'attend. Viser, une personne le fait aussi bien.
-        let player = match bench {
-            _ if oracle => BenchPlayer::Oracle,
-            BenchConfig::Aim(_) if self.bot.is_none() => BenchPlayer::Human,
-            _ => BenchPlayer::Bot,
-        };
+        if player == BenchPlayer::Human && !matches!(bench, BenchConfig::Aim(_)) {
+            let message = "Dans cette épreuve, on tire sans viser : c'est l'affaire d'un bot.";
+            return Err(Refused::Invalid(message.into()));
+        }
         let rules = self.settings.rules;
         let (aims, fires) = match &bench {
             BenchConfig::Crossing(config) => (false, config.success != CrossingSuccess::Seen),
@@ -23,7 +34,7 @@ impl Sim {
         };
         if player == BenchPlayer::Bot && ((aims && !rules.look) || (fires && !rules.fire)) {
             let forbidden = if fires && !rules.fire { "tirer" } else { "tourner la vue" };
-            let message = format!("Les règles interdisent au programme de {forbidden} : cette épreuve le lui demande.");
+            let message = format!("Les règles interdisent au bot de {forbidden} : cette épreuve le lui demande.");
             return Err(Refused::Invalid(message));
         }
 
@@ -40,15 +51,19 @@ impl Sim {
         self.stats = Stats::default();
         self.world.player.start(Stance::Standing, 0.0, 0.0);
         self.world.gun.take(self.roster.weapon(bench.weapon()), self.world.now);
-        self.bench = Some(Running::prepare(bench, player, &self.roster));
+        let mut bench = Running::prepare(bench, player, &self.roster);
+        bench.build_set(&mut self.world);
+        self.bench = Some(bench);
         self.call_roll();
         Ok(())
     }
 
-    pub(super) fn end_bench(&mut self, interrupted: bool) {
+    /// `interrupted` : pourquoi elle s'arrête avant la fin.
+    pub(super) fn end_bench(&mut self, interrupted: Option<Interruption>) {
         let Some(bench) = self.bench.take() else { return };
-        let outcome = bench.outcome(self.world.now, interrupted);
-        self.events.extend(outcome.map(|outcome| Event::BenchFinished(Box::new(outcome))));
+        let measured = bench.outcome(self.world.now, interrupted.clone());
+        let measured = measured.map(|outcome| Event::BenchFinished(Box::new(outcome)));
+        self.events.extend(measured.or(interrupted.map(Event::BenchAborted)));
         if let Some(settings) = self.set_aside.take() {
             self.settings = settings;
         }
@@ -57,7 +72,7 @@ impl Sim {
         self.follow_recording();
     }
 
-    /// Dit à l'épreuve si celui qui la passe est là.
+    /// Dit à l'épreuve si celui qui la passe est là, et ce qu'elle montre aussi.
     pub(super) fn call_roll(&mut self) {
         if let Some(bench) = &mut self.bench {
             let present = match bench.player() {
@@ -65,7 +80,9 @@ impl Sim {
                 BenchPlayer::Bot => self.bot.is_some(),
                 BenchPlayer::Oracle => true,
             };
-            bench.attend(self.started && present, &mut self.world);
+            let awaited =
+                if !(self.started && present) { Some(Awaited::Player) } else { self.held.then_some(Awaited::Models) };
+            bench.attend(awaited, &mut self.world);
         }
     }
 }

@@ -1,5 +1,7 @@
 //! Ce qu'une épreuve a mesuré. Les instants sont en millisecondes, les longueurs en mètres, les angles en degrés.
 
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -15,17 +17,48 @@ pub struct BenchOutcome {
     pub seconds: f32,
     pub result: BenchResult,
     pub headline: Headline,
-    /// Arrêtée avant la fin : ce qui a été mesuré est partiel.
-    pub interrupted: bool,
+    /// Pourquoi elle s'est arrêtée avant la fin : ce qui a été mesuré est alors partiel.
+    pub interrupted: Option<Interruption>,
 }
 
 /// Qui passe une épreuve.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export_to = "types.ts")]
 pub enum BenchPlayer {
+    /// Une personne, à la souris. Pour viser seulement : tirer sans viser est l'affaire d'un bot.
     Human,
+    /// Le bot connecté. S'il n'y en a pas, l'épreuve l'attend.
     Bot,
     /// Le jeu lui-même, qui connaît la vérité.
     Oracle,
+}
+
+/// Pourquoi une épreuve s'est arrêtée avant la fin.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export_to = "types.ts")]
+pub enum Interruption {
+    /// La personne l'a arrêtée, ou a fermé le jeu.
+    Stopped,
+    /// Le bot qui la passait s'est déconnecté.
+    BotLeft { name: String },
+    /// Un modèle qu'elle montre n'a pas pu être chargé : on aurait mesuré un mannequin. `why` se montre tel quel.
+    ModelMissing { why: String },
+    /// Le jeu n'a pas pu continuer. `why` se montre tel quel.
+    GameFailed { why: String },
+}
+
+/// La suite d'une phrase : « l'épreuve s'est arrêtée : … ».
+impl fmt::Display for Interruption {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Stopped => write!(f, "tu l'as arrêtée"),
+            Self::BotLeft { name } => write!(f, "le bot « {name} » s'est déconnecté"),
+            Self::ModelMissing { why } => write!(f, "un modèle n'a pas pu être chargé ({why})"),
+            Self::GameFailed { why } => write!(f, "le jeu n'a pas pu continuer ({why})"),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

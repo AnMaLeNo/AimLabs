@@ -13,7 +13,7 @@ mod trial;
 
 pub use config::*;
 pub use results::*;
-pub(crate) use runner::Running;
+pub(crate) use runner::{Awaited, Running};
 
 use std::sync::Arc;
 

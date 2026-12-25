@@ -261,7 +261,7 @@ pub fn run(started_at: u64, hit: f64) -> Run {
         bench: BenchConfig::Situations(SituationsConfig::default()),
         result: BenchResult::Situations(SituationsResult::default()),
         headline: Headline { value: hit, unit: HeadlineUnit::Share },
-        interrupted: false,
+        interrupted: None,
     }
 }
 

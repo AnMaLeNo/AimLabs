@@ -513,6 +513,37 @@ fn a_reset_stands_everyone_up_once() {
     assert_eq!(sim.targets()[0].health, wounded);
 }
 
+/// Qui s'est perdu dans le stand revient d'une touche.
+#[test]
+fn a_reset_brings_the_player_back_to_the_start() {
+    let mut sim = facing_a_target("classic");
+    let start = sim.view();
+    let held = Held { right: true, back: true, ..NOTHING_HELD };
+    sim.step(Step { mouse: Vec2::new(900.0, -200.0), held, ..step(0.1) });
+    sim.step(step(1.5));
+    assert!(sim.view().eye.distance(start.eye) > 3.0 && sim.view().yaw < -1.0, "{:?}", sim.view());
+    sim.apply(GameCommand::Reset).unwrap();
+    assert_eq!(sim.view(), start);
+    // Sans élan : il y reste.
+    sim.step(step(2.0));
+    assert_eq!(sim.view(), start);
+}
+
+/// Un programme a une seconde pour répondre d'une image, quelle que soit la cadence du jeu.
+#[test]
+fn an_image_is_remembered_for_a_second_at_any_rate() {
+    for rate in [60.0, 1000.0, 8000.0] {
+        let mut sim = facing_a_target("classic");
+        let mut last = 0;
+        for number in 1..=(1.5 * rate) as u32 {
+            last = sim.step(step(f64::from(number) / rate)).frame;
+        }
+        let second = rate as u64;
+        assert!(sim.frame(last - second + 1).is_some(), "à {rate} images par seconde");
+        assert!(sim.frame(last - second - 2).is_none(), "à {rate} images par seconde, on garde tout");
+    }
+}
+
 #[test]
 fn the_showcase_lines_everyone_up() {
     let mut sim = Sim::new(Roster::default(), Settings::default());

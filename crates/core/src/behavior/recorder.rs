@@ -63,6 +63,15 @@ impl Recorder {
         }
     }
 
+    /// Le joueur vient d'être ramené au départ : sa vue a sauté, sans que sa main y soit pour rien. Notée comme une pause,
+    /// que l'analyse n'enjambe jamais.
+    pub fn cut(&mut self, world: &World) {
+        if let Some(open) = self.playing() {
+            open.set_playing(false, world);
+            open.set_playing(true, world);
+        }
+    }
+
     /// Ce qui a été écrit depuis le dernier appel.
     pub fn take(&mut self) -> Vec<RecordingChunk> {
         let session = self.session;
