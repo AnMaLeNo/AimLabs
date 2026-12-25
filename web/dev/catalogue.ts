@@ -9,12 +9,15 @@ interface Catalogue {
   weapons: Record<string, { name: string; held?: { automatic: boolean; fireRate: number } }>;
 }
 
-/** Le vrai catalogue du jeu, et ce que le labo en dit : tous les personnages, et les armes qu'on peut tenir. */
-const catalogue = JSON.parse(readFileSync(join(import.meta.dirname, "../../assets/ka/catalog.json"), "utf8")) as Catalogue;
-
-export const agents: AgentInfo[] = Object.entries(catalogue.agents).map(([slug, { name }]) => ({ slug, name }));
-
-export const weapons: WeaponInfo[] = Object.entries(catalogue.weapons).flatMap(([slug, { name, held }]) => (held ? [{ slug, name, automatic: held.automatic, shotsPerSecond: held.fireRate }] : []));
-
-/** Tout ce qui est posé au sol de la vitrine, dans l'ordre où la scène l'aligne. */
-export const laid: string[] = Object.keys(catalogue.weapons);
+/**
+ * Le vrai catalogue du jeu, et ce que le labo en dit : tous les personnages, et les armes qu'on peut tenir. `laid` : tout
+ * ce qui est posé au sol de la vitrine, dans l'ordre où la scène l'aligne.
+ */
+export function readCatalogue(): { agents: AgentInfo[]; weapons: WeaponInfo[]; laid: string[] } {
+  const { agents, weapons } = JSON.parse(readFileSync(join(import.meta.dirname, "../../assets/ka/catalog.json"), "utf8")) as Catalogue;
+  return {
+    agents: Object.entries(agents).map(([slug, { name }]) => ({ slug, name })),
+    weapons: Object.entries(weapons).flatMap(([slug, { name, held }]) => (held ? [{ slug, name, automatic: held.automatic, shotsPerSecond: held.fireRate }] : [])),
+    laid: Object.keys(weapons),
+  };
+}

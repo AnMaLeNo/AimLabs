@@ -20,7 +20,7 @@ import type {
 import { DEFAULTS } from "../src/domain/bench.ts";
 import { VERTICAL_FOV } from "../src/domain/plan.ts";
 import { type Author, AUTHORS, bot, evaluate, pastModels, pastRuns, pastSessions, record, REFERENCE_MEASURES, RULES, session, summarize } from "./archive.ts";
-import { agents, weapons } from "./catalogue.ts";
+import { readCatalogue } from "./catalogue.ts";
 import { buildLines, connectedLines, defaults, type FakeProgram, fromLab, launchLines, PROGRAMS } from "./programs.ts";
 import { Random } from "./random.ts";
 import { play, type Played } from "./trials.ts";
@@ -72,6 +72,7 @@ const REMOTE_URLS = ["http://192.168.1.10:4646/?code=k3m9x2c7tq4z"];
 /** Un jeu et un labo de théâtre : il en répond aux demandes, il en envoie le direct. Rien de tout cela n'est mesuré. */
 export class FakeLab {
   scenario: Scenario = "vivant";
+  readonly #catalogue = readCatalogue();
   #random = new Random(7);
   #settings: Settings = SETTINGS;
   #programs: BotProgram[] = [];
@@ -166,8 +167,8 @@ export class FakeLab {
     return {
       version: "0.1.0",
       embedded,
-      agents,
-      weapons,
+      agents: this.#catalogue.agents,
+      weapons: this.#catalogue.weapons,
       dataDir: "/home/antoine/.local/share/aimlabs",
       remoteUrls: this.#remoteUrls,
     };
