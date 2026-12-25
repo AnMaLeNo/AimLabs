@@ -32,17 +32,18 @@ fn unbanded(pixel: vec2<i32>) -> vec3<f32> {
     let size = vec2<i32>(textureDimensions(game));
     // Au bord de l'image, les deux voisins se rapprochent ensemble : un seul des deux donnerait une autre couleur.
     let room = min(pixel, size - 1 - pixel);
-    // Les marches sont d'autant plus larges que l'image est grande.
-    var reach = f32(size.y) / 160.0;
-    for (var step = 0u; step < 3u && any(gradual); step++) {
-        // Au hasard d'un pixel à l'autre : à la même distance pour tous, on verrait des marches plus petites.
-        let dice = random(vec3(vec2<u32>(pixel), step));
-        let way = clamp(vec2<i32>(round(vec2(cos(TURN * dice.x), sin(TURN * dice.x)) * reach * dice.y)), -room, room);
-        let one = levels(pixel + way);
-        let other = levels(pixel - way);
+    // Au hasard d'un pixel à l'autre : à la même distance pour tous, on verrait des marches plus petites. Elles sont d'autant
+    // plus larges que l'image est grande.
+    let dice = random(vec2<f32>(pixel));
+    var way = vec2(cos(TURN * dice.x), sin(TURN * dice.x)) * dice.y * f32(size.y) / 90.0;
+    // Deux distances suffisent : une troisième coûte moitié plus et ne se voit pas, même au contraste poussé vingt fois.
+    for (var step = 0; step < 2 && any(gradual); step++) {
+        let gap = clamp(vec2<i32>(round(way)), -room, room);
+        let one = levels(pixel + gap);
+        let other = levels(pixel - gap);
         gradual = gradual & (max(abs(one - here), abs(other - here)) <= vec3(1.0));
         color = select(color, (one + other) / 2.0, gradual);
-        reach *= 4.0;
+        way = vec2(-way.y, way.x) * 6.0;
     }
     return color;
 }
@@ -53,17 +54,11 @@ fn levels(pixel: vec2<i32>) -> vec3<f32> {
     return round(textureLoad(game, pixel, 0).rgb * 255.0);
 }
 
-// Trois nombres de 0 à 1, toujours les mêmes pour la même graine (Jarzynski et Olano, « Hash Functions for GPU Rendering »).
-fn random(seed: vec3<u32>) -> vec3<f32> {
-    var mixed = seed * 1664525u + 1013904223u;
-    mixed.x += mixed.y * mixed.z;
-    mixed.y += mixed.z * mixed.x;
-    mixed.z += mixed.x * mixed.y;
-    mixed ^= mixed >> vec3(16u);
-    mixed.x += mixed.y * mixed.z;
-    mixed.y += mixed.z * mixed.x;
-    mixed.z += mixed.x * mixed.y;
-    return vec3<f32>(mixed) / 4294967296.0;
+// Deux nombres de 0 à 1, toujours les mêmes pour ce pixel (Hoskins, « Hash without Sine »).
+fn random(pixel: vec2<f32>) -> vec2<f32> {
+    var mixed = fract(pixel.xyx * vec3(0.1031, 0.1030, 0.0973));
+    mixed += dot(mixed, mixed.yzx + 33.33);
+    return fract((mixed.xx + mixed.yz) * mixed.zy);
 }
 
 struct Shape {
