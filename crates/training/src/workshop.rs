@@ -8,6 +8,7 @@ use aimlabs_assets::Catalog;
 use aimlabs_core::hit::Zone;
 use aimlabs_detector::train::{Mark, RANGES, Sample};
 use aimlabs_scene::{Studio, StudioImage, StudioScene};
+use glam::Vec2;
 use rayon::prelude::*;
 
 use crate::Error;
@@ -46,9 +47,12 @@ impl Workshop {
         self.judge(numbers.map(|(number, range)| self.world.exam(number, range, place, lines)).collect())
     }
 
-    /// `count` images du même jeu, sans personne : tout ce que le modèle y voit est faux.
-    pub fn deserted(&mut self, lines: u32, count: usize) -> Result<Vec<Sample>, Error> {
-        self.judge((0..count as u64).map(|number| self.world.deserted(number, lines)).collect())
+    /// Des images du même jeu sans personne, et l'arme que le joueur y tient : tout ce que le modèle y voit est faux.
+    pub fn deserted(&mut self, lines: u32, numbers: Range<u64>) -> Result<Vec<(String, Sample)>, Error> {
+        let scenes: Vec<StudioScene> = numbers.map(|number| self.world.deserted(number, lines)).collect();
+        let weapon = |scene: &StudioScene| scene.hands.as_ref().map(|hands| hands.weapon.clone()).unwrap_or_default();
+        let weapons: Vec<String> = scenes.iter().map(weapon).collect();
+        Ok(weapons.into_iter().zip(self.judge(scenes)?).collect())
     }
 
     fn judge(&mut self, scenes: Vec<StudioScene>) -> Result<Vec<Sample>, Error> {
@@ -60,18 +64,17 @@ impl Workshop {
     }
 
     /// Le studio dit ce que montre le milieu de chaque pixel ; un échantillon a besoin de points comptés depuis son coin, là où
-    /// est le réticule. Chaque scène se dessine donc une fois pour l'image, puis une fois par point, la vue tournée de ce
-    /// qui manque pour l'amener au milieu.
+    /// est le réticule. Chaque scène se dessine donc une fois pour l'image, puis une fois par point, l'image décalée de ce qui
+    /// manque pour l'amener au milieu.
     fn draw(&mut self, scenes: &[StudioScene], density: usize) -> Result<Vec<Sample>, Error> {
         let points = density * density;
-        let turned = |scene: &StudioScene, point: usize| {
-            let [right, down] = [point % density, point / density].map(|step| 0.5 - step as f32 / density as f32);
-            let [left_turn, up_turn] = [right, down].map(|pixels| (pixels / scene.focal).atan());
-            StudioScene { yaw: scene.yaw + left_turn, pitch: scene.pitch + up_turn, ..scene.clone() }
+        let moved = |scene: &StudioScene, point: usize| {
+            let step = Vec2::new((point % density) as f32, (point / density) as f32) / density as f32;
+            StudioScene { center: scene.center + step - 0.5, ..scene.clone() }
         };
         let drawings: Vec<StudioScene> = scenes
             .iter()
-            .flat_map(|scene| once(scene.clone()).chain((0..points).map(move |point| turned(scene, point))))
+            .flat_map(|scene| once(scene.clone()).chain((0..points).map(move |point| moved(scene, point))))
             .collect();
         let mut images = self.studio.render(&drawings)?;
         let side = self.side as usize;

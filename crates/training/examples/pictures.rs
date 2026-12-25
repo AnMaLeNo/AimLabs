@@ -11,7 +11,7 @@ use aimlabs_core::hit::Zone;
 use aimlabs_core::sim::Wall;
 use aimlabs_core::view::{angles_of, focal};
 use aimlabs_scene::{Figure, Look, Pose, Studio, StudioScene};
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 use image::RgbImage;
 
 const ASSETS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/ka");
@@ -43,7 +43,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         // Le réticule à hauteur de poitrine, un peu à côté.
         let (yaw, pitch) = angles_of(figures[0].position + Vec3::new(0.15, 1.4, 0.0) - eye);
         let (now, focal, look) = (0.0, focal(1440), Look::default());
-        let scene = StudioScene { now, eye, yaw, pitch, focal, figures, walls, hands: None, look };
+        let scene = StudioScene { now, eye, yaw, pitch, focal, center: Vec2::ZERO, figures, walls, hands: None, look };
         let image = studio.render(std::slice::from_ref(&scene))?.remove(0);
         for (number, figure) in scene.figures.iter().enumerate() {
             let pixels = (0..image.zones.len()).filter(|pixel| image.at(*pixel) == Some((Zone::Head, number)));

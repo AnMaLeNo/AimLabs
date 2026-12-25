@@ -6,6 +6,7 @@
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use aimlabs_assets::Catalog;
+use aimlabs_assets::catalog::Held;
 use aimlabs_core::roster::Roster;
 use aimlabs_core::settings::{Settings, Stage};
 use aimlabs_core::sim::{Sim, Wall};
@@ -17,10 +18,10 @@ use rand::seq::IndexedRandom;
 use rand_pcg::Pcg32;
 
 /// Le nombre de lignes des écrans : ceux du commerce, puis ce qu'il en reste quand un programme de visée demande au jeu de
-/// réduire son image. Une image réduite n'est pas tout à fait celle d'un écran moins fin, mais un modèle s'y trompe autant sur
-/// l'une que sur l'autre.
+/// réduire son image, deux ou trois fois d'ordinaire. Une image réduite n'est pas tout à fait celle d'un écran moins fin, mais
+/// un modèle s'y trompe autant sur l'une que sur l'autre.
 const SCREENS: [f32; 2] = [720.0, 2160.0];
-const REDUCED: [f32; 2] = [180.0, 720.0];
+const REDUCED: [f32; 2] = [240.0, 1080.0];
 /// À quelles distances de l'œil on apprend à voir quelqu'un, en mètres.
 const NEAREST: f32 = 2.5;
 const FARTHEST: f32 = 110.0;
@@ -40,7 +41,8 @@ const DESERTED: u64 = 3;
 /// Ce que les scènes peuvent montrer.
 pub struct World {
     agents: Vec<String>,
-    weapons: Vec<String>,
+    /// Les armes qui se tiennent, et leurs gestes.
+    weapons: Vec<(String, Held)>,
     /// La hauteur des yeux du joueur.
     eyes: f32,
     /// Les murs de l'arène et, plus loin, la ligne où marche la cible : à combien de mètres du départ.
@@ -77,7 +79,7 @@ pub(crate) fn is_down(figure: &Figure) -> bool {
 impl World {
     pub fn new(catalog: &Catalog) -> Self {
         let agents: Vec<String> = catalog.agents.keys().cloned().collect();
-        let held = catalog.weapons.iter().filter(|(_, weapon)| weapon.held.is_some());
+        let held = catalog.weapons.iter().filter_map(|(weapon, known)| Some((weapon.clone(), known.held.clone()?)));
         // Leur forme ne compte pas : on ne tire sur personne.
         let shape = Roster::default().shape("");
         let roster =
@@ -89,7 +91,7 @@ impl World {
             ..standing(target.agent.clone(), target.position, target.yaw)
         };
         Self {
-            weapons: held.map(|(weapon, _)| weapon.clone()).collect(),
+            weapons: held.collect(),
             agents,
             eyes: arena.view().eye.y,
             walls: arena.walls().to_vec(),
@@ -98,8 +100,9 @@ impl World {
         }
     }
 
-    /// Tout ce que le jeu peut montrer sur un carré de `side` pixels, et de quoi ne pas s'y perdre : des gens de toutes les
-    /// tailles, entiers, cachés en partie ou coupés par le bord, sous toutes les lumières ; et souvent personne.
+    /// Tout ce que le jeu peut montrer sur un carré de `side` pixels pris n'importe où sur l'écran, et de quoi ne pas s'y
+    /// perdre : des gens de toutes les tailles, entiers, cachés en partie ou coupés par le bord, sous toutes les lumières, et
+    /// souvent personne ; les mains du joueur, qui n'en sont pas.
     pub fn lesson(&self, number: u64, side: u32) -> StudioScene {
         let dice = &mut Dice(Pcg32::new(number, LESSONS));
         let distance = dice.spread(NEAREST, FARTHEST);
@@ -115,8 +118,13 @@ impl World {
         for person in &mut set.people {
             dice.hurt(person);
         }
-        let [from, to] = if dice.chance(0.25) { REDUCED } else { SCREENS };
-        let focal = focal(dice.spread(from, to) as u32);
+        let [from, to] = if dice.chance(0.4) { REDUCED } else { SCREENS };
+        let lines = dice.spread(from, to) as u32;
+        let focal = focal(lines);
+        // Un programme de visée peut demander tout l'écran, et pas seulement les abords du réticule.
+        let center = if dice.chance(0.5) { Vec2::ZERO } else { dice.place_on_screen(lines, side) };
+        // Quelqu'un est près du milieu de l'image, ou bien, comme quand on joue, près du réticule, où qu'il soit.
+        let near = if dice.chance(0.5) { center } else { Vec2::ZERO };
         let subject = set.people.get(set.subject).filter(|_| dice.chance(0.9));
         let [yaw, pitch] = match subject {
             Some(person) => {
@@ -126,7 +134,7 @@ impl World {
                     9..14 => (dice.between(0.0, TALL), dice.disc((0.5 * focal / away).max(4.0))),
                     _ => (dice.between(0.0, TALL), dice.square(0.55 * side as f32)),
                 };
-                toward(set.eye, point_of(person, height), offset / focal)
+                toward(set.eye, point_of(person, height), (near + offset) / focal)
             }
             None => [dice.between(-PI, PI), dice.between(-0.6, 0.4)],
         };
@@ -135,7 +143,7 @@ impl World {
         let gestures =
             [Gesture::Idle, Gesture::Fire, Gesture::Reload, Gesture::Reload, Gesture::Equip, Gesture::Inspect];
         let gestures = if dice.chance(0.8) { &gestures[..] } else { &[] };
-        self.shoot(dice, set, focal, [yaw, pitch], gestures, look)
+        StudioScene { center, ..self.shoot(dice, set, focal, [yaw, pitch], gestures, look) }
     }
 
     /// Le jeu tel qu'on y joue sur un écran de `lines` lignes : une cible à une distance de `from` à `to` mètres, le réticule
@@ -155,15 +163,17 @@ impl World {
         self.shoot(dice, set, focal, view, &gestures, Look::default())
     }
 
-    /// Le même jeu, sans personne : le joueur regarde ailleurs, ou manie son arme.
+    /// Le même jeu, sans personne : le joueur regarde ailleurs, et manie une arme, chacune à son tour.
     pub fn deserted(&self, number: u64, lines: u32) -> StudioScene {
         let dice = &mut Dice(Pcg32::new(number, DESERTED));
         let distance = dice.spread(4.0, 40.0);
         let mut set = if dice.chance(0.5) { self.arena(dice, distance, 0.5) } else { self.range(dice, distance, 0.5) };
         set.people.clear();
         let view = [dice.between(-0.6, 0.6), dice.between(-0.2, 0.1)];
+        let scene = self.shoot(dice, set, focal(lines), view, &[], Look::default());
+        let weapon = &self.weapons[number as usize % self.weapons.len()];
         let gestures = [Gesture::Idle, Gesture::Fire, Gesture::Reload, Gesture::Equip, Gesture::Inspect];
-        self.shoot(dice, set, focal(lines), view, &gestures, Look::default())
+        StudioScene { hands: Some(self.hands(dice, scene.now, weapon, &gestures)), ..scene }
     }
 
     /// Une cible à découvert, à `distance` mètres du joueur. Avec un `stray` nul, il n'a pas bougé du départ et elle lui fait
@@ -266,15 +276,18 @@ impl World {
         gestures: &[Gesture],
         look: Look,
     ) -> StudioScene {
-        let now = f64::from(dice.between(5.0, 60.0));
-        let hands = (!gestures.is_empty()).then(|| Hands {
-            agent: dice.pick(&self.agents).clone(),
-            weapon: dice.pick(&self.weapons).clone(),
-            gesture: *dice.pick(gestures),
-            since: now - f64::from(dice.between(0.0, 3.0)),
-        });
+        let now = f64::from(dice.between(10.0, 60.0));
+        let weapon = dice.pick(&self.weapons);
+        let hands = (!gestures.is_empty()).then(|| self.hands(dice, now, weapon, gestures));
         let Set { eye, walls, people: figures, .. } = set;
-        StudioScene { now, eye, yaw, pitch, focal, figures, walls, hands, look }
+        StudioScene { now, eye, yaw, pitch, focal, center: Vec2::ZERO, figures, walls, hands, look }
+    }
+
+    /// Les bras d'un des personnages, à un instant quelconque d'un de ces gestes.
+    fn hands(&self, dice: &mut Dice, now: f64, (weapon, held): &(String, Held), gestures: &[Gesture]) -> Hands {
+        let gesture = *dice.pick(gestures);
+        let since = now - f64::from(dice.between(0.0, lasting(held, gesture)));
+        Hands { agent: dice.pick(&self.agents).clone(), weapon: weapon.clone(), gesture, since }
     }
 }
 
@@ -293,10 +306,26 @@ fn point_of(figure: &Figure, height: f32) -> Vec3 {
     figure.position - figure.sink * Vec3::Y + height * axis
 }
 
-/// La vue qui met ce point à `offset` du réticule, en tangentes : vers la gauche et vers le bas.
+/// La vue qui montre ce point à `offset` du réticule, en tangentes : à droite et en bas.
 fn toward(eye: Vec3, point: Vec3, offset: Vec2) -> [f32; 2] {
-    let (yaw, pitch) = angles_of(point - eye);
-    [yaw + offset.x.atan(), pitch + offset.y.atan()]
+    let (yaw, rise) = angles_of(point - eye);
+    let Vec2 { x: right, y: down } = offset;
+    // De côté, la même vue montre un point moins haut qu'en face.
+    let climb = rise.sin() * ((1.0 + offset.length_squared()) / (1.0 + down * down)).sqrt();
+    let pitch = down.atan() + climb.clamp(-1.0, 1.0).asin();
+    [yaw + right.atan2(down * pitch.sin() + pitch.cos()), pitch]
+}
+
+/// Combien de secondes dure un geste avec cette arme. Celui qu'elle n'a pas ne dure qu'un instant.
+fn lasting(held: &Held, gesture: Gesture) -> f32 {
+    let motion = match gesture {
+        Gesture::Idle => Some(&held.idle),
+        Gesture::Equip => Some(&held.equip),
+        Gesture::Fire => held.fire.first(),
+        Gesture::Reload => held.reload.as_ref(),
+        Gesture::Inspect => Some(&held.inspect),
+    };
+    motion.map_or(0.0, |motion| motion.seconds).max(0.1)
 }
 
 /// Les tirages au sort.
@@ -335,6 +364,14 @@ impl Dice {
 
     fn square(&mut self, half: f32) -> Vec2 {
         Vec2::new(self.between(-1.0, 1.0), self.between(-1.0, 1.0)) * half
+    }
+
+    /// Où mettre une image de `side` pixels dans le plus grand carré d'un écran de `lines` lignes : le milieu de l'une, en
+    /// pixels depuis celui de l'autre. Une fois sur deux en bas à droite, là où sont les mains.
+    fn place_on_screen(&mut self, lines: u32, side: u32) -> Vec2 {
+        let reach = lines.saturating_sub(side) as f32 / 2.0;
+        let first = if self.chance(0.5) { 0.0 } else { -1.0 };
+        Vec2::new(self.between(first, 1.0), self.between(first, 1.0)) * reach
     }
 
     /// Ce qui arrive à une cible sur laquelle on tire : elle rougit un instant, ou elle tombe.
@@ -413,11 +450,26 @@ mod tests {
         World::new(&Catalog::open(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/ka")).unwrap())
     }
 
-    /// Où est la tête de quelqu'un, en pixels depuis le réticule, vers la droite et vers le haut.
+    /// Où cette vue montre un point, en tangentes depuis le réticule, à droite et en bas.
+    fn shown(eye: Vec3, [yaw, pitch]: [f32; 2], point: Vec3) -> Vec2 {
+        let way = View { eye, yaw, pitch, vertical_fov: 0.0 }.rotation().inverse() * (point - eye);
+        if way.z < 0.0 { Vec2::new(way.x, -way.y) / -way.z } else { Vec2::INFINITY }
+    }
+
+    /// Où est la tête de quelqu'un, en pixels depuis le milieu de l'image.
     fn head(scene: &StudioScene, figure: &Figure) -> Vec2 {
-        let view = View { eye: scene.eye, yaw: scene.yaw, pitch: scene.pitch, vertical_fov: 0.0 };
-        let way = view.rotation().inverse() * (point_of(figure, HEAD) - scene.eye);
-        if way.z < 0.0 { way.truncate() / -way.z * scene.focal } else { Vec2::INFINITY }
+        shown(scene.eye, [scene.yaw, scene.pitch], point_of(figure, HEAD)) * scene.focal - scene.center
+    }
+
+    #[test]
+    fn a_view_shows_a_point_where_it_is_asked_to() {
+        let (eye, far) = (Vec3::new(1.0, 1.65, -2.0), 0.76);
+        for point in [Vec3::new(1.0, 1.9, -30.0), Vec3::new(5.0, 0.1, -4.0), Vec3::new(-3.0, 2.0, 9.0)] {
+            for offset in [(0.0, 0.0), (0.02, -0.01), (far, 0.0), (0.0, far), (far, far), (-far, far), (far, -far)] {
+                let found = shown(eye, toward(eye, point, offset.into()), point);
+                assert!(found.distance(offset.into()) < 1e-4, "{point} en {found} au lieu de {offset:?}");
+            }
+        }
     }
 
     #[test]
@@ -444,15 +496,22 @@ mod tests {
             lessons.iter().filter_map(|scene| scene.hands.as_ref()).map(|hands| hands.weapon.as_str()).collect();
         assert_eq!(weapons.len(), world.weapons.len());
 
+        // Les mains sont en bas à droite ; un long geste se voit jusqu'au bout.
+        let low_right = |scene: &StudioScene| scene.hands.is_some() && scene.center.min_element() > 32.0;
+        assert!(share(&low_right) > 0.1, "les mains entières");
+        let inspected = |hands: &&Hands| hands.weapon == "odin" && hands.gesture == Gesture::Inspect;
+        let latest = lessons.iter().filter_map(|scene| Some(scene.now - scene.hands.as_ref().filter(inspected)?.since));
+        assert!(latest.fold(0.0, f64::max) > 6.0, "l'Odin s'examine pendant sept secondes et demie");
+
         let in_sight = |scene: &StudioScene| {
             scene.figures.iter().any(|figure| head(scene, figure).abs().max_element() < SIDE as f32 / 2.0)
         };
-        assert!((0.1..0.4).contains(&share(&|scene| !in_sight(scene))), "sans tête à l'image");
+        assert!((0.2..0.5).contains(&share(&|scene| !in_sight(scene))), "sans tête à l'image");
         let aimed = |scene: &StudioScene| {
             let reach = |figure: &Figure| (0.36 * scene.focal / figure.position.distance(scene.eye)).max(5.0);
             scene.figures.iter().any(|figure| head(scene, figure).length() < reach(figure))
         };
-        assert!(share(&aimed) > 0.3, "le réticule sur une tête, ou tout près");
+        assert!(share(&aimed) > 0.25, "le milieu de l'image sur une tête, ou tout près");
         assert!(share(&|scene| scene.figures.len() > 1) > 0.2, "plusieurs personnes");
         assert!(share(&|scene| !scene.walls.is_empty()) > 0.4, "des murs");
         assert!(share(&|scene| scene.figures.iter().any(is_down)) > 0.02, "une cible abattue");
