@@ -185,7 +185,8 @@ pub struct Clip {
 
 /// De quoi une surface est faite. Les textures se répètent au-delà de leur bord.
 ///
-/// Les teintes et les lumières sont en RVB linéaire.
+/// Les teintes et les lumières sont en RVB linéaire. Les lumières sont celles du site, qui dessine en ACES à l'exposition
+/// 0,5 : 5 n'y est pas un blanc brûlé.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Material {

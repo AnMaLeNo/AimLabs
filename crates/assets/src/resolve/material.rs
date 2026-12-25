@@ -25,6 +25,9 @@ impl Palette {
         sheet: &MaterialSheet,
         shaders: &BTreeMap<String, Shader>,
     ) -> Result<Option<Material>, Reason> {
+        if let Some(color) = shaders.get(&sheet.name).and_then(flat_color) {
+            return Ok(Some(Material::Light { color }));
+        }
         let tint = sheet.color.map_or([1.0; 3], channels);
         Ok(Some(match sheet.kind.as_str() {
             "Disabled" => return Ok(None),
@@ -46,9 +49,6 @@ impl Palette {
             // Ce que les effets remplacent quand ils se voient : une pièce noire.
             "DisabledOnVFX" => {
                 Material::Solid { color: None, tint: [0.0; 3], normal: None, finish: self.finish(sheet)?, glow: None }
-            }
-            "CustomShader" if let Some(color) = shaders.get(&sheet.name).and_then(flat_color) => {
-                Material::Light { color }
             }
             kind => {
                 if !["PBR", "SimpleTexture", "GoldenGun"].contains(&kind) {
