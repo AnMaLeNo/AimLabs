@@ -77,7 +77,7 @@ impl<S: Send + Sync + 'static> Loader<S> {
             }
             self.awaited.insert(address(slot));
             if let Some(request) = lock(&self.shared.requests).iter_mut().find(|other| other.place == address(slot)) {
-                request.urgency = urgency;
+                request.urgency = request.urgency.min(urgency);
             }
             return None;
         }
@@ -184,6 +184,8 @@ mod tests {
         loader.begin_image();
         loader.fetch(&mut slots, "d", Urgency::InSight, load);
         loader.fetch(&mut slots, "arme", Urgency::InHand, load);
+        // Un autre « d », hors de vue, ne rend pas le premier moins pressé.
+        loader.fetch(&mut slots, "d", Urgency::Elsewhere, load);
         assert_eq!(loader.missing(&slots), 2, "les autres ne sont plus attendus");
         drop(gate);
         until(|| lock(&source.begun).len() == 5);
