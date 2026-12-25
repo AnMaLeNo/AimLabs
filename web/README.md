@@ -1,0 +1,46 @@
+# L'interface d'AimLabs
+
+React 19, TypeScript, Tailwind 4, sans bibliothèque de composants ni de graphiques. Le labo (`crates/lab`) la sert sur
+`http://127.0.0.1:4646` ; sur macOS et Windows, le jeu l'affiche aussi dans sa fenêtre.
+
+```sh
+npm install
+npm run dev         # avec un faux labo : ni jeu ni Rust à lancer
+npm run typecheck
+npm test
+npm run build       # dans dist/, ce que le labo embarque
+npm run captures    # une image de chaque page, à trois tailles, dans tous ses états
+```
+
+`AIMLABS_LAB=http://127.0.0.1:4646 npm run dev` parle au vrai labo.
+
+## Où est quoi
+
+| | |
+|---|---|
+| `src/api/types.ts` | produit depuis Rust, ne se modifie pas à la main |
+| `src/api/live.ts` | le direct : connexion, reprise, réglages demandés au jeu |
+| `src/domain/` | ce qui se calcule sans écran : géométrie du plan, épreuves, classement, touches |
+| `src/charts/` | la fiche, les courbes ; `src/ui/` les commandes |
+| `src/features/` | une page par dossier |
+| `dev/` | le faux labo ; il ne part pas dans la version construite |
+
+## Ce qui tient le reste
+
+**Le direct ne redessine que ce qui change.** Dix messages arrivent par seconde. `Live` garde les mêmes objets d'un
+message à l'autre quand leur contenu n'a pas bougé ; un composant lit une petite partie de l'état avec `useLive` et ne
+se redessine que si elle change. Cachée (dans la fenêtre du jeu, pendant qu'on joue), la page ferme ses connexions.
+
+**Un réglage répond tout de suite.** `useSection` montre la valeur demandée sans attendre, n'envoie que la dernière
+quand elles se suivent, et revient à celle du jeu, avec la raison, s'il la refuse.
+
+**Les couleurs sont celles du jeu et ont un sens** (`src/styles.css`) : le ciel pour naviguer et choisir, le jaune des
+balles pour agir et tirer, le vert du réticule pour « sur la cible » et rien d'autre, le rouge pour ce qui tue ou échoue.
+
+**Un dessin compte en pixels de base** (`src/ui/Drawing.tsx`) : il est écrit pour un texte de 14 et grandit avec la page.
+
+## Le faux labo
+
+`curl -X POST localhost:5173/api/faux/<situation>` le met dans un état : `vivant`, `vide`, `a-l-arret`, `compile`,
+`en-panne`, `epreuve`, `sans-jeu`, `refus`, `entrainement`, `verite`, `coupe`, `code`. Comme avec le vrai, ouvrir
+`/?embedded` fait croire à la page qu'elle est dans la fenêtre du jeu, jusqu'à la fermeture du navigateur.
