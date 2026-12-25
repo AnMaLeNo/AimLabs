@@ -9,8 +9,8 @@ use glam::Vec3;
 use super::runner::{Program, Tally};
 use super::trial::{Look, Observation, Route, Struck, Trial};
 use super::{
-    AimHeight, AxisCrossing, BenchResult, Case, Headline, HeadlineUnit, SituationTrial, SituationsConfig,
-    SituationsResult, Variant,
+    AimHeight, AxisCrossing, BenchResult, Case, Headline, HeadlineUnit, ShotTimes, SituationTrial, SituationsConfig,
+    SituationsResult, TimeOrigin, Variant,
 };
 use crate::arena::Arena;
 use crate::chance::Chance;
@@ -70,11 +70,13 @@ struct Planned {
 impl Situations {
     pub fn new(config: &SituationsConfig, shape: &Shape) -> Self {
         let mut chance = Chance::new(u64::from(config.seed));
+        let chest = shape.aim_point(AimHeight::Chest).y;
+        let torso = Torso { chest, half_width: shape.core_half_width(chest) };
         let ahead = config
             .cases
             .iter()
             .flat_map(|case| (0..config.trials).map(move |number| (*case, number)))
-            .map(|(case, number)| plan(case, number, shape, &mut chance))
+            .map(|(case, number)| draw(case, number, torso, &mut chance))
             .collect();
         Self { ahead, done: Vec::new() }
     }
@@ -100,6 +102,7 @@ impl Program for Situations {
             on_to_hit_ms: until_hit(seen.reached_at()),
             shots: seen.shots.len() as u32,
             missed: count(Struck::Nobody),
+            missed_ms: missed(seen),
             wrong_target: count(Struck::SomeoneElse),
             crossing: seen.axis.filter(|_| crosses).map(|(at, speed)| AxisCrossing {
                 speed: speed as f32,
@@ -114,12 +117,11 @@ impl Program for Situations {
     }
 
     fn tally(&self) -> Tally {
-        Tally {
-            done: self.done.len() as u32,
-            succeeded: self.done.iter().filter(|trial| trial.success).count() as u32,
-            total: (self.done.len() + self.ahead.len()) as u32,
-            remaining: self.ahead.iter().map(|planned| planned.trial.seconds()).sum(),
-        }
+        Tally { done: self.done.len() as u32, succeeded: self.done.iter().filter(|trial| trial.success).count() as u32 }
+    }
+
+    fn remaining(&self, rearming: f64) -> f64 {
+        self.ahead.iter().map(|planned| planned.trial.seconds(rearming)).sum()
     }
 
     fn result(&self) -> (BenchResult, Headline) {
@@ -130,20 +132,37 @@ impl Program for Situations {
     }
 }
 
+/// L'instant des balles qui n'ont touché personne, compté comme les autres délais de l'essai.
+fn missed(seen: &Observation) -> ShotTimes {
+    let (since, zero) = match (seen.reached_at(), seen.seen_at) {
+        (Some(reached_at), _) => (TimeOrigin::OnTarget, reached_at),
+        (None, Some(seen_at)) => (TimeOrigin::Seen, seen_at),
+        (None, None) => (TimeOrigin::Signal, seen.signal),
+    };
+    let lost = seen.shots.iter().filter(|shot| shot.hit == Struck::Nobody);
+    ShotTimes { since, at: lost.map(|shot| ((shot.at - zero) * 1e3) as f32).collect() }
+}
+
+/// Le torse de la cible : la hauteur de sa poitrine, et sa demi-largeur là, en mètres.
+#[derive(Debug, Clone, Copy)]
+struct Torso {
+    chest: f32,
+    half_width: f32,
+}
+
 /// Tire au sort un essai de cette situation.
-fn plan(case: Case, number: u32, shape: &Shape, chance: &mut Chance) -> Planned {
+fn draw(case: Case, number: u32, torso: Torso, chance: &mut Chance) -> Planned {
     let arena = Arena { distance: if matches!(case, Case::PeekFar | Case::FlickFar) { FAR } else { NEAR } };
-    let chest = shape.aim_point(AimHeight::Chest).y;
     let trial =
         Trial { arena: Some(arena), rest: BETWEEN, ..Trial::new(BenchStep::Situation { case, trial: number + 1 }) };
-    let mut ground = Ground { arena, chest, chance };
+    let mut ground = Ground { arena, chest: torso.chest, chance };
     let (variant, trial) = match case {
         Case::FlickSide | Case::FlickFar => ground.aside(trial),
         Case::PeekHeld | Case::PeekFar | Case::PeekOtherFar | Case::PeekOtherNear => ground.out_of_a_wall(case, trial),
         Case::CrossHeld => ground.across_a_gap(trial),
         Case::Sweep | Case::SweepRamp | Case::FlickThrough => ground.swept(Swing::of(case, number as usize), trial),
     };
-    let half_width = shape.core_half_width(chest) / -ground.open();
+    let half_width = torso.half_width / -ground.open();
     Planned { case, variant, trial, half_width: f64::from(half_width.atan().to_degrees()) }
 }
 

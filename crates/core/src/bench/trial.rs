@@ -79,11 +79,17 @@ impl Trial {
         }
     }
 
-    /// Durée prévue, en secondes.
-    pub fn seconds(&self) -> f64 {
-        self.wait + self.watch + self.rest
+    /// Durée prévue, en secondes, avec une arme qui se réarme en tant de secondes : l'essai suivant attend qu'elle le soit.
+    pub fn seconds(&self, rearming: f64) -> f64 {
+        let hit = self.perfect_shot.unwrap_or(LIKELY_HIT);
+        let watch = if self.until_hit { self.watch.min(hit) } else { self.watch };
+        self.wait + (watch + self.rest).max(hit + rearming)
     }
 }
+
+/// Secondes au bout desquelles une cible qui apparaît est touchée, quand on ne sait pas qui joue : un programme en met une
+/// fraction, une personne un peu plus.
+const LIKELY_HIT: f64 = 0.6;
 
 /// Ce qu'on a vu d'un essai. Les instants sont ceux de l'horloge du jeu.
 #[derive(Debug, Clone, PartialEq, Default)]

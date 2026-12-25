@@ -156,10 +156,38 @@ pub struct SituationTrial {
     pub shots: u32,
     /// Balles qui n'ont touché personne.
     pub missed: u32,
+    /// L'instant de chaque balle qui n'a touché personne.
+    pub missed_ms: ShotTimes,
     /// Balles qui ont touché quelqu'un d'autre.
     pub wrong_target: u32,
     /// Quand le réticule traverse la cible : son passage sur l'axe du corps.
     pub crossing: Option<AxisCrossing>,
+}
+
+/// Des balles dans le temps d'un essai.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export_to = "types.ts")]
+pub struct ShotTimes {
+    /// L'instant zéro de cet essai : l'arrivée du réticule sur la cible (`onTarget`) ; s'il n'y est jamais arrivé, le moment
+    /// où elle est devenue visible (`seen`) ; si elle ne l'a jamais été, le signal (`signal`).
+    pub since: TimeOrigin,
+    /// Millisecondes écoulées depuis cet instant, une valeur par balle, dans l'ordre. Négative : la balle est partie avant.
+    pub at: Vec<f32>,
+}
+
+/// L'instant à partir duquel on compte.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export_to = "types.ts")]
+pub enum TimeOrigin {
+    /// Le réticule arrive sur la cible, ou y était déjà au signal. C'est l'origine de `on_to_hit_ms`.
+    OnTarget,
+    /// La cible devient visible. C'est l'origine de `seen_to_hit_ms`.
+    Seen,
+    /// L'essai commence pour de bon : la cible sort ou apparaît, ou la main part. Seul un programme qui tourne la vue peut
+    /// ne jamais voir la cible.
+    Signal,
 }
 
 /// Ce qui change d'un essai à l'autre dans une même situation.

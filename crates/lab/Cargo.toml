@@ -8,11 +8,32 @@ publish.workspace = true
 
 [dependencies]
 aimlabs-core.workspace = true
+anstream = { version = "1", default-features = false }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio", "ws"] }
+getrandom = "0.4"
+if-addrs = "0.16"
+jpeg-encoder = { version = "0.7", features = ["simd"] }
+rust-embed = { version = "8.14", features = ["mime-guess"] }
 serde.workspace = true
+serde_json.workspace = true
+subtle = "2.6"
+thiserror.workspace = true
+tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
+toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
+tracing = { version = "0.1", default-features = false, features = ["std"] }
 ts-rs.workspace = true
 
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["process"] }
+
+[target.'cfg(windows)'.dependencies]
+process-wrap = { version = "11", default-features = false, features = ["creation-flags", "job-object", "kill-on-drop", "tokio1"] }
+windows-sys = { version = "0.61", features = ["Win32_System_Console", "Win32_System_Threading"] }
+
 [dev-dependencies]
+socket2 = "0.6"
 tempfile = "3"
+tungstenite = "0.29"
 
 [lints]
 workspace = true

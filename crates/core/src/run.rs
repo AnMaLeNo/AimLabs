@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::bench::{BenchConfig, BenchResult, Headline};
-use crate::params::ParamValue;
+use crate::params::{ParamSpec, ParamValue};
 use crate::settings::Rules;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -35,7 +35,15 @@ pub enum RunPlayer {
     /// Une personne, à la souris.
     Human,
     #[serde(rename_all = "camelCase")]
-    Bot { name: String, version: String, params: BTreeMap<String, ParamValue>, remote: bool },
+    Bot {
+        name: String,
+        version: String,
+        /// Les paramètres qu'il déclarait : leur nom et leur explication se lisent encore quand il a changé, ou disparu.
+        params: Vec<ParamSpec>,
+        /// La valeur de chacun pendant l'épreuve, par `id`.
+        values: BTreeMap<String, ParamValue>,
+        remote: bool,
+    },
     /// Le jeu lui-même, qui connaît la vérité : le plafond de l'épreuve.
     Oracle,
 }
@@ -51,6 +59,11 @@ pub struct RunConditions {
     pub gpu: String,
     /// Images par seconde du jeu pendant l'épreuve.
     pub fps: f32,
+    /// Largeur et hauteur, en pixels, du rectangle d'écran que le programme regardait. Rien quand ce n'est pas un
+    /// programme qui passait l'épreuve.
+    pub region: Option<[u32; 2]>,
+    /// Largeur et hauteur, en pixels, de l'image qu'il en recevait. Rien dans les mêmes cas.
+    pub image: Option<[u32; 2]>,
     pub latency: Option<Latency>,
 }
 
@@ -80,11 +93,33 @@ pub struct RunSummary {
     #[ts(type = "number")]
     pub started_at: u64,
     pub seconds: f32,
-    pub player: RunPlayer,
+    pub player: PlayerSummary,
     pub rules: Rules,
     pub bench: BenchConfig,
     pub headline: Headline,
     pub interrupted: bool,
+}
+
+/// Qui a passé l'épreuve, en une ligne : ses paramètres sont dans le résultat entier.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export_to = "types.ts")]
+pub enum PlayerSummary {
+    Human,
+    Bot { name: String, version: String, remote: bool },
+    Oracle,
+}
+
+impl From<&RunPlayer> for PlayerSummary {
+    fn from(player: &RunPlayer) -> Self {
+        match player {
+            RunPlayer::Human => Self::Human,
+            RunPlayer::Bot { name, version, remote, .. } => {
+                Self::Bot { name: name.clone(), version: version.clone(), remote: *remote }
+            }
+            RunPlayer::Oracle => Self::Oracle,
+        }
+    }
 }
 
 impl From<&Run> for RunSummary {
@@ -93,7 +128,7 @@ impl From<&Run> for RunSummary {
             id: run.id.clone(),
             started_at: run.started_at,
             seconds: run.seconds,
-            player: run.player.clone(),
+            player: PlayerSummary::from(&run.player),
             rules: run.conditions.rules,
             bench: run.bench.clone(),
             headline: run.headline,
