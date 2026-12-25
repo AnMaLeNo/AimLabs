@@ -3,8 +3,7 @@ name = "aimlabs-training"
 description = "Entraîne le détecteur du jeu, sur des images que le jeu dessine lui-même."
 version.workspace = true
 edition.workspace = true
-# Celle du détecteur, donc de Burn.
-rust-version = "1.95"
+rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]

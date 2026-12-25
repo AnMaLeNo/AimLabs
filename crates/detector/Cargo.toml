@@ -3,8 +3,7 @@ name = "aimlabs-detector"
 description = "Le réseau de neurones qui trouve les personnages dans l'image d'un programme de visée : exécution, entraînement, évaluation."
 version.workspace = true
 edition.workspace = true
-# Celle de Burn.
-rust-version = "1.95"
+rust-version.workspace = true
 publish.workspace = true
 
 [features]
