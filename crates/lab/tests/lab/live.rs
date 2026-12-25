@@ -193,12 +193,13 @@ fn a_session_is_announced_when_it_is_saved_and_when_its_mark_changes() {
     let judged = page.sessions[1].clone();
     assert_eq!((&judged.id, judged.in_reference, judged.score.is_some()), (&long.id, true, true));
 
-    // Sans référence, elle redevient ce qu'elle était ; une autre page a reçu les mêmes annonces.
+    // Sans référence, elle redevient ce qu'elle était. Une autre page l'apprend aussi : si elle est lente, sans l'étape du
+    // milieu.
     choose(vec![]);
     page.until("son ancienne note est annoncée", |page| page.sessions.len() == 3);
     assert_eq!(page.sessions[2], long);
-    other.until("les mêmes annonces", |page| page.sessions.len() == 3);
-    assert_eq!(other.sessions, page.sessions);
+    other.until("les mêmes annonces", |page| page.sessions.last() == Some(&long));
+    assert_eq!(other.sessions[0], short);
 
     // Relire la liste n'annonce rien, et une partie supprimée ne s'annonce pas non plus.
     list();

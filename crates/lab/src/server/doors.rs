@@ -45,18 +45,13 @@ pub struct Door {
 
 /// La porte de cette machine. Si le port demandé est pris, elle en a un autre.
 pub fn open_local(lab: &Arc<Shared>, port: u16) -> io::Result<Door> {
-    Door::open(lab, Reach::Local, Ipv4Addr::LOCALHOST.into(), port, Arc::new(Semaphore::new(SEATS)))
+    let place = Ipv4Addr::LOCALHOST.into();
+    let listener = listen(place, port).or_else(|error| elsewhere(place, error))?;
+    Door::open(lab, Reach::Local, listener, Arc::new(Semaphore::new(SEATS)))
 }
 
 impl Door {
-    fn open(lab: &Arc<Shared>, reach: Reach, address: IpAddr, port: u16, seats: Arc<Semaphore>) -> io::Result<Self> {
-        let listener = match listen(SocketAddr::new(address, port)) {
-            // Pris par un autre programme, ou réservé par Windows.
-            Err(error) if matches!(error.kind(), io::ErrorKind::AddrInUse | io::ErrorKind::PermissionDenied) => {
-                listen(SocketAddr::new(address, 0))
-            }
-            listener => listener,
-        }?;
+    fn open(lab: &Arc<Shared>, reach: Reach, listener: TcpListener, seats: Arc<Semaphore>) -> io::Result<Self> {
         let port = listener.local_addr()?.port();
         let (holder, leash) = Leash::new();
         let server = tokio::spawn(serve(listener, routes::router(lab.clone(), reach), leash, seats));
@@ -70,7 +65,7 @@ impl Door {
     }
 }
 
-fn listen(address: SocketAddr) -> io::Result<TcpListener> {
+fn listen(address: IpAddr, port: u16) -> io::Result<TcpListener> {
     let socket = TcpSocket::new_v4()?;
     // Sous Unix, pour reprendre un port que des connexions finies occupent encore. Sous Windows, cette option laisserait
     // deux programmes écouter au même endroit.
@@ -78,8 +73,28 @@ fn listen(address: SocketAddr) -> io::Result<TcpListener> {
     socket.set_reuseaddr(true)?;
     // Les connexions acceptées en héritent.
     socket.set_send_buffer_size(SEND_BUFFER)?;
-    socket.bind(address)?;
+    socket.bind(SocketAddr::new(address, port))?;
     socket.listen(128)
+}
+
+/// Un autre port, si celui qu'on voulait est pris par un autre programme, ou réservé par Windows.
+fn elsewhere(address: IpAddr, error: io::Error) -> io::Result<TcpListener> {
+    match error.kind() {
+        io::ErrorKind::AddrInUse | io::ErrorKind::PermissionDenied => listen(address, 0),
+        _ => Err(error),
+    }
+}
+
+/// Reprend un port qu'on vient peut-être de quitter : un bot en train d'être lancé peut en garder une copie, le temps d'un
+/// instant.
+async fn listen_again(address: IpAddr, port: u16) -> io::Result<TcpListener> {
+    for _ in 0..10 {
+        match listen(address, port) {
+            Err(error) if error.kind() == io::ErrorKind::AddrInUse => sleep(Duration::from_millis(50)).await,
+            listener => return listener.or_else(|error| elsewhere(address, error)),
+        }
+    }
+    listen(address, 0)
 }
 
 /// Reçoit ceux qui se présentent à une porte, jusqu'à ce qu'on lâche sa laisse.
@@ -182,7 +197,9 @@ async fn keep_open(lab: &Arc<Shared>, port: u16, code: &Code) {
         doors.retain(|address, _| addresses.contains(address));
         for address in &addresses {
             if !doors.contains_key(address) {
-                match Door::open(lab, Reach::Network(code.clone()), *address, port, seats.clone()) {
+                let listener = listen_again(*address, port).await;
+                let reach = Reach::Network(code.clone());
+                match listener.and_then(|listener| Door::open(lab, reach, listener, seats.clone())) {
                     Ok(door) => _ = doors.insert(*address, door),
                     // Une adresse à peine disparue, sans doute : on réessaiera.
                     Err(error) => tracing::debug!("pas d'écoute sur {address} : {error}"),
