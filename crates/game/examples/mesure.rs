@@ -6,6 +6,9 @@
 //!
 //! `--echo` connecte un programme qui répond à chaque image sans réfléchir : ce qui reste est le jeu et le pont. Sans
 //! `--offscreen`, le jeu s'ouvre dans sa fenêtre. Sans `--seconds`, il tourne jusqu'à ce qu'on le quitte.
+//!
+//! `--trial crossing|seen|situations|aim` passe une épreuve puis quitte ; `--oracle` la fait passer par le jeu. Un programme
+//! lancé à part s'y connecte ; `--fire Débutant` lui permet de tirer.
 
 use std::error::Error;
 use std::ops::ControlFlow;
@@ -15,7 +18,10 @@ use std::thread;
 
 use aimlabs_assets::Catalog as Models;
 use aimlabs_bridge::{Bot, Vision};
-use aimlabs_core::bench::{AimConfig, BenchConfig, CrossingConfig, CrossingSpeeds, CrossingSuccess, SituationsConfig};
+use aimlabs_core::bench::{
+    AimConfig, AimHeight, BenchConfig, CrossingConfig, CrossingSpeeds, CrossingSuccess, SituationsConfig,
+};
+use aimlabs_core::params::ParamValue;
 use aimlabs_core::settings::Stage;
 use aimlabs_game::{FrameTimes, GameOptions, Surface, Trial, run};
 use aimlabs_lab::{Catalog, DEFAULT_PORT, Lab, LabOptions};
@@ -63,6 +69,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     settings.display.fullscreen |= arguments.has("--fullscreen");
     settings.display.vsync |= arguments.has("--vsync");
     settings.network.remote_bots |= arguments.has("--remote-bots");
+    if let Some(bot) = arguments.get("--fire") {
+        let params = settings.bot_params.entry(bot.to_owned()).or_default();
+        params.insert("fire".into(), ParamValue::Toggle(true));
+    }
     let bench = arguments.get("--trial").map(|name| match name {
         "aim" => BenchConfig::Aim(AimConfig::default()),
         "situations" => BenchConfig::Situations(SituationsConfig { trials: 1, ..SituationsConfig::default() }),
@@ -73,8 +83,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             ..CrossingConfig::default()
         }),
         _ => BenchConfig::Crossing(CrossingConfig {
-            speeds: CrossingSpeeds::Limit { passes: 8, slowest: 0.5, fastest: 100.0 },
+            speeds: CrossingSpeeds::Limit { passes: 12, slowest: 0.5, fastest: 100.0 },
             distances: vec![5.0, 10.0],
+            heights: vec![if arguments.has("--head") { AimHeight::Head } else { AimHeight::Chest }],
             ..CrossingConfig::default()
         }),
     });
