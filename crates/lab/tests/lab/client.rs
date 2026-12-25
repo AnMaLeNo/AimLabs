@@ -214,6 +214,8 @@ impl Socket {
                 Ok(message) => return Some(message),
                 Err(tungstenite::Error::Io(error)) => match error.kind() {
                     ErrorKind::WouldBlock | ErrorKind::TimedOut => return None,
+                    // Linux interrompt une lecture minutée quand le processus est mis en pause puis relancé.
+                    ErrorKind::Interrupted => {}
                     // Fermée avec une réponse à un « ping » encore en route : l'au revoir a pu se perdre.
                     ErrorKind::ConnectionReset | ErrorKind::BrokenPipe => return Some(Message::Close(None)),
                     _ => panic!("{error}"),
