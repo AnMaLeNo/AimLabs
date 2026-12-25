@@ -34,6 +34,7 @@ export function ComparePage() {
   if (failure || ids.length < 2)
     return (
       <div className="p-6 max-sm:p-4">
+        <h1 className="sr-only">Comparer des résultats</h1>
         <Empty title={failure ? "Un de ces résultats ne s’ouvre pas" : "Rien à comparer"} action={<Link className={buttonClass()} to="/resultats?vue=date">Choisir des résultats</Link>}>
           <p>{failure ? failure.message : "Coche deux à quatre résultats dans la liste par date, puis « Comparer »."}</p>
         </Empty>

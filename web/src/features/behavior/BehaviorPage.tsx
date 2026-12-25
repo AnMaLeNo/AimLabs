@@ -22,6 +22,7 @@ export function BehaviorPage() {
   if (error)
     return (
       <div className="p-6 max-sm:p-4">
+        <h1 className="sr-only">Comportement</h1>
         <Empty title="Les parties ne se lisent pas">
           <p>{error.message}</p>
         </Empty>
@@ -56,6 +57,7 @@ function Recording() {
 function NoSessions() {
   return (
     <div className="max-w-[36rem] space-y-6 p-6 max-sm:p-4">
+      <h1 className="sr-only">Comportement</h1>
       <Empty title="Aucune partie enregistrée">
         <p>Une partie enregistrée dit si l’on a joué comme une personne ou comme un programme : la vitesse des réactions, le rythme des clics, la façon d’arriver sur la cible.</p>
         <p>Joue quelques minutes dans l’arène, sans bot, pour faire une première référence ; puis avec ton bot, pour comparer.</p>
@@ -95,7 +97,7 @@ function Sessions({ sessions, shown, chosen: open }: { sessions: readonly Sessio
         {sessions.map(({ id, startedAt, seconds, stage, weapon, bot, score, inReference: chosen }) => (
           <li key={id} className={cx("grid grid-cols-[minmax(0,1fr)_auto] items-center border-b border-line", id === shown ? (open ? "bg-sky" : "md:bg-sky") : "hover:bg-press")}>
             <Link to={`/comportement/${id}`} aria-current={id === shown ? "true" : undefined} className="grid min-w-0 grid-cols-[2.9rem_minmax(0,1fr)] items-center gap-3 py-2 pl-4 focus-visible:outline-offset-[-2px]">
-              <span className="figure text-right text-xl">{score === null ? <span className="text-ink-3">–</span> : fixed(score, 0)}</span>
+              <span className="figure text-right text-xl">{score === null ? <span className={id === shown ? "text-sky-ink" : "text-ink-3"}>–</span> : fixed(score, 0)}</span>
               <span className="min-w-0">
                 <span className="block truncate font-[560]">{sessionPlayer({ bot })}</span>
                 <span className={cx("block truncate text-xs", id === shown ? "text-sky-ink" : "text-ink-2")}>

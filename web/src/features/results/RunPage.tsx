@@ -20,6 +20,7 @@ export function RunPage() {
   if (error)
     return (
       <div className="p-6 max-sm:p-4">
+        <h1 className="sr-only">Résultat</h1>
         <Empty title="Ce résultat ne s’ouvre pas" action={<Link className={buttonClass()} to="/resultats">Tous les résultats</Link>}>
           <p>{error.message}</p>
         </Empty>
