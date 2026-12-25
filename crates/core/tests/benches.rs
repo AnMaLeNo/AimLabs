@@ -182,11 +182,10 @@ fn a_bot_that_plans_its_shot_has_no_latency() {
         // Chaque image affine le plan : le dernier remplace les autres.
         vec![(0.010, BotCommand::FireAt { frame: report.frame, after_us: (crossing_in * 1e6) as u32 })]
     });
-    let value = outcome.headline.value;
-    // Au plus vite, la cible ne se montre que sur trois ou quatre images avant le réticule.
-    assert!(value > 40.0, "{value} m/s");
+    // À 100 m/s, la cible ne se montre que sur trois ou quatre images avant le réticule : le plan n'est pas toujours prêt.
+    assert!(outcome.headline.value > 80.0, "{:?}", outcome.headline);
     let hits = passes(&outcome).iter().flat_map(|pass| &pass.shots).filter(|shot| shot.hit == Some(Zone::Body));
-    assert!(hits.clone().count() > 10 && hits.clone().all(|shot| shot.at.abs() < 0.17), "{:?}", passes(&outcome));
+    assert!(hits.clone().count() >= 8 && hits.clone().all(|shot| shot.at.abs() < 0.17), "{:?}", passes(&outcome));
 }
 
 /// Un signalement arrive quand la cible est déjà passée : c'est l'image citée qui compte, pas l'heure d'arrivée.

@@ -4,6 +4,11 @@
 //! petite part des passages rate par accident, à toute vitesse. On garde la vraisemblance de chaque courbe possible (sa
 //! limite, sa raideur, sa part d'accidents) ; chaque passage l'affine, et le suivant se joue à la vitesse dont on attend le
 //! plus. Un passage raté par malchance pèse donc ce qu'il vaut, au lieu de couper la recherche en deux.
+//!
+//! Il y a un piège : entre le bras et le torse d'un personnage, il y a du vide. Un programme qui tire toujours avec le
+//! même retard peut y envoyer sa balle à 5 m/s, et toucher le torse à 20. Une recherche qui rate d'abord à 5 ne
+//! remonterait jamais. On commence donc par le plus rapide, en descendant par grands pas jusqu'à la première réussite :
+//! mesuré sur les vraies formes, cela supprime ces erreurs sans rien coûter à la précision.
 
 use std::sync::Arc;
 
@@ -20,6 +25,9 @@ const PER_LIMIT: usize = WIDTHS.len() * ACCIDENTS.len();
 const MARGIN: f64 = 1.0;
 /// Vitesses entre lesquelles on choisit celle du passage suivant.
 const SPEEDS: usize = 49;
+/// Les grands pas du début (en logarithme) : 1,7 fois moins vite à chaque fois. Le torse finit trois fois plus loin que le
+/// vide qui le précède : deux pas au moins tombent donc sur lui.
+const STRIDE: f64 = 0.55;
 
 /// Ce qui ne dépend que des bornes : les courbes, et leur réussite à chaque vitesse.
 #[derive(Debug)]
@@ -39,6 +47,8 @@ pub(super) struct LimitSearch {
     /// Vraisemblance de chaque courbe ; leur somme vaut 1.
     belief: Vec<f64>,
     speed: usize,
+    /// Les grands pas qui restent à essayer, le plus rapide à la fin. Vide dès qu'un passage a réussi.
+    strides: Vec<usize>,
 }
 
 impl Curves {
@@ -86,15 +96,19 @@ impl Curves {
 
 impl LimitSearch {
     pub fn new(slowest: f32, fastest: f32) -> Self {
-        let curves = Arc::new(Curves::new(slowest, fastest));
-        let mut search = Self { belief: curves.prior.clone(), curves, speed: 0 };
-        search.choose();
-        search
+        Self::on(Arc::new(Curves::new(slowest, fastest)))
     }
 
     /// La même recherche, à reprendre de zéro.
     pub fn afresh(&self) -> Self {
-        let mut search = Self { belief: self.curves.prior.clone(), ..self.clone() };
+        Self::on(self.curves.clone())
+    }
+
+    fn on(curves: Arc<Curves>) -> Self {
+        let count = ((curves.fastest / curves.slowest).ln() / STRIDE).ceil();
+        let stride = |index: usize| ((index as f64 + 0.5) / count * (SPEEDS - 1) as f64).round() as usize;
+        let strides = (0..count as usize).map(stride).collect();
+        let mut search = Self { belief: curves.prior.clone(), curves, speed: 0, strides };
         search.choose();
         search
     }
@@ -111,6 +125,9 @@ impl LimitSearch {
         }
         let total: f64 = self.belief.iter().sum();
         self.belief.iter_mut().for_each(|belief| *belief /= total);
+        if success {
+            self.strides.clear();
+        }
         self.choose();
     }
 
@@ -141,6 +158,10 @@ impl LimitSearch {
     /// La vitesse après laquelle on s'attend à connaître la limite au plus près : celle dont la réponse, oui ou non,
     /// déplacera le plus ce qu'on en croit (la variance attendue après le passage est alors la plus petite).
     fn choose(&mut self) {
+        if let Some(stride) = self.strides.pop() {
+            self.speed = stride;
+            return;
+        }
         let mean: f64 = self.belief.iter().zip(&self.curves.halfway).map(|(belief, limit)| belief * limit).sum();
         let gain = |speed: usize| {
             let (mut chance, mut moment) = (0.0, 0.0);
@@ -214,17 +235,29 @@ mod tests {
         assert!(median < 0.10 && high < 0.30, "erreur médiane de {median}, neuvième décile {high}");
     }
 
-    /// Un seul raté par malchance, au premier passage, ne doit pas gâcher la mesure.
+    /// Un raté par malchance ne doit pas gâcher la mesure, où qu'il tombe.
     #[test]
     fn one_unlucky_pass_does_not_spoil_the_search() {
-        let mut search = LimitSearch::new(0.5, 100.0);
-        search.learn(false);
-        for _ in 0..23 {
-            let success = search.speed() < 40.0;
-            search.learn(success);
+        for unlucky in 0..12 {
+            let mut search = LimitSearch::new(0.5, 100.0);
+            for pass in 0..24 {
+                let success = search.speed() < 40.0 && pass != unlucky;
+                search.learn(success);
+            }
+            let estimate = search.estimate();
+            assert!((34.0..45.0).contains(&estimate.value), "raté au passage {unlucky} : {estimate:?}");
         }
-        let estimate = search.estimate();
-        assert!((36.0..44.0).contains(&estimate.value), "{estimate:?}");
+    }
+
+    /// Il touche le bras à moins de 4 m/s, passe entre le bras et le torse jusqu'à 9, et touche le torse jusqu'à 30.
+    #[test]
+    fn a_gap_in_the_body_does_not_trap_the_search() {
+        let mut search = LimitSearch::new(0.5, 100.0);
+        for _ in 0..24 {
+            let speed = search.speed();
+            search.learn(speed < 4.0 || (9.0..30.0).contains(&speed));
+        }
+        assert!((27.0..33.0).contains(&search.estimate().value), "{:?}", search.estimate());
     }
 
     #[test]
