@@ -115,16 +115,6 @@ impl Scene {
         self.stage.retry();
     }
 
-    /// Combien de modèles de la dernière image se chargent encore. À remplacer par [`Scene::readiness`].
-    pub fn loading(&self) -> usize {
-        if let Readiness::Loading(count) = self.readiness() { count } else { 0 }
-    }
-
-    /// Ce qui n'a pas pu être chargé depuis le dernier appel. À remplacer par [`Scene::readiness`].
-    pub fn take_troubles(&self) -> Vec<String> {
-        self.stage.take_troubles()
-    }
-
     /// La forme du personnage `figure` de cette image, dans la pose où elle le dessine : ce qu'une balle doit y rencontrer.
     /// `neutral` est sa forme en pose neutre. Rien si son modèle n'est pas encore là.
     ///

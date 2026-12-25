@@ -58,10 +58,6 @@ impl Stage {
         self.cast.library.retry();
     }
 
-    pub fn take_troubles(&self) -> Vec<String> {
-        self.cast.library.take_troubles()
-    }
-
     /// Une image de `size` pixels, avec toute la carte des ombres pour elle.
     pub fn frame(&mut self, picture: &Picture, size: [u32; 2], shadow_map: [u32; 2]) -> Frame {
         let half_height = (picture.view.vertical_fov / 2.0).tan();
