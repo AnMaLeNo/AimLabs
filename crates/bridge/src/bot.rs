@@ -82,7 +82,7 @@ impl Bot {
         self
     }
 
-    /// Où est le jeu (`hôte` ou `hôte:port`), au lieu de l'option `--game` et de `AIMLABS_GAME`.
+    /// Où est le jeu (`hôte` ou `hôte:port`). La ligne de commande du programme n'est alors plus lue : elle est à lui.
     pub fn game(mut self, address: &str) -> Self {
         self.address = Some(address.into());
         self
@@ -90,13 +90,26 @@ impl Bot {
 
     /// Se connecte au jeu, et l'attend s'il n'est pas lancé. L'adresse est celle de l'option `--game hôte[:port]` du
     /// programme, sinon celle de la variable `AIMLABS_GAME`, sinon cette machine.
+    ///
+    /// Avec l'option `--help`, le programme dit comment se servir de lui et s'arrête là. Une option inconnue est une
+    /// erreur : mieux vaut le savoir avant d'avoir pris la place d'un autre.
     pub fn connect(self) -> Result<Game> {
-        self.fault.map_or(Ok(()), Err).and_then(|()| self.hello.check()).map_err(Error::Declaration)?;
-        let address = self
-            .address
-            .or_else(|| option(std::env::args(), "--game"))
-            .or_else(|| std::env::var("AIMLABS_GAME").ok())
-            .unwrap_or_else(|| "127.0.0.1".into());
+        self.fault
+            .as_ref()
+            .map_or(Ok(()), |fault| Err(fault.clone()))
+            .and_then(|()| self.hello.check())
+            .map_err(Error::Declaration)?;
+        let asked = match self.address {
+            Some(address) => Some(address),
+            None => match read_command_line(std::env::args().skip(1))? {
+                CommandLine::Play { game } => game.or_else(|| std::env::var("AIMLABS_GAME").ok()),
+                CommandLine::Help => {
+                    print!("{}", usage(&self.hello, &program_name()));
+                    std::process::exit(0);
+                }
+            },
+        };
+        let address = asked.unwrap_or_else(|| "127.0.0.1".into());
         Game::join(self.hello, complete(&address).ok_or(Error::Address(address))?)
     }
 
@@ -107,16 +120,68 @@ impl Bot {
     }
 }
 
-/// La valeur d'une option de la ligne de commande, écrite `--nom valeur` ou `--nom=valeur`.
-fn option(mut arguments: impl Iterator<Item = String>, name: &str) -> Option<String> {
+/// Ce que demande la ligne de commande d'un programme.
+#[derive(Debug, PartialEq)]
+enum CommandLine {
+    Play { game: Option<String> },
+    Help,
+}
+
+fn read_command_line(mut arguments: impl Iterator<Item = String>) -> Result<CommandLine> {
+    let mut game = None;
     while let Some(argument) = arguments.next() {
-        match argument.strip_prefix(name) {
-            Some("") => return Some(arguments.next().unwrap_or_default()),
-            Some(rest) if rest.starts_with('=') => return Some(rest[1..].into()),
-            _ => {}
+        match argument.as_str() {
+            "--help" | "-h" => return Ok(CommandLine::Help),
+            "--game" => game = Some(arguments.next().unwrap_or_default()),
+            _ => match argument.strip_prefix("--game=") {
+                Some(address) => game = Some(address.into()),
+                None => return Err(Error::Argument(argument)),
+            },
         }
     }
-    None
+    Ok(CommandLine::Play { game })
+}
+
+/// Le nom sous lequel ce programme a été lancé.
+fn program_name() -> String {
+    let path = std::env::args().next().unwrap_or_default();
+    std::path::Path::new(&path).file_stem().unwrap_or_default().to_string_lossy().into_owned()
+}
+
+/// Comment se servir d'un programme, et ce qu'on peut y régler.
+fn usage(hello: &Hello, program: &str) -> String {
+    let mut text = format!(
+        "\
+{} {}, un bot pour AimLabs
+
+Usage : {program} [--game HÔTE[:PORT]]
+
+Options :
+  --game HÔTE[:PORT]  Où est le jeu [par défaut : ce que dit AIMLABS_GAME, sinon cette machine]
+  --help              Affiche cette aide
+",
+        hello.name, hello.version
+    );
+    if !hello.params.is_empty() {
+        text += "\nRéglages, à changer dans l'interface, ou pour une épreuve : aimlabs bench … --param NOM=VALEUR\n";
+    }
+    let width = hello.params.iter().map(|param| param.id.chars().count()).max().unwrap_or(0);
+    for param in &hello.params {
+        let values = match &param.kind {
+            ParamKind::Toggle => "true ou false".into(),
+            ParamKind::Slider { min, max, unit, .. } => format!("de {min} à {max} {unit}").trim_end().to_owned(),
+            ParamKind::Choice { options } => {
+                options.iter().map(|option| option.value.as_str()).collect::<Vec<_>>().join(", ")
+            }
+        };
+        let default = match &param.default {
+            ParamValue::Toggle(on) => on.to_string(),
+            ParamValue::Number(number) => number.to_string(),
+            ParamValue::Choice(value) => value.clone(),
+        };
+        text += &format!("  {:width$}  {} [{values} ; par défaut : {default}]\n", param.id, param.help);
+    }
+    text
 }
 
 /// L'adresse avec son port. `None` si elle n'a pas de sens.
@@ -157,13 +222,44 @@ mod tests {
         }
     }
 
+    fn read(line: &str) -> Result<CommandLine> {
+        read_command_line(line.split_whitespace().map(String::from))
+    }
+
     #[test]
     fn the_command_line_says_where_the_game_is() {
-        let ask = |line: &str| option(line.split(' ').map(String::from), "--game");
-        assert_eq!(ask("tireur --game agent-pc:7777 --verbose").as_deref(), Some("agent-pc:7777"));
-        assert_eq!(ask("tireur --verbose --game=agent-pc").as_deref(), Some("agent-pc"));
-        assert_eq!(ask("tireur --games agent-pc"), None);
-        assert_eq!(ask("tireur"), None);
+        for (line, expected) in
+            [("--game agent-pc:7777", Some("agent-pc:7777")), ("--game=agent-pc", Some("agent-pc")), ("", None)]
+        {
+            assert_eq!(read(line).unwrap(), CommandLine::Play { game: expected.map(String::from) });
+        }
+        assert_eq!(read("--game agent-pc --help").unwrap(), CommandLine::Help);
+    }
+
+    #[test]
+    fn what_it_does_not_understand_is_refused() {
+        for (line, culprit) in
+            [("--games agent-pc", "--games"), ("--game agent-pc --verbose", "--verbose"), ("agent-pc", "agent-pc")]
+        {
+            assert!(read(line).unwrap_err().to_string().contains(culprit), "{line}");
+        }
+    }
+
+    #[test]
+    fn the_help_tells_what_can_be_set() {
+        let bot = Bot::new("Tireur")
+            .version("1.2")
+            .choice("zone", "Zone", "Ce qu'il faut toucher.", &[("body", "Corps"), ("head", "Tête")], "body")
+            .slider("margin", "Marge", "Jusqu'où tirer.", 0.0..=1.0, 0.1, "°", 0.5);
+        let text = usage(&bot.hello, "tireur");
+        for line in [
+            "Tireur 1.2, un bot pour AimLabs",
+            "Usage : tireur [--game HÔTE[:PORT]]",
+            "  zone    Ce qu'il faut toucher. [body, head ; par défaut : body]",
+            "  margin  Jusqu'où tirer. [de 0 à 1 ° ; par défaut : 0.5]",
+        ] {
+            assert!(text.lines().any(|found| found == line), "{line}\n---\n{text}");
+        }
     }
 
     #[test]
