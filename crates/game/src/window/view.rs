@@ -18,7 +18,9 @@ pub struct View {
     shown: bool,
     /// Le processus de la page est mort : sans rien faire, il resterait une vue vide qui garde le clavier.
     dead: Rc<Cell<bool>>,
-    /// Une question posée à la page, et sa réponse.
+    /// Échap vient d'être frappée, sans qu'on sache si la page l'a entendue.
+    pub escape: Rc<Cell<bool>>,
+    /// La question posée alors à la page, et si elle a répondu.
     question: Option<(Instant, Arc<AtomicBool>)>,
 }
 
@@ -48,9 +50,11 @@ impl View {
             // wry fige la taille d'une vue enfant ; AppKit la fait suivre sans une image de retard.
             web.webview().setAutoresizingMask(Mask::ViewWidthSizable | Mask::ViewHeightSizable);
         }
-        let view = Self { web, shown: true, dead, question: None };
-        let _ = view.web.focus();
-        Some(view)
+        let escape = Rc::new(Cell::new(false));
+        #[cfg(windows)]
+        super::win::watch_escape(&web, escape.clone());
+        let _ = web.focus();
+        Some(Self { web, shown: true, dead, escape, question: None })
     }
 
     pub fn set_shown(&mut self, shown: bool, window: &Window) {
@@ -59,6 +63,7 @@ impl View {
         }
         self.shown = shown;
         self.question = None;
+        self.escape.set(false);
         let _ = self.web.set_visible(shown);
         if shown {
             self.follow(window);
@@ -68,8 +73,9 @@ impl View {
         }
     }
 
-    /// À chaque image : le clavier reste à la page tant qu'elle est là, et la page reste vivante.
-    pub fn tend(&mut self, window: &Window) {
+    /// À chaque image : le clavier reste à la page tant qu'elle est là, et la page reste vivante. Vrai si elle est figée,
+    /// et que le joueur a frappé Échap pour en sortir.
+    pub fn tend(&mut self, window: &Window) -> bool {
         if self.dead.take() {
             let _ = self.web.reload();
         }
@@ -78,33 +84,30 @@ impl View {
         if self.shown && super::mac::game_has_keyboard(window) {
             let _ = self.web.focus();
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(windows)]
         let _ = window;
+        if self.escape.take() && self.shown {
+            self.ask_for_a_sign();
+        }
+        let silent = |(asked, answered): &mut (Instant, Arc<AtomicBool>)| {
+            !answered.load(Ordering::Relaxed) && asked.elapsed() > PATIENCE
+        };
+        self.question.take_if(silent).is_some()
     }
 
     pub fn follow(&self, window: &Window) {
         // Sous macOS, AppKit s'en charge.
-        if !cfg!(target_os = "macos") {
+        if cfg!(windows) {
             let _ = self.web.set_bounds(whole(window));
         }
     }
 
-    /// Demande à la page un signe de vie.
-    #[cfg(target_os = "macos")]
-    pub fn question(&mut self) {
+    fn ask_for_a_sign(&mut self) {
         let answered = Arc::new(AtomicBool::new(false));
         let answers = answered.clone();
         if self.web.evaluate_script_with_callback("0", move |_| answers.store(true, Ordering::Relaxed)).is_ok() {
             self.question = Some((Instant::now(), answered));
         }
-    }
-
-    #[cfg(target_os = "macos")]
-    pub fn is_frozen(&mut self) -> bool {
-        let silent = |(asked, answered): &mut (Instant, Arc<AtomicBool>)| {
-            !answered.load(Ordering::Relaxed) && asked.elapsed() > PATIENCE
-        };
-        self.question.take_if(silent).is_some()
     }
 }
 

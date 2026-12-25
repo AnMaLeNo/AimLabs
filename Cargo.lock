@@ -144,6 +144,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.24",
  "tracing-subscriber",
+ "webview2-com",
  "wgpu",
  "winit",
  "wry",

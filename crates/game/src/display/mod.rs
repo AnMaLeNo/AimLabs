@@ -36,11 +36,13 @@ const USUAL_REFRESH: f64 = 60.0;
 const SCREEN_PATIENCE: Duration = Duration::from_millis(40);
 
 pub struct Display {
+    /// Avant `surface`, et l'ordre compte à la fermeture : le fil de l'écran partage la surface, donc la fenêtre. Dernier à la
+    /// tenir, il devrait la détruire, ce que macOS réserve au fil principal, qui l'attend.
+    turns: Turns<SurfaceTexture>,
     surface: Arc<Surface<'static>>,
     config: SurfaceConfiguration,
     /// La taille ou la synchronisation ont changé : c'est à dire au système.
     stale: bool,
-    turns: Turns<SurfaceTexture>,
     /// Temps entre deux images montrées, au moins, et l'instant de la dernière.
     gap: Duration,
     shown_at: Option<Instant>,

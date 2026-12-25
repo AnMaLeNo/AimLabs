@@ -5,6 +5,8 @@ mod mac;
 mod page;
 #[cfg(any(target_os = "macos", windows))]
 mod view;
+#[cfg(windows)]
+mod win;
 
 use std::sync::Arc;
 
@@ -44,14 +46,17 @@ struct Shell<'lab> {
     ending: Result<Option<Run>, GameError>,
 }
 
-/// La fenêtre ouverte, et la partie dedans.
+/// La fenêtre ouverte, et la partie dedans. Les champs sont dans l'ordre où ils se ferment : la fenêtre après tout ce qui
+/// est posé dessus.
 struct Table<'lab> {
-    window: Arc<Window>,
+    page: Page,
+    #[cfg(target_os = "macos")]
+    natives: mac::Natives,
     play: Play<'lab>,
     engine: Engine,
     display: Display,
+    window: Arc<Window>,
     pace: Pace,
-    page: Page,
     /// L'épreuve demandée au lancement : le jeu se ferme quand elle est finie.
     sitting: bool,
     watch: Option<Watch>,
@@ -60,8 +65,6 @@ struct Table<'lab> {
     fullscreen: bool,
     /// La souris est à nous : cachée, immobile, seuls ses mouvements comptent.
     captured: bool,
-    #[cfg(target_os = "macos")]
-    natives: mac::Natives,
 }
 
 impl ApplicationHandler for Shell<'_> {
@@ -89,6 +92,13 @@ impl ApplicationHandler for Shell<'_> {
             && table.captured
         {
             table.play.hands.move_mouse(right, down);
+        }
+    }
+
+    /// macOS ferme l'application sans passer par `leave` quand la session se termine.
+    fn exiting(&mut self, _: &ActiveEventLoop) {
+        if let Some(table) = self.table.take() {
+            table.play.close();
         }
     }
 
@@ -226,7 +236,9 @@ impl<'lab> Table<'lab> {
             self.window.set_fullscreen(display.fullscreen.then_some(Fullscreen::Borderless(None)));
         }
         let playing = self.play.is_playing();
-        self.page.set_open(!playing, &self.window);
+        if self.page.set_open(!playing, &self.window) {
+            self.play.escape();
+        }
         self.capture(playing && self.focused);
     }
 
@@ -262,9 +274,6 @@ impl<'lab> Table<'lab> {
                 }
                 mac::Native::Escape => self.page.escape_pressed(),
             }
-        }
-        if self.page.is_frozen() {
-            self.play.escape();
         }
     }
 }

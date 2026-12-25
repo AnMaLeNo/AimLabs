@@ -32,21 +32,19 @@ impl Page {
         }
     }
 
-    pub fn set_open(&mut self, open: bool, window: &Window) {
-        let turns = open != self.open;
-        self.open = open;
-        let Some(served) = &self.served else { return };
+    /// À chaque image : l'interface est ouverte, ou non. Vrai si elle est figée et que le joueur a frappé Échap pour en
+    /// sortir : c'est au jeu de reprendre la main.
+    pub fn set_open(&mut self, open: bool, window: &Window) -> bool {
+        let turns = open != std::mem::replace(&mut self.open, open);
+        let Some(served) = &self.served else { return false };
         #[cfg(any(target_os = "macos", windows))]
         {
             if open && self.view.is_none() && !self.browsing {
                 self.view = View::create(window, &served.embedded_url);
             }
             if let Some(view) = &mut self.view {
-                if turns {
-                    view.set_shown(open, window);
-                }
-                view.tend(window);
-                return;
+                view.set_shown(open, window);
+                return view.tend(window);
             }
         }
         #[cfg(not(any(target_os = "macos", windows)))]
@@ -55,6 +53,7 @@ impl Page {
             self.browsing = true;
             browse(&served.url);
         }
+        false
     }
 
     /// Ce que le jeu dit lui-même quand l'interface n'est pas dans sa fenêtre.
@@ -81,18 +80,12 @@ impl Page {
         let _ = window;
     }
 
-    /// Échap a été frappée dans notre fenêtre, sans qu'on sache si l'interface l'a entendue.
+    /// Échap vient d'être frappée dans notre fenêtre, où que soit le clavier.
     #[cfg(target_os = "macos")]
-    pub fn escape_pressed(&mut self) {
-        if let Some(view) = self.view.as_mut().filter(|_| self.open) {
-            view.question();
+    pub fn escape_pressed(&self) {
+        if let Some(view) = &self.view {
+            view.escape.set(true);
         }
-    }
-
-    /// L'interface a le clavier et ne répond plus : à nous de reprendre la main.
-    #[cfg(target_os = "macos")]
-    pub fn is_frozen(&mut self) -> bool {
-        self.open && self.view.as_mut().is_some_and(View::is_frozen)
     }
 }
 

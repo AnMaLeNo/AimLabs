@@ -1,5 +1,5 @@
 //! Ce que winit ne dit pas sous macOS : les mouvements bruts de la souris, la touche Verr. Maj, Échap quand l'interface a
-//! le clavier ; et le menu sans lequel copier et coller ne marchent pas dans l'interface.
+//! le clavier ; et ce qui manque au menu de l'application.
 
 use std::cell::{Cell, RefCell};
 use std::ptr::NonNull;
@@ -42,7 +42,10 @@ pub struct Natives {
 
 impl Natives {
     pub fn watch() -> Self {
-        add_edit_menu();
+        adapt_menu();
+        // Sinon macOS fond en un seul les mouvements qui attendent, et n'additionne que ceux qu'il a accélérés : mesuré, un
+        // tiers des mouvements bruts se perdait.
+        NSEvent::setMouseCoalescingEnabled(false);
         let heard = Rc::new(RefCell::new(Vec::new()));
         let hears = heard.clone();
         let locked = Cell::new(is_locked(NSEvent::modifierFlags_class()));
@@ -105,10 +108,18 @@ fn is_locked(flags: NSEventModifierFlags) -> bool {
     flags.contains(NSEventModifierFlags::CapsLock)
 }
 
-/// wry rend les raccourcis au menu de l'application, et celui de winit n'a pas d'entrée Édition.
-fn add_edit_menu() {
+/// Le menu que winit donne à l'application, complété.
+fn adapt_menu() {
     let Some(main) = MainThreadMarker::new() else { return };
     let Some(bar) = NSApplication::sharedApplication(main).mainMenu() else { return };
+    // « Quitter » arrêterait le programme sur-le-champ, sans rien garder : fermer la fenêtre le quitte proprement.
+    for item in bar.itemArray().iter().filter_map(|holder| holder.submenu()).flat_map(|menu| menu.itemArray()) {
+        if item.action() == Some(sel!(terminate:)) {
+            // SAFETY : une action d'AppKit, que reçoit notre fenêtre.
+            unsafe { item.setAction(Some(sel!(performClose:))) };
+        }
+    }
+    // wry rend au menu les raccourcis de la page : sans ces entrées, ni copier ni coller.
     let edit = NSMenu::initWithTitle(NSMenu::alloc(main), ns_string!("Édition"));
     for (title, action, key) in [
         ("Annuler", sel!(undo:), "z"),
