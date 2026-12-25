@@ -149,7 +149,7 @@ fn solid_fragment(in: Fragment, @builtin(front_facing) front: bool) -> @location
     if (any(material.glow > vec3f(0.0))) {
         total += material.glow * textureSample(glow_map, material_sampler, in.uv.zw).rgb;
     }
-    let out = shown(fogged(total, in.world), in.clip.xy);
+    let out = shown(fogged(total, in.world));
     return vec4f(mix(out, HIT_COLOR, in.flash), 1.0);
 }
 
@@ -160,8 +160,8 @@ fn clear_fragment(in: Fragment, @builtin(front_facing) front: bool) -> @location
     let color = textureSample(color_map, material_sampler, in.uv.zw);
     let surface = surface_at(in, front, color, 1.0);
     let light = lit(surface, in.world, normalize(in.normal) * select(-1.0, 1.0, front));
-    let opaque = shown(fogged(light.matte + light.shine, in.world), in.clip.xy);
-    let mirrored = shown(light.shine, in.clip.xy) * (1.0 - surface.roughness);
+    let opaque = shown(fogged(light.matte + light.shine, in.world));
+    let mirrored = shown(light.shine) * (1.0 - surface.roughness);
     let out = mix(mirrored, opaque, material.opacity) * color.a;
     let opacity = color.a * material.opacity;
     return vec4f(mix(out, HIT_COLOR * opacity, in.flash), opacity);

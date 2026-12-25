@@ -184,7 +184,7 @@ fn ground(glb: &Glb, model: &Model, pose: Option<String>, on_its_side: bool) -> 
     let posed = glb.pose(model, pose.as_deref())?;
     let mut lowest = f32::INFINITY;
     for part in model.parts.iter().filter(|part| !part.spare) {
-        let heights = glb.geometry(&posed, part)?.positions.into_iter().map(|position| (rotation * position).y);
+        let heights = posed.place(&glb.piece(part)?).into_iter().map(|position| (rotation * position).y);
         lowest = heights.fold(lowest, f32::min);
     }
     let translation = Vec3::new(0.0, -lowest, 0.0);

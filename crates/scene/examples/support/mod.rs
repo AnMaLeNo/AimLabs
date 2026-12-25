@@ -8,7 +8,7 @@ use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::time::Duration;
 
 use aimlabs_assets::Catalog;
-use aimlabs_scene::{Canvas, CanvasTexture, HostPlugins, Picture, Scene, ScenePlugin, SceneSystems};
+use aimlabs_scene::{Canvas, CanvasTexture, HostPlugins, Picture, Readiness, Scene, ScenePlugin, SceneSystems};
 use bevy::app::App;
 use bevy::ecs::prelude::*;
 use bevy::math::UVec2;
@@ -72,7 +72,7 @@ impl Camera {
     /// Attend d'abord que tous les modèles de l'image soient chargés.
     pub fn shoot_when_ready(&mut self, picture: &Picture) -> RgbaImage {
         self.shoot(picture);
-        while self.app.world().resource::<Scene>().loading() > 0 {
+        while let Readiness::Loading(_) = self.app.world().resource::<Scene>().readiness() {
             std::thread::sleep(Duration::from_millis(5));
         }
         self.shoot(picture)

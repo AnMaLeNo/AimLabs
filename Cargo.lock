@@ -276,7 +276,6 @@ dependencies = [
  "blake3",
  "bytemuck",
  "glam",
- "gltf",
  "image",
  "image-webp",
  "rayon",

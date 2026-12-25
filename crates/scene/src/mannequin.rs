@@ -1,12 +1,13 @@
 //! Le mannequin de la simulation, dessiné : il tient la place d'un personnage qui se charge ou qui manque.
 
+use aimlabs_assets::catalog::Placement;
+use aimlabs_assets::glb::{Joint, Piece};
 use aimlabs_core::hit::Zone;
 use aimlabs_core::shape::Shape;
-use glam::{Affine3A, Quat, Vec2, Vec3};
+use glam::{Affine3A, Vec2, Vec3};
 
-use crate::model::glb::Piece;
 use crate::model::mesh::Mesh;
-use crate::model::rig::{Local, Node, Rig};
+use crate::model::rig::Rig;
 use crate::model::{Model, Nature};
 use crate::render::{Layouts, material};
 use crate::upload::{Full, Uploader};
@@ -38,8 +39,7 @@ pub(crate) fn build(uploader: &Uploader, layouts: &Layouts) -> Result<Model, Ful
     let zones: Vec<Zone> = zones.into_iter().flat_map(|zone| [zone; 3]).collect();
     mesh.add(&piece, &[0], &zones, false);
 
-    let local = Local { translation: Vec3::ZERO, rotation: Quat::IDENTITY, scale: Vec3::ONE };
-    let node = Node { name: "mannequin", above: None, local, animated: false };
+    let node = Joint { name: "mannequin", above: None, placement: Placement::default(), animated: false };
     let rig = Rig::new(&[node], &piece.carriers, &[]);
     let skin = material::plain(uploader, layouts, TINT)?;
     let parts = vec![(Nature::Solid, 0..mesh.indices.len() as u32, skin.into())];

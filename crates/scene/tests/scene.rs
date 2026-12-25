@@ -8,11 +8,11 @@ use std::time::Instant;
 use aimlabs_assets::Catalog;
 use aimlabs_core::settings::Stage;
 use aimlabs_core::shape::Shape;
-use aimlabs_core::sim::Wall;
+use aimlabs_core::sim::{View, Wall};
 use aimlabs_core::view::focal;
-use aimlabs_scene::{Figure, Gesture, Hands, Look, Picture, Pose, Scene, ShotTrace, Studio, StudioScene};
+use aimlabs_scene::{Figure, Gesture, Hands, Look, Picture, Pose, Readiness, Scene, ShotTrace, Studio, StudioScene};
 use bevy::math::UVec2;
-use glam::{EulerRot, Quat, Vec3};
+use glam::{EulerRot, IVec2, Quat, Vec3, Vec3Swizzles};
 use image::{Rgba, RgbaImage};
 use support::Camera;
 
@@ -24,8 +24,8 @@ fn figure(agent: &str, position: Vec3, pose: Pose) -> Figure {
     Figure { agent: agent.into(), position, yaw: 0.0, shown: true, pose, tilt: 0.0, sink: 0.0, since_hit: None }
 }
 
-fn loading(camera: &Camera) -> usize {
-    camera.app.world().resource::<Scene>().loading()
+fn readiness(camera: &Camera) -> Readiness {
+    camera.app.world().resource::<Scene>().readiness()
 }
 
 /// Part des pixels qui diffèrent nettement d'une image à l'autre.
@@ -47,6 +47,57 @@ fn the_image_has_the_size_asked_for_and_shows_the_sky_over_the_ground() {
     assert_eq!(camera.shoot(&Picture::default()).dimensions(), (500, 300));
 }
 
+/// Une carte graphique interpole à sa façon : sur une Radeon, un sol fait d'un seul grand carré était en escalier.
+#[test]
+#[ignore = "carte graphique"]
+fn every_tile_of_the_ground_is_where_a_ray_meets_it() {
+    let size = UVec2::new(1280, 720);
+    let mut picture = Picture::default();
+    picture.view = View { eye: Vec3::new(3.3, 1.65, -7.1), yaw: 0.7, pitch: -0.45, ..picture.view };
+    let image = Camera::new(Catalog::default(), size).shoot(&picture);
+    let half_height = (picture.view.vertical_fov / 2.0).tan();
+    // Où un rayon rencontre le sol, en cases.
+    let tile = |x: f32, y: f32| {
+        let [width, height] = size.as_vec2().to_array();
+        let across = (2.0 * x / width - 1.0) * half_height * width / height;
+        let way = picture.view.rotation() * Vec3::new(across, (1.0 - 2.0 * y / height) * half_height, -1.0);
+        let ground = picture.view.eye - way * (picture.view.eye.y / way.y);
+        (way.y < 0.0).then_some(ground.xz() / 2.0)
+    };
+    // Les clartés vues sur les cases d'une couleur, sur celles de l'autre, et sur les lignes entre elles.
+    let mut seen: [Vec<u8>; 3] = Default::default();
+    for (x, y, pixel) in image.enumerate_pixels() {
+        let (x, y) = (x as f32, y as f32);
+        let corners = [(x, y), (x + 1.0, y), (x, y + 1.0), (x + 1.0, y + 1.0)].map(|(x, y)| {
+            let place = tile(x, y).filter(|place| place.distance(picture.view.eye.xz() / 2.0) < 6.0)?;
+            let gaps = (place - place.round()).abs();
+            let axis = gaps.min_position();
+            // Dans une ligne, ou dans une case ; à un cheveu du bord, on ne se prononce pas.
+            match gaps[axis] {
+                gap if gap < 0.007 => Some((2, axis, place.round()[axis] as i32, 0)),
+                gap if gap > 0.008 => {
+                    let IVec2 { x, y } = place.floor().as_ivec2();
+                    Some(((x + y).rem_euclid(2) as usize, 0, x, y))
+                }
+                _ => None,
+            }
+        });
+        // Le pixel est tout entier dans cette case ou dans cette ligne.
+        if let [Some(first), ..] = corners
+            && corners.iter().all(|corner| *corner == Some(first))
+        {
+            seen[first.0].push(pixel[1]);
+        }
+    }
+    let [dark, light, lines] = seen.map(|mut kind| {
+        kind.sort_unstable();
+        assert!(kind.len() > 1000, "le test ne prouve rien");
+        (kind[0], kind[kind.len() - 1])
+    });
+    let (dark, light) = if dark.0 < light.0 { (dark, light) } else { (light, dark) };
+    assert!(dark.1 < light.0 && light.1 < lines.0, "sombres {dark:?}, claires {light:?}, lignes {lines:?}");
+}
+
 #[test]
 #[ignore = "carte graphique"]
 fn a_mannequin_stands_in_while_a_model_loads() {
@@ -55,17 +106,22 @@ fn a_mannequin_stands_in_while_a_model_loads() {
     let near = Vec3::new(0.0, 0.0, -3.0);
     let picture = Picture { figures: vec![figure("jett", near, Pose::Neutral)], ..Picture::default() };
     let waiting = camera.shoot(&picture);
-    assert!(loading(&camera) > 0, "l'image n'a pas attendu le modèle");
+    assert_eq!(readiness(&camera), Readiness::Loading(1), "l'image n'a pas attendu le modèle");
     assert!(difference(&waiting, &empty) > 0.01, "quelqu'un tient sa place");
     let ready = camera.shoot_when_ready(&picture);
     assert!(difference(&ready, &waiting) > 0.01, "puis le voilà");
     let gone = Picture { stage: Stage::Showcase, ..Picture::default() };
     camera.shoot(&gone);
-    assert!(loading(&camera) > 0);
+    assert!(matches!(readiness(&camera), Readiness::Loading(_)));
     camera.shoot(&picture);
-    assert_eq!(loading(&camera), 0, "ce qu'on ne regarde plus n'est plus attendu");
+    assert_eq!(readiness(&camera), Readiness::Ready, "ce qu'on ne regarde plus n'est plus attendu");
     let unknown = Picture { figures: vec![figure("personne", near, Pose::Neutral)], ..picture };
-    assert!(difference(&camera.shoot(&unknown), &waiting) < 0.001, "un inconnu reste un mannequin");
+    assert!(difference(&camera.shoot_when_ready(&unknown), &waiting) < 0.001, "un inconnu reste un mannequin");
+    let reasons = Readiness::Impossible(vec!["Personnage inconnu : « personne ».".into()]);
+    assert_eq!(readiness(&camera), reasons);
+    camera.app.world_mut().resource_mut::<Scene>().retry();
+    camera.shoot(&unknown);
+    assert_eq!(readiness(&camera), Readiness::Loading(1), "on réessaie");
 }
 
 #[test]
@@ -80,10 +136,10 @@ fn only_the_last_weapons_in_hand_stay_loaded() {
     weapons.iter().for_each(|weapon| drop(camera.shoot_when_ready(&holding(weapon))));
     let mut missing = |weapon| {
         camera.shoot(&holding(weapon));
-        loading(&camera)
+        readiness(&camera)
     };
-    assert_eq!([missing("vandal"), missing("ghost")], [0, 0], "reprises aussitôt");
-    assert_eq!(missing("classic"), 1, "oubliée : elle se recharge");
+    assert_eq!([missing("vandal"), missing("ghost")], [Readiness::Ready, Readiness::Ready], "reprises aussitôt");
+    assert_eq!(missing("classic"), Readiness::Loading(1), "oubliée : elle se recharge");
 }
 
 #[test]
@@ -166,8 +222,8 @@ fn the_studio_draws_the_middle_of_what_the_player_sees() {
     gaps.sort_unstable();
     let at = |part: f32| gaps[(part * (gaps.len() - 1) as f32) as usize];
     println!("écart de couleur : médiane {}, 99 % {}, pire {}", at(0.5), at(0.99), at(1.0));
-    // Le grain n'est pas au même endroit, et les cases des deux cartes des ombres ne tombent pas au même endroit non plus.
-    assert!(at(0.5) <= 1 && at(0.99) <= 6, "médiane {}, 99 % {}", at(0.5), at(0.99));
+    // Les cases des deux cartes des ombres ne tombent pas au même endroit.
+    assert!(at(0.5) == 0 && at(0.99) <= 6, "médiane {}, 99 % {}", at(0.5), at(0.99));
 }
 
 /// Dans la vitrine tout le monde bouge : la forme que la scène donne au jeu est celle qu'elle dessine.
@@ -190,7 +246,7 @@ fn who_moves_is_touched_where_he_is_drawn() {
         let start = Instant::now();
         let scene = camera.app.world().resource::<Scene>();
         let shape = scene.posed_shape(&picture, 0, &neutral);
-        let shape = shape.unwrap_or_else(|| panic!("{agent} : {}", scene.take_troubles().join(" ")));
+        let shape = shape.unwrap_or_else(|| panic!("{agent} : {:?}", scene.readiness()));
         slowest = slowest.max(start.elapsed().as_secs_f64() * 1e3);
 
         let (eye, pitch, focal) = (picture.view.eye, -0.12, 330.0);

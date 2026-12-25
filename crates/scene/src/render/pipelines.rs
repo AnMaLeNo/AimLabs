@@ -109,8 +109,6 @@ impl Pipelines {
             })
         };
 
-        let (list, strip) = (PrimitiveTopology::TriangleList, PrimitiveTopology::TriangleStrip);
-
         // Sans surface : pour les ombres, la profondeur seule ; pour le studio, les zones.
         let bare_layout = layout(&[&layouts.view]);
         let zones = [Some(ZONES.into())];
@@ -129,10 +127,7 @@ impl Pipelines {
                     compilation_options: Default::default(),
                     buffers: if model { &buffers } else { &[] },
                 },
-                primitive: wgpu::PrimitiveState {
-                    topology: if vertex == "ground_vertex" { strip } else { list },
-                    ..Default::default()
-                },
+                primitive: Default::default(),
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format,
                     depth_write_enabled: Some(true),
@@ -152,7 +147,12 @@ impl Pipelines {
             })
         };
 
-        let made = |vertex, fragment, topology| Recipe { vertex, fragment, model: false, topology, clear: false };
+        let made = |vertex, fragment| Recipe { vertex, fragment, model: false, ..SOLID };
+        let sprite = Recipe {
+            topology: PrimitiveTopology::TriangleStrip,
+            clear: true,
+            ..made("sprite_vertex", "sprite_fragment")
+        };
         Self {
             figure_shadow: bare("shadow_vertex", true, None),
             wall_shadow: bare("wall_shadow_vertex", false, None),
@@ -160,10 +160,10 @@ impl Pipelines {
             hands_zone: bare("hands_zone_vertex", true, Some("nobody_fragment")),
             wall_zone: bare("wall_vertex", false, Some("nobody_fragment")),
             ground_zone: bare("ground_vertex", false, Some("nobody_fragment")),
-            sky: image(made("sky_vertex", "sky_fragment", list)),
-            ground: image(made("ground_vertex", "ground_fragment", strip)),
-            wall: image(made("wall_vertex", "wall_fragment", list)),
-            sprite: image(Recipe { clear: true, ..made("sprite_vertex", "sprite_fragment", strip) }),
+            sky: image(made("sky_vertex", "sky_fragment")),
+            ground: image(made("ground_vertex", "ground_fragment")),
+            wall: image(made("wall_vertex", "wall_fragment")),
+            sprite: image(sprite),
             solid: image(SOLID),
             clear: image(Recipe { fragment: "clear_fragment", clear: true, ..SOLID }),
             hands: image(Recipe { vertex: "hands_vertex", ..SOLID }),

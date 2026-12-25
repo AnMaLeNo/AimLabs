@@ -15,6 +15,7 @@ use wgpu::{BufferUsages, TextureUsages};
 
 use crate::cast::{Cast, Shot};
 use crate::gpu::Gpu;
+use crate::loader::Readiness;
 use crate::look::Look;
 use crate::model::mesh::zone_code;
 use crate::picture::{Figure, Hands};
@@ -142,12 +143,11 @@ impl Studio {
     /// Un lot : les scènes se dessinent côte à côte dans la même image.
     fn send(&mut self, scenes: &[StudioScene]) -> Result<Batch, StudioError> {
         let mut frame = self.compose(scenes);
-        if self.cast.library.loading() > 0 {
+        if let Readiness::Loading(_) = self.cast.library.readiness() {
             self.cast.library.wait();
             frame = self.compose(scenes);
         }
-        let troubles = self.cast.library.take_troubles();
-        if !troubles.is_empty() {
+        if let Readiness::Impossible(troubles) = self.cast.library.readiness() {
             return Err(StudioError::Models(troubles.join(" ")));
         }
         let size = [self.grid * self.side; 2];

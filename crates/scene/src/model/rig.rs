@@ -1,6 +1,8 @@
 //! Un squelette, et ses os dans une position donnée. Rien ici ne touche à la carte graphique.
 
-use glam::{Affine3A, Quat, Vec3};
+use aimlabs_assets::catalog::Placement;
+use aimlabs_assets::glb::Joint;
+use glam::{Affine3A, Vec3};
 
 use super::clip::Clip;
 
@@ -15,33 +17,16 @@ pub(crate) struct Rig {
     /// Les nœuds du squelette principal, les seuls que les clips animent.
     animated: Vec<bool>,
     above: Vec<Option<u16>>,
-    resting: Vec<Local>,
+    resting: Vec<Placement>,
     /// Ce qui porte les sommets : un nœud, et ce qui y ramène un sommet.
     carriers: Vec<(u16, Affine3A)>,
-}
-
-/// Où est un nœud par rapport à celui dont il dépend.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Local {
-    pub translation: Vec3,
-    pub rotation: Quat,
-    pub scale: Vec3,
-}
-
-/// Un nœud à ranger : son nom, celui dont il dépend, sa place au repos.
-pub(crate) struct Node<'a> {
-    pub name: &'a str,
-    pub above: Option<usize>,
-    pub local: Local,
-    /// Il fait partie du squelette principal, où les noms sont uniques.
-    pub animated: bool,
 }
 
 /// L'accord entre un clip et un squelette. Un os du clip que le squelette n'a pas est sans objet.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Binding {
     /// La place de chaque nœud, là où le clip ne la fait pas changer.
-    still: Vec<Local>,
+    still: Vec<Placement>,
     /// Les nœuds qui bougent, et l'os du clip que suit chacun.
     moving: Vec<(u16, u16)>,
 }
@@ -56,12 +41,6 @@ pub(crate) struct Bound {
 /// Un squelette dans une position : celle de chacun de ses nœuds dans le repère du modèle.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Pose(Vec<Affine3A>);
-
-impl Local {
-    fn affine(&self) -> Affine3A {
-        Affine3A::from_scale_rotation_translation(self.scale, self.rotation, self.translation)
-    }
-}
 
 impl Binding {
     /// Combien de nœuds suivent le clip.
@@ -90,7 +69,7 @@ impl Pose {
 
 impl Rig {
     /// `nodes` dans n'importe quel ordre ; ne garde que ceux dont dépendent `carriers` et `wanted`.
-    pub fn new(nodes: &[Node], carriers: &[(usize, Affine3A)], wanted: &[usize]) -> Self {
+    pub fn new(nodes: &[Joint], carriers: &[(usize, Affine3A)], wanted: &[usize]) -> Self {
         let lineage = |node| std::iter::successors(Some(node), |&node: &usize| nodes[node].above).take(nodes.len());
         let mut kept = vec![false; nodes.len()];
         let useful = carriers.iter().map(|(node, _)| node).chain(wanted);
@@ -103,7 +82,7 @@ impl Rig {
             names: order.iter().map(|&node| nodes[node].name.to_owned()).collect(),
             animated: order.iter().map(|&node| nodes[node].animated).collect(),
             above: order.iter().map(|&node| nodes[node].above.map(|above| places[above])).collect(),
-            resting: order.iter().map(|&node| nodes[node].local).collect(),
+            resting: order.iter().map(|&node| nodes[node].placement).collect(),
             carriers: carriers.iter().map(|&(node, bind)| (places[node], bind)).collect(),
         }
     }
@@ -180,7 +159,7 @@ impl Rig {
         self.hang(&self.resting)
     }
 
-    fn hang(&self, locals: &[Local]) -> Pose {
+    fn hang(&self, locals: &[Placement]) -> Pose {
         let mut nodes: Vec<Affine3A> = Vec::with_capacity(locals.len());
         for (local, above) in locals.iter().zip(&self.above) {
             let local = local.affine();

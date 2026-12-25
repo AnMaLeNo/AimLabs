@@ -18,7 +18,6 @@ bevy = { version = "=0.20.1", default-features = false, features = [
 blake3 = { version = "1.8", default-features = false, features = ["pure"] }
 bytemuck = { version = "1", features = ["derive"] }
 glam.workspace = true
-gltf = { version = "1.4", default-features = false, features = ["names", "utils"] }
 image-webp = "0.2"
 rayon = "1"
 thiserror.workspace = true
