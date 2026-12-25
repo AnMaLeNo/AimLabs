@@ -1,0 +1,113 @@
+# Les programmes de visée
+
+Un programme de visée (un *bot*) reçoit les images du jeu et lui répond par des décisions : tourner la vue, tirer. Chacun a son dossier ici ; le labo les y trouve et sait les lancer.
+
+| Dossier | Ce qu'il fait |
+|---|---|
+| `debutant/` | Trouve les têtes sans réseau de neurones, vise ou tire. **C'est l'exemple à lire en premier** |
+
+## En écrire un
+
+Copie `debutant/` sous un autre nom, change ce nom dans son `Cargo.toml` et son `bot.toml`, puis réécris `src/main.rs`. Le squelette :
+
+```rust
+use aimlabs_bridge::{Bot, Result, Vision};
+
+fn main() -> Result<()> {
+    let mut game = Bot::new("Tireur")                     // son nom, sous lequel le jeu garde ses réglages
+        .version(env!("CARGO_PKG_VERSION"))
+        .slider("margin", "Marge", "Jusqu'où tirer autour de la cible.", 0.0..=1.0, 0.05, "", 0.5)
+        .sees(Vision::square(384))                        // 384 pixels de côté, autour du réticule
+        .connect()?;                                      // attend le jeu s'il n'est pas lancé
+
+    while let Some(frame) = game.next_frame()? {          // la plus récente ; les autres sont sautées
+        if let Some([x, y]) = find(&frame, game.slider("margin")) {
+            game.aim_at(&frame, x, y)?;
+        }
+    }
+    Ok(())
+}
+```
+
+Tout le reste est dans la documentation du pont : `cargo doc -p aimlabs-bridge --open`. L'essentiel :
+
+* **`frame`** donne les pixels (`pixels()`, `rows()`, `pixel(x, y)`), l'instant (`time()`), la vue (`yaw()`, `pitch()`, `focal()`). `direction(x, y)` dit où se trouve, dans le monde, ce que montre un point de l'image : entre deux images, elle ne change que si la cible bouge, même quand la vue tourne. L'écart entre deux directions (`turn_to`), divisé par l'écart entre deux `time()`, est une vitesse.
+* **`game.aim_at(&frame, x, y)`** désigne un point de cette image-là : le jeu y amène le réticule, même si la vue a tourné entre-temps. C'est plus sûr que `turn`, qui s'ajoute à ce que la vue a fait depuis.
+* **`game.fire_at(&frame, 0.0062)`** tire 6,2 ms après l'instant de l'image. Le jeu exécute à cet instant exact : ni le réseau ni le système ne font plus rater un tir bien calculé.
+* **`game.draw(&frame, …)`** montre ce que le programme voit, par-dessus le jeu et dans l'interface ; `game.log(…)` écrit dans son journal.
+* **Une image peut être plus petite que demandé** : écran trop petit, ou finesse limitée par les règles. Lis toujours `width()` et `height()`.
+* **Armer n'est pas ton affaire.** Le jeu ignore les commandes tant que l'assistance n'est pas armée ; `frame.armed()` le dit.
+* Pour essayer une détection sans jeu, `Frame::new` fabrique une image à partir de pixels : regarde les tests de `debutant/`.
+
+`bot.toml` dit au labo ce qu'il doit montrer et lancer, depuis la racine du dépôt :
+
+```toml
+name = "Tireur"
+description = "Une phrase : ce qu'il fait, et comment."
+run = ["cargo", "run", "--release", "--quiet", "-p", "tireur"]
+```
+
+## Le lancer
+
+Du labo : la liste des programmes, bouton Lancer. D'un terminal :
+
+```sh
+cargo run --release -p debutant                          # le jeu est sur cette machine
+cargo run --release -p debutant -- --game 192.168.1.181  # ou ailleurs (port 7777 si on ne le dit pas)
+```
+
+Sans `--game`, le programme regarde la variable `AIMLABS_GAME`, puis cette machine. Il attend le jeu s'il n'est pas lancé et se reconnecte s'il redémarre.
+
+**D'une autre machine**, avec le dépôt et Rust sur celle-ci :
+
+1. dans les réglages du jeu, permets les programmes d'une autre machine : l'interface montre alors l'adresse à donner à `--game` ;
+2. sur un Mac, l'app qui lance le programme (le Terminal) doit avoir droit au réseau local : Réglages Système, Confidentialité et sécurité, Réseau local. Sans ce droit, le jeu paraît injoignable alors que tout le reste marche.
+
+Les images voyagent alors compressées, mais sans perte : le programme voit exactement les mêmes pixels.
+
+## Dans un autre langage
+
+Le pont est une connexion TCP et une vingtaine de messages, décrits dans [`crates/bridge/src/wire.rs`](../crates/bridge/src/wire.rs). Un programme complet en Python, sans rien installer : il tire quand le pixel sous le réticule est rouge.
+
+```python
+import json, socket, struct
+
+game = socket.create_connection(("127.0.0.1", 7777))
+game.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+
+def send(kind, body=b""):
+    game.sendall(struct.pack("<II", kind, len(body)) + body)
+
+def read(count):
+    data = bytearray()
+    while len(data) < count:
+        part = game.recv(count - len(data))
+        if not part:
+            raise SystemExit("le jeu a coupé")
+        data += part
+    return bytes(data)
+
+send(1, json.dumps({                                              # Hello
+    "protocol": 1, "name": "Python", "version": "1", "host": socket.gethostname(), "params": [],
+    "vision": {"region": [64, 64], "image": [0, 0], "encoding": "raw", "maxRate": 0},
+}).encode())
+
+while True:
+    kind, length = struct.unpack("<II", read(8))
+    body = read(length)
+    if kind == 17:                                                # Frame
+        frame, time_us, width, height, _, armed, focal, yaw, pitch, truth, size = struct.unpack_from("<QQHHBB2xfffII", body)
+        send(3, struct.pack("<Q", frame))                         # Received : le jeu peut envoyer la suivante
+        pixels = body[64 + truth:]
+        center = 3 * (height // 2 * width + width // 2)
+        red, green, blue = pixels[center:center + 3]
+        if red > green + 50 and red > blue + 50:
+            send(4, struct.pack("<QIffIQ", frame, 3, 0, 0, 0, 0))  # Commands : Fire
+        send(5, struct.pack("<QI4x", frame, 0))                   # Thought : fini avec cette image
+    elif kind == 32:                                              # Alive : toujours là ?
+        send(32)
+    elif kind == 20:                                              # Goodbye
+        raise SystemExit(json.loads(body))
+```
+
+À travers le réseau, demande `"encoding": "qoi"` : l'image arrive en bandes, chacune un fichier [QOI](https://qoiformat.org), que presque tous les langages savent lire. En brut, un carré de 384 pixels ne tient pas à 500 images par seconde sur un réseau à 1 Gb/s.
