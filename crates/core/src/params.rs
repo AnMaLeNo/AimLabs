@@ -57,7 +57,30 @@ impl fmt::Display for ParamValue {
     }
 }
 
+/// Un nombre écrit à la française, sans zéros inutiles : `0,35`, `60`.
+pub(crate) fn french(value: f64) -> String {
+    let text = format!("{value:.4}").replace('.', ",");
+    text.trim_end_matches('0').trim_end_matches(',').to_owned()
+}
+
 impl ParamSpec {
+    /// Ce réglage et cette valeur, en clair : « Zone visée : Tête », « Tirer : oui », « Vitesse : 300 °/s ».
+    pub fn told(&self, value: &ParamValue) -> String {
+        let value = match (&self.kind, value) {
+            (_, ParamValue::Toggle(on)) => if *on { "oui" } else { "non" }.to_owned(),
+            (ParamKind::Slider { unit, .. }, ParamValue::Number(number)) if !unit.is_empty() => {
+                format!("{}\u{a0}{unit}", french(*number))
+            }
+            (_, ParamValue::Number(number)) => french(*number),
+            (ParamKind::Choice { options }, ParamValue::Choice(choice)) => {
+                let option = options.iter().find(|option| option.value == *choice);
+                option.map_or(choice, |option| &option.label).clone()
+            }
+            (_, ParamValue::Choice(choice)) => choice.clone(),
+        };
+        format!("{} : {value}", self.label)
+    }
+
     /// La valeur ramenée à ce que ce paramètre accepte, ou `None` si elle n'est pas du bon type.
     pub fn accept(&self, value: &ParamValue) -> Option<ParamValue> {
         match (&self.kind, value) {
@@ -107,6 +130,20 @@ mod tests {
         let spec = choice(&["body", "head"]);
         assert_eq!(spec.next(&spec.default), Some(ParamValue::Choice("head".into())));
         assert_eq!(spec.next(&ParamValue::Choice("head".into())), Some(ParamValue::Choice("body".into())));
+    }
+
+    /// Comme l'interface les écrit : une virgule, pas de zéro inutile, le nom d'un choix et non son code.
+    #[test]
+    fn a_setting_is_told_in_plain_words() {
+        let of = |kind: ParamKind, label: &str| ParamSpec { kind, label: label.into(), ..choice(&["x"]) };
+        let slider = |unit: &str| ParamKind::Slider { min: 0.0, max: 2000.0, step: 0.05, unit: unit.into() };
+        let option = ParamOption { value: "head".into(), label: "Tête".into() };
+        let zone = of(ParamKind::Choice { options: vec![option] }, "Zone visée");
+        assert_eq!(zone.told(&ParamValue::Choice("head".into())), "Zone visée : Tête");
+        assert_eq!(of(ParamKind::Toggle, "Tirer").told(&ParamValue::Toggle(true)), "Tirer : oui");
+        assert_eq!(of(slider(""), "Confiance").told(&ParamValue::Number(0.1 + 0.2)), "Confiance : 0,3");
+        assert_eq!(of(slider("°/s"), "Vitesse").told(&ParamValue::Number(300.0)), "Vitesse : 300\u{a0}°/s");
+        assert_eq!(of(slider("px"), "Marge").told(&ParamValue::Number(-2.5)), "Marge : -2,5\u{a0}px");
     }
 
     #[test]

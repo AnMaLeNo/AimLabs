@@ -90,7 +90,7 @@ pub fn options(scratch: &Path) -> LabOptions {
 }
 
 fn weapon(slug: &str, shots_per_second: f32) -> WeaponInfo {
-    WeaponInfo { slug: slug.into(), name: slug.to_uppercase(), automatic: true, shots_per_second }
+    WeaponInfo { slug: slug.into(), name: slug.to_uppercase(), automatic: true, shots_per_second, reach: None }
 }
 
 pub fn write_bot(scratch: &Path, id: &str, run: &[&str]) {

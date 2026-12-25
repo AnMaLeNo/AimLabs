@@ -8,7 +8,6 @@ use super::trial::{Moment, Observation, Route, Trial};
 use super::{Acquisition, AimConfig, AimResult, BenchResult, Headline, HeadlineUnit, Tracking};
 use crate::chance::Chance;
 use crate::control::BenchStep;
-use crate::pilot::Order;
 
 /// Écart au réticule d'une cible qui apparaît, en degrés.
 const ANGLES: (f64, f64) = (5.0, 35.0);
@@ -32,10 +31,10 @@ pub(super) struct Aim {
 }
 
 impl Aim {
-    /// `gesture` : celui du jeu, dès le signal, quand il passe l'épreuve lui-même.
-    pub fn new(config: &AimConfig, gesture: Option<Order>) -> Self {
+    /// `by_the_game` : le jeu passe l'épreuve lui-même. Personne ne peut faire mieux : la cible est touchée à l'instant où
+    /// elle apparaît, et la vue ne la quitte plus.
+    pub fn new(config: &AimConfig, by_the_game: bool) -> Self {
         let mut chance = Chance::new(u64::from(config.seed));
-        let gesture = gesture.map(|order| (0.0, order));
 
         // Les écarts couvrent tout l'intervalle à parts égales, les distances reviennent autant l'une que l'autre.
         let count = config.acquisitions as usize;
@@ -53,7 +52,7 @@ impl Aim {
                 distance: f64::from(distance),
                 sideways: vec![(0.0, 0.0)],
             },
-            gesture,
+            glued: by_the_game,
             watch: EXPOSURE,
             until_hit: true,
             rest: REST,
@@ -73,7 +72,7 @@ impl Aim {
                 distance: f64::from(distance),
                 sideways: runs(f64::from(*speed), f64::from(distance), watch, &mut chance),
             },
-            gesture,
+            glued: by_the_game,
             watch,
             rest: REST,
             ..Trial::new(BenchStep::Tracking { speed: *speed, distance })

@@ -214,13 +214,21 @@ rightwards: boolean, success: boolean,
  */
 onTarget: Array<Span>, 
 /**
- * Où elle était sur les images que le programme a signalées à raison.
+ * Où elle était sur les images du passage que le programme a signalées et où le réticule était sur elle.
  */
 seen: Array<Span>, 
 /**
- * Où elle était sur celles qu'il a signalées à tort.
+ * Où elle était sur celles qu'il a signalées et où le réticule était à côté.
  */
-falseMarks: Array<number>, shots: Array<CrossingShot>, 
+beside: Array<Span>, 
+/**
+ * Combien d'images il a signalées à raison : le réticule était sur elle.
+ */
+rightMarks: number, 
+/**
+ * Combien à tort : elle était à plus d'une largeur de corps du réticule. Un peu à côté, ce n'est ni l'un ni l'autre.
+ */
+wrongMarks: number, shots: Array<CrossingShot>, 
 /**
  * Du début du passage sous le réticule au premier signalement juste.
  */
@@ -234,8 +242,8 @@ series: Array<CrossingSeries>, };
 
 export type CrossingSeries = { height: AimHeight, distance: number, 
 /**
- * Vitesse à laquelle un passage sur deux réussit (absente à vitesse fixe). Elle ne sort pas des vitesses essayées :
- * égale à la plus lente ou à la plus rapide, elle peut être au-delà.
+ * Vitesse à laquelle un passage sur deux réussit. Absente à vitesse fixe, et quand aucun passage n'a réussi. Elle ne sort
+ * pas des vitesses essayées : égale à la plus lente ou à la plus rapide, elle peut être au-delà.
  */
 limit: Estimate | null, 
 /**
@@ -482,9 +490,17 @@ z: number,
 yaw: number, };
 
 /**
- * Qui a passé l'épreuve, en une ligne : ses paramètres sont dans le résultat entier.
+ * Qui a passé l'épreuve, en une ligne. Deux lignes égales ont été obtenues par le même programme, réglé pareil.
  */
-export type PlayerSummary = { "kind": "human" } | { "kind": "bot", name: string, version: string, remote: boolean, } | { "kind": "oracle" };
+export type PlayerSummary = { "kind": "human" } | { "kind": "bot", name: string, version: string, 
+/**
+ * Ses réglages qui n'étaient pas ceux d'origine, en clair et dans l'ordre où il les déclare : « Tirer : oui ».
+ */
+changed: Array<string>, 
+/**
+ * Il tournait sur une autre machine.
+ */
+remote: boolean, } | { "kind": "oracle" };
 
 export type RangeSettings = { 
 /**
@@ -611,7 +627,16 @@ values: { [key in string]: ParamValue }, remote: boolean, } | { "kind": "oracle"
 /**
  * Une ligne de la liste des résultats.
  */
-export type RunSummary = { id: string, startedAt: number, seconds: number, player: PlayerSummary, rules: Rules, bench: BenchConfig, headline: Headline, interrupted: Interruption | null, };
+export type RunSummary = { id: string, startedAt: number, seconds: number, player: PlayerSummary, rules: Rules, 
+/**
+ * Taille de l'image du joueur, en pixels.
+ */
+view: [number, number], gpu: string, 
+/**
+ * Images par seconde du jeu pendant l'épreuve. Un bot voit une cible d'autant plus tôt qu'il y en a : deux résultats ne se
+ * comparent que si ce nombre est à peu près le même.
+ */
+fps: number, bench: BenchConfig, headline: Headline, interrupted: Interruption | null, };
 
 /**
  * Une ligne de la liste des parties enregistrées.
@@ -640,20 +665,6 @@ botParams: { [key in string]: { [key in string]: ParamValue } },
  */
 window: WindowPlace | null, };
 
-/**
- * Des balles dans le temps d'un essai.
- */
-export type ShotTimes = { 
-/**
- * L'instant zéro de cet essai : l'arrivée du réticule sur la cible (`onTarget`) ; s'il n'y est jamais arrivé, le moment
- * où elle est devenue visible (`seen`) ; si elle ne l'a jamais été, le signal (`signal`).
- */
-since: TimeOrigin, 
-/**
- * Millisecondes écoulées depuis cet instant, une valeur par balle, dans l'ordre. Négative : la balle est partie avant.
- */
-at: Array<number>, };
-
 export type SituationTrial = { case: Case, variant: Variant, 
 /**
  * La première balle tirée a touché la cible de l'essai : arroser jusqu'à toucher n'est pas réussir.
@@ -672,17 +683,13 @@ seenToHitMs: number | null,
  */
 onToHitMs: number | null, shots: number, 
 /**
- * Balles qui n'ont touché personne.
+ * Balles qui ne l'ont pas touchée.
  */
 missed: number, 
 /**
- * L'instant de chaque balle qui n'a touché personne.
+ * L'instant de chacune, compté depuis l'arrivée du réticule sur la cible. Négatif : elle est partie avant.
  */
-missedMs: ShotTimes, 
-/**
- * Balles qui ont touché quelqu'un d'autre.
- */
-wrongTarget: number, 
+missedMs: Array<number>, 
 /**
  * Quand le réticule traverse la cible : son passage sur l'axe du corps.
  */
@@ -719,11 +726,6 @@ at: number, bench: BenchConfig, player: BenchPlayer, why: Interruption,
  * Le résultat partiel qui en est gardé. Rien si elle n'avait encore rien mesuré.
  */
 run: string | null, };
-
-/**
- * L'instant à partir duquel on compte.
- */
-export type TimeOrigin = "onTarget" | "seen" | "signal";
 
 /**
  * Le sens d'une couleur, pas la couleur : le jeu et l'interface choisissent la leur.
@@ -771,7 +773,11 @@ export type WeaponInfo = { slug: string, name: string,
 /**
  * Elle tire tant que le bouton est tenu.
  */
-automatic: boolean, shotsPerSecond: number, };
+automatic: boolean, shotsPerSecond: number, 
+/**
+ * Jusqu'où elle touche, en mètres, si ce n'est pas une arme à feu : une épreuve la refuse.
+ */
+reach: number | null, };
 
 /**
  * La place d'une fenêtre sur le bureau, dans l'unité du système : des points sous macOS, des pixels ailleurs.

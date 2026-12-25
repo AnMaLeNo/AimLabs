@@ -1,5 +1,7 @@
 //! Le catalogue du dépôt : il tient debout tout seul, et ses personnages ressemblent à des personnages.
 
+mod support;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
@@ -39,7 +41,7 @@ fn the_folder_holds_exactly_what_the_catalog_cites() {
         }
     }
     let catalog = catalog();
-    let cited: BTreeSet<String> = catalog.files().into_iter().map(str::to_owned).collect();
+    let cited: BTreeSet<String> = support::files(&catalog).into_iter().map(str::to_owned).collect();
     let mut present = BTreeSet::new();
     collect(Path::new(ASSETS), Path::new(ASSETS), &mut present);
     present.retain(|file| file.ends_with(".glb") || file.ends_with(".webp"));
@@ -50,8 +52,7 @@ fn the_folder_holds_exactly_what_the_catalog_cites() {
 #[test]
 fn everything_the_catalog_names_is_in_the_files() {
     let catalog = catalog();
-    let clips: BTreeMap<&str, BTreeSet<String>> = catalog
-        .files()
+    let clips: BTreeMap<&str, BTreeSet<String>> = support::files(&catalog)
         .into_iter()
         .filter(|file| file.ends_with(".glb"))
         .map(|file| {
@@ -66,7 +67,7 @@ fn everything_the_catalog_names_is_in_the_files() {
     }
     for (id, weapon) in &catalog.weapons {
         assert!(weapon.ground.pose.iter().all(|pose| clips[weapon.model.file.as_str()].contains(pose)), "{id}");
-        let motions = weapon.held.iter().flat_map(|held| held.motions());
+        let motions = weapon.held.iter().flat_map(support::motions);
         for clip in motions.flat_map(|motion| [&motion.arms, &motion.weapon]) {
             assert!(clips[clip.file.as_str()].contains(&clip.name), "{id} : {clip:?}");
         }
@@ -205,4 +206,13 @@ fn a_gun_on_the_ground_lies_flat_and_points_away() {
         let lying = weapon.ground.placement.rotation * barrel.normalize();
         assert!(lying.z < -0.9 && lying.y.abs() < 0.1, "{id} : le canon vers {lying}");
     }
+}
+
+/// Seul le couteau n'a pas de canon : lui seul a une portée.
+#[test]
+fn only_the_knife_has_a_reach() {
+    let catalog = catalog();
+    let held = catalog.weapons.iter().filter_map(|(id, weapon)| Some((id, weapon.held.as_ref()?)));
+    let blades: Vec<_> = held.filter_map(|(id, held)| Some((id.as_str(), held.reach()?))).collect();
+    assert_eq!(blades, [("melee", 1.4)]);
 }

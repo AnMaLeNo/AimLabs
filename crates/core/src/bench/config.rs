@@ -5,6 +5,8 @@ use std::ops::RangeInclusive;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use super::situations::FAR;
+use crate::scene::RANGE;
 use crate::sim::Refused;
 
 /// Une épreuve et ses réglages. Deux résultats se comparent quand ces réglages sont égaux.
@@ -36,6 +38,16 @@ impl BenchConfig {
         }
     }
 
+    /// Où est la cible la plus lointaine, en mètres.
+    pub(crate) fn farthest(&self) -> f32 {
+        let farthest = |distances: &[f32]| distances.iter().copied().fold(0.0, f32::max);
+        match self {
+            Self::Crossing(config) => farthest(&config.distances),
+            Self::Situations(_) => FAR,
+            Self::Aim(config) => farthest(&config.distances),
+        }
+    }
+
     /// Refuse des réglages qui ne peuvent pas se jouer, avec la raison.
     pub fn check(&self) -> Result<(), Refused> {
         let within = |values: &[f32], range: RangeInclusive<f32>| values.iter().all(|value| range.contains(value));
@@ -57,7 +69,7 @@ impl BenchConfig {
             Self::Aim(_) if distances.is_empty() => "Choisis au moins une distance.",
 
             _ if self.trials() > MOST_TRIALS => "Cela fait trop d'essais : 10 000 au plus.",
-            _ if !within(distances, METRES) => "Une distance va de 1 à 1000 mètres.",
+            _ if !within(distances, METRES) => "Une distance va de 1 à 500 mètres.",
             _ if !within(speeds, METRES_PER_SECOND) => "Une vitesse va de 0,01 à 1000 m/s.",
 
             Self::Crossing(CrossingConfig { speeds: CrossingSpeeds::Limit { slowest, fastest, .. }, .. })
@@ -89,7 +101,7 @@ impl BenchConfig {
 
 /// Ce qui se joue. Les essais et les trajets se préparent d'avance : un zéro de trop prendrait toute la mémoire.
 const MOST_TRIALS: u32 = 10_000;
-const METRES: RangeInclusive<f32> = 1.0..=1000.0;
+const METRES: RangeInclusive<f32> = 1.0..=RANGE;
 const METRES_PER_SECOND: RangeInclusive<f32> = 0.01..=1000.0;
 const SECONDS: RangeInclusive<f32> = 0.1..=600.0;
 
@@ -123,7 +135,7 @@ impl Default for CrossingConfig {
     fn default() -> Self {
         Self {
             success: CrossingSuccess::OneBullet,
-            speeds: CrossingSpeeds::Limit { passes: 24, slowest: 0.5, fastest: 400.0 },
+            speeds: CrossingSpeeds::Limit { passes: 24, slowest: 0.5, fastest: 1000.0 },
             distances: vec![5.0, 10.0, 20.0, 30.0],
             heights: vec![AimHeight::Chest],
             target: "jett".into(),
@@ -137,8 +149,8 @@ impl Default for CrossingConfig {
 #[serde(rename_all = "camelCase")]
 #[ts(export_to = "types.ts")]
 pub enum CrossingSuccess {
-    /// Le programme a signalé la cible sur au moins une image où elle était sous le réticule. Sans arme : c'est la
-    /// vue seule qui est jugée.
+    /// Le programme a signalé la cible plus souvent à raison (elle était sous le réticule) qu'à tort (elle en était à plus
+    /// d'une largeur de corps). Sans arme : c'est la vue seule qui est jugée.
     Seen,
     /// Au moins une balle a touché.
     Hit,
