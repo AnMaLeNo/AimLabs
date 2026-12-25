@@ -402,6 +402,7 @@ impl Running {
         };
         BenchSnapshot {
             bench: self.bench.clone(),
+            player: self.player,
             progress: tally.done as f32 / self.bench.trials().max(1) as f32,
             remaining_seconds: Some(self.script.program.remaining(self.script.rearming) as f32),
             step,

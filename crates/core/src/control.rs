@@ -1,5 +1,7 @@
 //! Ce que l'interface (et la ligne de commande) demandent au jeu, et ce que le jeu montre de lui-même.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -57,6 +59,9 @@ pub struct GameSnapshot {
     pub view: [u32; 2],
     /// Champ vertical de la vue, en degrés : [`crate::view::VERTICAL_FOV_DEGREES`].
     pub vertical_fov: f32,
+    /// Ce qu'écrit seule chaque touche du clavier de cette machine, par son nom du web : `KeyW` donne « z » sur un clavier
+    /// français. Il y manque celles que le système ne dit pas.
+    pub keyboard: BTreeMap<String, String>,
     pub gpu: String,
     pub fps: f32,
     /// Personne ne joue et aucun bot ne regarde : le jeu se repose à 60 images par seconde. Cette cadence ne dit rien de ce
@@ -127,7 +132,7 @@ pub struct BotSnapshot {
     pub region: [u32; 2],
     pub image: [u32; 2],
     pub params: Vec<ParamSpec>,
-    pub values: std::collections::BTreeMap<String, ParamValue>,
+    pub values: BTreeMap<String, ParamValue>,
     /// Images reçues par seconde.
     pub frames_per_second: f32,
     pub latency: Option<Latency>,
@@ -142,6 +147,8 @@ pub struct BotSnapshot {
 #[ts(export_to = "types.ts")]
 pub struct BenchSnapshot {
     pub bench: BenchConfig,
+    /// Qui la passe.
+    pub player: BenchPlayer,
     /// De 0 à 1.
     pub progress: f32,
     pub remaining_seconds: Option<f32>,
